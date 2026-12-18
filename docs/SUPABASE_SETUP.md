@@ -1,0 +1,65 @@
+# Supabase setup
+
+No project URL or key is stored in this repository. The app is not connected to a hosted project until you complete these steps.
+
+## 1. Create the project
+
+1. In the Supabase dashboard, create a project.
+2. Choose region **Mumbai (`ap-south-1`)** if it is available on your plan. Region is chosen when the project is created and is not set by this repo.
+3. Wait until the database is ready.
+
+## 2. Authentication
+
+In Authentication → Providers → Email:
+
+- Enable email sign-ups. The app never asks the person for an email. It derives a stable internal address from the username, `name@users.ledger.invalid`. That domain is reserved and is not a mailbox. The address is stored as the Auth identifier and is not shown in the interface.
+- Turn **Confirm email** off. This app does not send a confirmation message and does not wait for one. Account creation also sets `email_confirm: true` on the server, so a new user is confirmed even if that toggle was left on, but the project should not require confirmation.
+- Set the site URL to your local or deployed origin, for example `http://localhost:5173`.
+- Add that origin to the redirect allow list. This app has no password-reset screen.
+- Set the minimum password length to at least 8. The form also requires a letter and a number. Supabase’s own policy is what the API enforces if someone calls it directly.
+
+Auth rate limits for sign-up and sign-in are the built-in GoTrue limits in the project settings. This app does not add a client-side counter and call it rate limiting. See [SECURITY.md](SECURITY.md).
+
+Accounts created before this username-only flow used a real email. Those Auth users do not match `name@users.ledger.invalid`, so they need a new account created with the functions below.
+
+## 3. Environment
+
+From Project Settings → API, copy:
+
+- Project URL → `VITE_SUPABASE_URL`
+- Publishable (anon) key → `VITE_SUPABASE_PUBLISHABLE_KEY`
+
+Put them in `.env.local` in the repo root. That file is gitignored. Never paste the service role key into a `VITE_` variable.
+
+Restart `npm run dev` after changing env vars.
+
+## 4. Migrations
+
+Run these files in the SQL editor, in order, as the database owner:
+
+1. Apply every file in `supabase/migrations` in filename order, including the ledger, people, and expense-person migrations.
+
+`supabase/seed.sql` is intentionally empty. Do not load sample finances into the project.
+
+With the Supabase CLI linked to the project, `supabase db push` applies the same `supabase/migrations` folder.
+
+## 5. Username accounts
+
+Both create and sign-in go through edge functions so the browser never reads a username-to-email map and never holds the service role key. Deploy them from the project directory:
+
+```
+supabase functions deploy username-signup
+supabase functions deploy username-login
+```
+
+Both functions read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from the function environment Supabase provides. `username-signup` creates the user with `email_confirm: true`, then signs in and returns a session. `username-login` reads the stored auth email with the service role and signs in with the anon key. The email is not returned to the browser. Those secrets are not bundled into the website. Until the functions are deployed, the screens say so. There is no email sign-in form.
+
+## 6. Confirm isolation
+
+Create two users through the app. Then run `supabase/tests/rls_isolation.sql` with their user ids, or rely on `tests/postgres.test.ts`, which already runs the same rules on an in-process database. A hosted run is still required before you treat production isolation as checked against your project.
+
+## 7. Host the website
+
+`npm run build` writes `dist`. For GitHub Pages, the `Deploy to GitHub Pages` workflow builds and publishes the site on pushes to `main`. In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**, then add Actions secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The workflow fails before building if either value is missing. It sets the correct asset base for project pages automatically.
+
+Add the deployed Pages URL as the Supabase Auth site URL and to the redirect allow list. The Pages site is public, so only use the Supabase publishable key in its frontend build; never use the service role key. Alternatively, point Vercel or Cloudflare Pages at the `dist` output and set the same two `VITE_` variables in the host’s build environment.

@@ -1,0 +1,68 @@
+# Ledger
+
+Personal finance for one household: monthly cash position, bills, credit cards, loans and EMIs, income, and money lent to other people. Each signed-in user sees only their own rows.
+
+The browser is a Vite + React + TypeScript client. PostgreSQL functions in Supabase are the source of the monthly and yearly figures. The client formats those figures and does not keep a second set of totals.
+
+## Stack
+
+- React 19, TypeScript, Vite
+- Supabase Auth and Postgres, with row level security
+- `@supabase/supabase-js` using the publishable key only
+- Static hosting on GitHub Pages, Vercel, or Cloudflare Pages
+
+## Local setup
+
+1. Create a Supabase project. The intended region is Mumbai (`ap-south-1`). See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
+2. Apply `supabase/migrations` in filename order.
+3. Copy `.env.example` to `.env.local` and set:
+
+```
+VITE_SUPABASE_URL=
+VITE_SUPABASE_PUBLISHABLE_KEY=
+```
+
+4. Install and run:
+
+```
+npm install
+npm run dev
+```
+
+Open the printed local URL. Without those two variables the app shows a configuration screen and no balances.
+
+```
+npm test
+npm run build
+```
+
+`npm test` runs Vitest, including an in-process Postgres check of the migrations. It does not call a hosted Supabase project.
+
+## GitHub Pages deployment
+
+The `Deploy to GitHub Pages` workflow builds and publishes the site when changes reach `main`. It derives the asset path from the GitHub repository name, so project pages work under `/<repository>/`.
+
+In the GitHub repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**. Add repository Actions secrets named `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; the workflow checks that both are present before building. The publishable key is intended for browser use. Never add the Supabase service role key to GitHub Actions or the frontend.
+
+Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow list. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) for setup details.
+
+## Product rules
+
+- A credit-card purchase is an expense and increases the card balance. Paying the statement is cash out and is not a second expense.
+- An EMI payment settles an installment. Principal reduces the loan balance. Interest is interest. The EMI is not also recorded as an expense.
+- Outstanding principal is the original amount minus principal actually applied. It is not the original amount minus every rupee of EMI, and it is not the sum of unpaid EMIs.
+- Lending money leaves cash and creates a receivable. A repayment returns cash and is not income.
+- Indian financial year runs 1 April through 31 March. January belongs to the financial year that started the previous April.
+
+## Layout
+
+- `src/views` screens
+- `src/services` Supabase client, errors, and repository
+- `src/domain` rounding and date bounds used by tests and by the analytics date picker
+- `supabase/migrations` schema, functions, and RLS
+- `supabase/functions/username-signup` and `username-login` server-side username accounts
+- `docs` setup, schema, and security notes
+
+Sign-in is a username and password. Supabase Auth still stores an email, but the app derives it from the username (`name@users.ledger.invalid`). That address is not a mailbox and is never shown. Account creation runs in `username-signup`, which marks the auth user confirmed and returns a session. There is no email confirmation step and no password-reset screen.
+
+Passwords exist only in Supabase Auth. Do not put the service role key in `.env.local` or in `src`.

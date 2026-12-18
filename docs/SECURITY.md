@@ -1,0 +1,45 @@
+# Security
+
+## Authentication
+
+Passwords are accepted by Supabase Auth and stored by GoTrue. There is no password column on `profiles` or any other app table.
+
+Registration collects username, password, and confirmation. The form checks length, a letter, a number, and the confirmation before calling the server. The person is not asked for an email.
+
+Supabase Auth still identifies a user by email. The app derives `normalized-username@users.ledger.invalid`. That address is not a mailbox, is never shown, and is not a public profile field the browser looks up. `profiles.email` stores the same internal address because the signup trigger copies `auth.users.email`. The display name defaults to the username.
+
+`username-signup` runs with the service role only on the server. It creates the user with `email_confirm: true` and then signs in with the anon key. The browser stores the returned session. A response of “email not confirmed”, or any response without a session, is an error. The client does not show a confirmation success state.
+
+`username-login` looks up the stored auth email with the service role and signs in. The browser never receives that address. An unknown username and a wrong password both return “Username or password is incorrect.” Duplicate username is reported only when creating an account. `username_available` is revoked from `anon` and `authenticated`, so a public read cannot probe whether a name exists.
+
+There is no password-reset screen. Sessions are persisted by the Supabase client and restored with `getSession`. App sections render only when a session has a user id. Sign-out calls `signOut`.
+
+The unique index on `lower(username)` still rejects a second profile with the same name.
+
+## Authorization
+
+Row level security is enabled and forced. Policies allow `authenticated` users to read and write rows where `user_id = auth.uid()` (or `profiles.id = auth.uid()`). Inserts overwrite `user_id` with `auth.uid()` when a session exists. Composite foreign keys reject a category, account, card, loan, or receivable owned by someone else.
+
+Unauthenticated requests have no table privileges. Reports are `security invoker` functions, so they run as the caller and see only that caller’s rows.
+
+## Secrets
+
+The website uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The publishable key is public by design and is constrained by RLS. The service role key is read only inside `username-signup` and `username-login`. It is not in `src`, `.env.example`, or the Vite bundle.
+
+`.gitignore` ignores `.env` and `.env.local`.
+
+## Rate limiting
+
+Supabase Auth applies its own limits to sign-up, sign-in, and token refresh. Configure them in the project’s Auth settings. This repository does not implement a client-side attempt counter and does not describe one as rate limiting.
+
+Gap: `username-signup` and `username-login` call Auth from the function, so the Auth limits apply to `createUser` and `signInWithPassword`. They do not add a separate attempt counter. Supabase’s platform limits for edge functions are whatever the project has enabled. There is no additional limiter in this repo.
+
+## Privacy and other limits
+
+- A user who can sign in can read and change everything in their own ledger. There are no separate roles inside an account.
+- `username_available` no longer has execute grants for `anon` or `authenticated`. Signup reports a taken username from the server function only.
+- Dates are civil dates as entered. The profile timezone is stored and is not used to shift those dates.
+- The publishable key can be extracted from the built site. RLS is what keeps other users’ rows private. A bug in a policy would be visible to anyone with the key.
+- Hosted isolation was not executed against a live project in this workspace, because no project URL or key is configured. `tests/postgres.test.ts` runs the migrations and the user A / user B checks locally.
+- Email delivery, leaked-password protection, and captcha depend on dashboard settings this repo cannot turn on for you.
+- Deleting an auth user cascades the profile and ledger rows. The UI does not offer account deletion.

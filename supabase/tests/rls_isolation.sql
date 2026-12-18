@@ -1,0 +1,24 @@
+-- Hosted or local Supabase isolation check.
+-- Not run by this repository automatically. The same assertions are executed in tests/postgres.test.ts
+-- against an in-process database. Run this only after two auth users exist, as a superuser,
+-- replacing the UUIDs below.
+--
+-- \set user_a '11111111-1111-1111-1111-111111111111'
+-- \set user_b '22222222-2222-2222-2222-222222222222'
+
+-- select set_config('request.jwt.claim.sub', :'user_a', false);
+-- set role authenticated;
+-- insert into public.financial_accounts (name, kind, opening_balance, opening_on)
+-- values ('Isolation bank', 'bank', 10, current_date);
+-- select count(*) from public.expenses; -- own rows only
+
+-- reset role;
+-- select set_config('request.jwt.claim.sub', :'user_b', false);
+-- set role authenticated;
+-- select count(*) from public.financial_accounts; -- must be 0
+-- update public.financial_accounts set name = 'hacked'; -- must update 0 rows
+-- delete from public.financial_accounts; -- must delete 0 rows
+-- insert into public.expenses (category_id, name, amount, payment_method, billing_date, due_date)
+-- select id, 'bad', 1, 'cash', current_date, current_date from public.categories where false;
+-- A real cross-user category id must fail the composite foreign key.
+-- reset role;

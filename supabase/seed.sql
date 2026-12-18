@@ -1,0 +1,2 @@
+-- Intentionally empty.
+-- Sample finances are not loaded into a project. Each user starts with categories only.

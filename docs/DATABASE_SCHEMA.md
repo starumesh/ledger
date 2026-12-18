@@ -1,0 +1,75 @@
+# Database schema
+
+All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`. Money is `numeric(14,2)`. Bill and payment dates are `date`. Created and updated times are `timestamptz`.
+
+## Tables
+
+| Table | Purpose |
+|---|---|
+| `profiles` | Username, email copy, display name, currency (INR), timezone (`Asia/Kolkata`). No password column. |
+| `categories` | Income and expense categories. System rows can be disabled, not deleted. |
+| `financial_accounts` | Cash, bank, and UPI accounts with an opening balance on an opening date. |
+| `credit_cards` | Limit, statement day, due day. |
+| `card_statements` | A bill: statement date, due date, total due, minimum due. |
+| `card_statement_payments` | Cash paid toward a statement. Not an expense. |
+| `expenses` | One-time or generated bills, including card purchases. |
+| `expense_payments` | Partial or full cash payments, dated, so a January bill paid in February stays in the right month. |
+| `income_entries` | Expected and received credits. |
+| `loans` | Home, personal, car, education, consumer, business, or other borrowing. |
+| `loan_installments` | Reducing-balance rows: opening principal, principal, interest, EMI, closing principal. |
+| `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
+| `receivables` / `receivable_repayments` | Money lent and each amount paid back. |
+| `recurring_rules` | Weekly, monthly, or yearly templates. `materialize_recurring` creates future rows and skips ones that already exist. |
+| `dashboard_preferences` | Which dashboard widgets are visible. |
+
+`card_statements`, `card_statement_payments`, and `expense_payments` are extra tables. Statement settlement and partial or late payments cannot be stored honestly without them.
+
+Composite foreign keys use `(id, user_id)` so a category, account, card, loan, or receivable from another user cannot be referenced. Inserts from a signed-in session force `user_id` to `auth.uid()`.
+
+## Loan math
+
+`create_loan` builds the schedule. For each month, interest is `round(opening * annual_rate / 100 / 12, 2)`. Principal is EMI minus interest, and the last row takes whatever principal remains so the principal parts sum to the original amount.
+
+`record_installment_payment` applies cash to unpaid interest first, then principal. A partial interest payment does not reduce outstanding principal.
+
+Outstanding principal is `original_amount - sum(principal_applied)` after the start date, and zero on or after foreclosure. It is not `original_amount - sum(EMI cash)`.
+
+Unpaid EMI total is the sum of remaining scheduled EMI amounts, which still include future interest. The two numbers are stored and reported separately.
+
+Prepayment and term changes delete future installments that have no payments and rebuild them. Paid history stays. A partial installment must be cleared before a prepayment or a term change. Foreclosure marks the unpaid rows closed and records one payoff.
+
+## Monthly report
+
+`month_report(month)` and `period_report(start, end)` call `report_window`. The client renders the JSON. It does not recompute the closing balance.
+
+For a window:
+
+- Opening cash is the sum of account positions on the day before the window.
+- An account contributes its opening balance once `as_of` is on or after the day before `opening_on`, then adds income received, receivable repayments, and subtracts cash expense payments, card statement payments, EMI and foreclosure payments, and amounts lent.
+- Expected income counts money received inside the window, otherwise the expected amount if it was not already received by the window’s end.
+- Cash expense obligations are non-card expenses whose due date (or billing date) falls in the window. Card purchases are reported as `cardPurchases` and are not cash.
+- A payment whose bill was due outside the window is a late cash item, so a January bill paid in February hits February cash and stays a January obligation.
+- EMI obligations are installment amounts due in the window. Loan principal is a separate balance-sheet figure.
+- Card dues are statement totals due in the window, not the sum of purchases.
+- Lending in the window is cash out. Expected repayments are the remaining receivable for rows whose expected date is in the window. Repayments received are not added to income.
+
+Projected closing is:
+
+`opening + income - cash expenses - late expenses - EMIs due - other loan cash - card dues - late card payments - lending + expected repayments`
+
+Actual available cash is the cash position on `as_of` (today, or the window end when that is earlier).
+
+## Analytics
+
+The screen chooses a start and end date:
+
+- Calendar year: 1 January–31 December
+- Indian financial year: 1 April–31 March
+- Calendar quarters and financial quarters (Q4 is January–March of the next calendar year)
+- A custom range
+
+`period_report` and `period_series` use the same window function as the month dashboard.
+
+## Row level security
+
+RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.
