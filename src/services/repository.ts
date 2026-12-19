@@ -559,7 +559,7 @@ export async function listCards(): Promise<CardRow[]> {
 
 function clampCardDay(day: number | null): number {
   if (!day || day < 1) return 1
-  return Math.min(day, 28)
+  return Math.min(day, 31)
 }
 
 export async function saveCard(input: { id?: string; name: string; bank: string; creditLimit: string; billingDay: number | null; dueDay: number | null; enabled: boolean }): Promise<string> {
