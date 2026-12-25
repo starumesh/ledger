@@ -1,7 +1,8 @@
 import type { Account, CardRow, ExpenseRow, IncomeRow, InstallmentRow, ReceivableRow, RepaymentRow } from '../services/repository'
 import { cardPurchaseBalances, purchaseDateOf } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
-import { monthEnd } from './monthCards'
+import { monthEnd, type AccountMovement } from './monthCards'
+import { statementMovements, withCardStatements, type StatementUpload } from './statements'
 
 export const EXPORT_COLUMNS = [
   'Date', 'Type', 'Money', 'Amount', 'Amount settled', 'Settled on', 'Status', 'Category', 'Person / Vendor', 'Account', 'Card / Loan', 'Bill date', 'Due / expected date', 'Notes',
@@ -17,7 +18,9 @@ export type ExportSource = {
   repayments: RepaymentRow[]
   statements: { id: string; cardId: string; statementDate: string; dueDate: string }[]
   cardPayments: { statementId: string; accountId: string; amount: string; paymentDate: string }[]
-  accounts: Pick<Account, 'id' | 'name'>[]
+  uploads: StatementUpload[]
+  movements: AccountMovement[]
+  accounts: Pick<Account, 'id' | 'name' | 'openingOn'>[]
   cards: Pick<CardRow, 'id' | 'name'>[]
 }
 
@@ -46,7 +49,8 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
   const cardName = (id: string | null | undefined) => source.cards.find((card) => card.id === id)?.name ?? ''
   const row = (values: Partial<ExportRow>): ExportRow => ({ ...Object.fromEntries(EXPORT_COLUMNS.map((column) => [column, ''])) as ExportRow, ...values })
   const statementOf = new Map(source.statements.map((statement) => [statement.id, statement]))
-  const balances = cardPurchaseBalances(source.expenses, source.cardPayments.flatMap((payment) => {
+  const purchases = withCardStatements(source.expenses, source.uploads)
+  const balances = cardPurchaseBalances(purchases, source.cardPayments.flatMap((payment) => {
     const cardId = statementOf.get(payment.statementId)?.cardId
     return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
   }))
@@ -70,6 +74,32 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
       'Bill date': card ? expense.billingDate : '',
       'Due / expected date': expense.dueDate ?? '',
       Notes: expense.notes ?? '',
+    }))
+  }
+  // What an uploaded statement shows beyond the entries, so that the file adds up to the same totals as the ledger.
+  for (const purchase of purchases.slice(source.expenses.length)) {
+    const owed = balances.get(purchase.id) ?? 0n
+    rows.push(row({
+      Date: purchase.billingDate,
+      Type: 'Card statement, not itemised',
+      Money: 'On card',
+      Amount: purchase.amount,
+      'Amount settled': formatPaise(parsePaise(purchase.amount) - owed),
+      Status: owed === 0n ? 'paid' : (purchase.dueDate ?? '') < today ? 'overdue' : 'pending',
+      'Card / Loan': cardName(purchase.cardId),
+      'Bill date': purchase.billingDate,
+      'Due / expected date': purchase.dueDate ?? '',
+    }))
+  }
+  for (const movement of statementMovements(source.uploads, source.movements, source.accounts)) {
+    rows.push(row({
+      Date: movement.date,
+      Type: 'Account statement, not itemised',
+      Money: movement.kind === 'received' ? 'In' : 'Out',
+      Amount: movement.amount,
+      'Amount settled': movement.amount,
+      Status: 'recorded',
+      Account: accountName(movement.accountId),
     }))
   }
   for (const entry of source.income) {

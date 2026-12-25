@@ -13,8 +13,8 @@ const emi = (patch: Partial<ExportSource['installments'][number]>): ExportSource
   emiAmount: '13500.00', closingPrincipal: '0', amountPaid: '0', paymentDate: null, status: 'upcoming', isOverdue: false, ...patch,
 })
 const source = (patch: Partial<ExportSource>): ExportSource => ({
-  expenses: [], income: [], installments: [], receivables: [], repayments: [], statements: [], cardPayments: [],
-  accounts: [{ id: 'a1', name: 'Salary account' }], cards: [{ id: 'c1', name: 'Travel card' }], ...patch,
+  expenses: [], income: [], installments: [], receivables: [], repayments: [], statements: [], cardPayments: [], uploads: [], movements: [],
+  accounts: [{ id: 'a1', name: 'Salary account', openingOn: '2026-01-01' }], cards: [{ id: 'c1', name: 'Travel card' }], ...patch,
 })
 
 describe('export period', () => {
@@ -47,6 +47,16 @@ describe('export rows', () => {
     const dates = ['2026-11-30', '2026-12-01', '2026-12-31', '2027-01-01']
     const rows = exportRows(source({ expenses: dates.map((date) => expense({ id: date, billingDate: date })) }), exportRange('this-month', TODAY), TODAY)
     expect(rows.map((row) => row.Date)).toEqual(['2026-12-01', '2026-12-31'])
+  })
+
+  it('adds what an uploaded statement shows beyond the entries', () => {
+    const rows = exportRows(source({
+      uploads: [
+        { kind: 'card', id: 'u1', cardId: 'c1', month: '2027-01-01', statementDate: '2026-12-18', dueDate: '2027-01-05', amountDue: '900.00', outstanding: null, updatedAt: '' },
+        { kind: 'account', id: 'u2', accountId: 'a1', month: '2026-11-01', spent: '500.00', received: '0.00', updatedAt: '' },
+      ],
+    }), ALL, TODAY)
+    expect(rows.map((row) => [row.Date, row.Money, row.Amount, row.Status])).toEqual([['2026-11-30', 'Out', '500.00', 'recorded'], ['2026-12-18', 'On card', '900.00', 'pending']])
   })
 
   it('leaves out later EMIs that are still unpaid', () => {

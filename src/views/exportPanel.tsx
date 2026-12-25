@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, Field } from '../components/ui'
 import { exportRange, exportRows, toCsv, type ExportPeriod } from '../domain/exportData'
+import { accountMovements } from '../domain/monthCards'
 import { todayIso } from '../lib/format'
 import * as api from '../services/repository'
 
@@ -31,17 +32,19 @@ export function ExportPanel({ onError, onInfo }: { onError: (message: string) =>
     }
     setBusy(true)
     try {
-      const [expenses, income, receivables, statements, cardPayments, accounts, cards, loans] = await Promise.all([
+      const [expenses, income, receivables, statements, cardPayments, accounts, cards, loans, uploads, expensePayments, loanPayments, accountRepayments] = await Promise.all([
         api.listExpenses(), api.listIncome(), api.listReceivables(), api.listStatementRows(), api.listStatementPayments(), api.listAccounts(), api.listCards(), api.listLoans(),
+        api.listStatementUploads(), api.listExpensePayments(), api.listLoanPayments(), api.listReceivableRepayments(),
       ])
       const [installments, repayments] = await Promise.all([
         Promise.all(loans.map((loan) => api.listInstallments(loan.id))),
         Promise.all(receivables.filter((item) => Number(item.amountRepaid) > 0).map((item) => api.listRepayments(item.id))),
       ])
-      if ([expenses, income, receivables, statements, cardPayments].some((list) => list.length >= ROW_LIMIT)) {
+      if ([expenses, income, receivables, statements, cardPayments, expensePayments, loanPayments, accountRepayments].some((list) => list.length >= ROW_LIMIT)) {
         throw new Error(`There are more than ${ROW_LIMIT} saved records of one kind, so the file could miss some. Nothing was downloaded.`)
       }
-      const rows = exportRows({ expenses, income, receivables, statements, cardPayments, accounts, cards, installments: installments.flat(), repayments: repayments.flat() }, range, todayIso())
+      const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments: accountRepayments })
+      const rows = exportRows({ uploads: uploads ?? [], movements, expenses, income, receivables, statements, cardPayments, accounts, cards, installments: installments.flat(), repayments: repayments.flat() }, range, todayIso())
       if (!rows.length) {
         onInfo('There are no entries in this period.')
         return
