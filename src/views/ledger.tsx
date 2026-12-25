@@ -1,8 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ENTRY_KINDS, canonicalType, defaultStatus, emptyDraft, validateEntry, visibleFields, type EntryDraft, type FieldKey } from '../domain/ledger'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
+import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Icon, kindIcon } from '../components/icons'
+import { accountMonth, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
+import { formatPaise, parsePaise } from '../domain/money'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
 import * as api from '../services/repository'
@@ -30,7 +33,7 @@ type Line = {
 const TABLE_COLUMNS = [
   { id: 'type', label: 'Type' },
   { id: 'description', label: 'Description' },
-  { id: 'person', label: 'Person' },
+  { id: 'person', label: 'Person / Vendor' },
   { id: 'party', label: 'Account / card / loan' },
   { id: 'amount', label: 'Amount' },
   { id: 'bill', label: 'Bill date' },
@@ -68,11 +71,17 @@ const FILTERS: { id: Filter; label: string; test: (line: Line) => boolean }[] = 
   { id: 'unpaid', label: 'Still to pay', test: (line) => stillToPay(line) > 0 },
 ]
 
-const DUES_SHOWN = 3
+type DeckItem =
+  | { kind: 'card'; source: CardRow; month: CardMonth }
+  | { kind: 'loan'; source: LoanRow; month: LoanMonth }
+  | { kind: 'account'; source: Account; month: AccountMonth }
+
+const BILLS_SHOWN = 4
 
 export function Ledger({ month, onMonth, name, currency, money }: { month: string; onMonth: (month: string) => void; name: string; currency: string; money: (value: string) => string }) {
   const [report, setReport] = useState<Report | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
+  const [deck, setDeck] = useState<DeckItem[]>([])
   const [needsUpdate, setNeedsUpdate] = useState(false)
   const [cards, setCards] = useState<CardRow[]>([])
   const [loans, setLoans] = useState<LoanRow[]>([])
@@ -115,7 +124,10 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       api.listStatementPayments(),
       api.listPeople().catch(() => []),
       api.getMonthOpeningBalance(month),
-    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening]) => {
+      api.listExpensePayments(),
+      api.listLoanPayments(),
+      api.listReceivableRepayments(),
+    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments]) => {
       setReport(nextReport)
       setManualOpening(monthOpening)
       setOpeningEnabled(monthOpening !== null)
@@ -128,6 +140,13 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       setAccounts(nextAccounts)
       setNeedsUpdate(expenses.some((expense) => expense.paymentMethod === 'credit_card' && expense.purchaseDate === undefined))
       setLines(buildLines(month, expenses, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts))
+      const cashExpenses = new Set(expenses.filter((expense) => expense.paymentMethod !== 'credit_card').map((expense) => expense.id))
+      setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, expenses, emis, statements, payments, [
+        ...income.flatMap((entry): AccountMovement[] => entry.status === 'received' && entry.accountId && entry.actualDate && entry.actualAmount ? [{ accountId: entry.accountId, kind: 'received', amount: entry.actualAmount, date: entry.actualDate }] : []),
+        ...repayments.map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'received', amount: payment.amount, date: payment.paymentDate })),
+        ...[...expensePayments.filter((payment) => cashExpenses.has(payment.expenseId)), ...payments, ...loanPayments].map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'spent', amount: payment.amount, date: payment.paymentDate })),
+        ...receivables.map((receivable): AccountMovement => ({ accountId: receivable.accountId, kind: 'lent', amount: receivable.amountLent, date: receivable.dateLent })),
+      ]))
     }).catch((err: Error) => setError(err.message))
   }
 
@@ -261,8 +280,21 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   const query = search.trim().toLowerCase()
   const activeFilter = FILTERS.find((item) => item.id === filter) ?? FILTERS[0]
   const shown = (lines ?? []).filter((line) => activeFilter.test(line) && (!query || [line.type, line.description, line.person, line.who, line.amount].some((text) => text.toLowerCase().includes(query))))
-  const dues = (lines ?? []).filter((line) => stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
+  const bills = (lines ?? []).filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
   const tools = (line: Line) => <RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void removeLine(line)} />
+  const showActivity = (nextFilter: Filter, nextSearch: string) => {
+    setFilter(nextFilter)
+    setSearch(nextSearch)
+    document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+  const hasDueCards = deck.some((item) => item.kind !== 'account' && item.month.due > 0n)
+  const paise = (value: bigint) => money(formatPaise(value))
+  const deckCards = deck.map((item): DeckCard => {
+    const entries = () => showActivity('all', item.source.name)
+    if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} onEntries={entries} /> }
+    if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
+    return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
+  })
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
 
   return (
@@ -297,22 +329,26 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                 <div><dt>Pending dues</dt><dd>{money(pendingDues(lines).toFixed(2))}</dd></div>
               </dl>
             </article>
-            <article className="dues">
-              <header><h2>Still to pay</h2>{dues.length > 0 && <span>{dues.length} {dues.length === 1 ? 'item' : 'items'}</span>}</header>
-              {dues.length === 0 ? <div className="dues-clear"><span className="kind-icon"><Icon name="check" size={18} /></span><p>Nothing left to pay for this month.</p></div> : (
-                <ul>
-                  {dues.slice(0, DUES_SHOWN).map((line) => (
-                    <li key={line.key}>
-                      <KindIcon type={line.type} />
-                      <div><strong>{line.who && !line.edit ? line.who : line.type}</strong><span className={line.due && line.due < todayIso() ? 'is-late' : ''}>{line.due ? dueHint(line.due) : 'No due date'}</span></div>
-                      <b>{money(stillToPay(line).toFixed(2))}</b>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {dues.length > DUES_SHOWN && <button type="button" className="text-btn" onClick={() => { setFilter('unpaid'); setSearch(''); document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }}>See all {dues.length}</button>}
-            </article>
+            {deckCards.length > 0
+              ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
+              : <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
           </div>
+          {(bills.length > 0 || !hasDueCards) && <section className="bills" aria-label="Other bills to pay">
+            <header>
+              <h2>{hasDueCards ? 'Other bills to pay' : 'Still to pay'}</h2>
+              {bills.length > BILLS_SHOWN && <button type="button" className="text-btn" onClick={() => showActivity('unpaid', '')}>See all {bills.length}</button>}
+            </header>
+            {bills.length === 0 ? <p>Nothing left to pay for this month.</p> : (
+              <ul>
+                {bills.slice(0, BILLS_SHOWN).map((line) => (
+                  <li key={line.key}>
+                    <KindIcon type={line.type} />
+                    <div><strong>{line.type}</strong><b>{money(stillToPay(line).toFixed(2))}</b><span className={line.due && line.due < todayIso() ? 'is-late' : ''}>{line.due ? dueHint(line.due) : 'No due date'}</span></div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>}
           {openingEditor && <div className="manual-opening-panel">
             <div><strong>Opening balance for {monthLabel(month)}</strong><p>This month can start from a manual balance. Actual cash movements after this month starts continue into later months.</p></div>
             <label className="manual-opening-toggle"><input type="checkbox" checked={openingEnabled} onChange={(event) => setOpeningEnabled(event.target.checked)} />Use a manual opening balance</label>
@@ -440,8 +476,18 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
 
 function KindField({ value, onChange }: { value: string; onChange: (type: string) => void }) {
   const [openList, setOpenList] = useState(false)
-  const [filtering, setFiltering] = useState(false)
-  const query = filtering ? value.trim().toLowerCase() : ''
+  // What is being typed. Null while the field shows the chosen type.
+  const [text, setText] = useState<string | null>(null)
+  const chosen = useRef(value)
+  const query = (text ?? '').trim().toLowerCase()
+  const closing = useRef(0)
+  const begin = () => {
+    window.clearTimeout(closing.current)
+    setOpenList(true)
+    if (text !== null) return
+    chosen.current = value
+    setText('')
+  }
   const shown = ENTRY_KINDS.filter((kind) => !query || kind.toLowerCase().includes(query))
   return (
     <>
@@ -451,23 +497,24 @@ function KindField({ value, onChange }: { value: string; onChange: (type: string
           aria-expanded={openList}
           aria-autocomplete="list"
           placeholder="Rent, Electricity, Salary…"
-          value={value}
-          onFocus={() => { setFiltering(false); setOpenList(true) }}
-          onChange={(event) => { setFiltering(true); setOpenList(true); onChange(event.target.value) }}
-          onBlur={() => window.setTimeout(() => setOpenList(false), 150)}
+          value={text ?? value}
+          onFocus={begin}
+          onClick={begin}
+          onChange={(event) => { setText(event.target.value); setOpenList(true); onChange(event.target.value.trim() ? event.target.value : chosen.current) }}
+          onBlur={() => { setText(null); closing.current = window.setTimeout(() => setOpenList(false), 150) }}
         />
         {openList && (
           <ul className="kind-menu" role="listbox">
             {shown.map((kind) => (
               <li key={kind}>
-                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(kind); setFiltering(false); setOpenList(false) }}><Icon name={kindIcon(kind)} size={18} />{kind}</button>
+                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(kind); setText(null); setOpenList(false) }}><Icon name={kindIcon(kind)} size={18} />{kind}</button>
               </li>
             ))}
-            {shown.length === 0 && <li className="hint">Use “{value.trim()}” as its own kind.</li>}
+            {shown.length === 0 && <li className="hint">Use “{(text ?? value).trim()}” as its own kind.</li>}
           </ul>
         )}
       </Field>
-      <p className="hint">Choose an expense type to select an account or card. You can also link an expense to a person.</p>
+      <p className="hint">Choose an expense type to select an account or card. You can also link an expense to a person or vendor.</p>
     </>
   )
 }
@@ -587,7 +634,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   if (field === 'person') {
     const names = [...new Set([...directoryPeople.map((person) => person.name), ...people.map((person) => person.personName)])]
     const required = canonicalType(draft.type) === 'Receivable'
-    return <Field label={required ? 'Person' : 'Person (optional)'}><input list="entry-people" value={draft.person} placeholder={names.length ? 'Choose or type a name' : 'Type a name'} onChange={(event) => set({ person: event.target.value })} /><datalist id="entry-people">{names.map((name) => <option key={name} value={name} />)}</datalist><p className="hint">Choose an existing person or type a new name; new names are saved when you add the entry.</p></Field>
+    return <Field label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'}><input list="entry-people" value={draft.person} placeholder={names.length ? 'Choose or type a name' : 'Type a name'} onChange={(event) => set({ person: event.target.value })} /><datalist id="entry-people">{names.map((name) => <option key={name} value={name} />)}</datalist><p className="hint">Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.</p></Field>
   }
   if (field === 'receivable') return (
     <Field label="Receivable">
@@ -638,6 +685,62 @@ function greeting(): string {
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 }
 
+function CreditCardFace({ card, figures, money, onEntries }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; onEntries: () => void }) {
+  const late = figures.due > 0n && figures.dueDate < todayIso()
+  const note = figures.due > 0n
+    ? `${dueHint(figures.dueDate)}${figures.due < figures.billed ? `, part paid of ${money(figures.billed)}` : ''}`
+    : figures.billed > 0n ? 'Bill paid' : 'No bill due this month'
+  return (
+    <>
+      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <div className="deck-main"><span>Due this month</span><b>{money(figures.due)}</b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <dl>
+        <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
+        <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>
+        <div><dt>Outstanding</dt><dd>{money(figures.outstanding)}</dd></div>
+      </dl>
+    </>
+  )
+}
+
+function LoanFace({ loan, figures, money, onEntries }: { loan: LoanRow; figures: LoanMonth; money: (value: bigint) => string; onEntries: () => void }) {
+  const late = figures.due > 0n && figures.dueDate < todayIso()
+  const note = figures.due > 0n
+    ? `${dueHint(figures.dueDate)}${figures.due < figures.emi ? `, part paid of ${money(figures.emi)}` : ''}`
+    : figures.emi > 0n ? 'EMI paid' : 'No EMI this month'
+  return (
+    <>
+      <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{loan.lender === loan.name ? 'Loan' : `${loan.lender} loan`}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <div className="deck-main"><span>EMI due this month</span><b>{money(figures.due)}</b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <dl>
+        <div><dt>Due date</dt><dd>{figures.dueDate ? formatDate(figures.dueDate) : '—'}</dd></div>
+        <div><dt>EMIs left</dt><dd>{figures.emisLeft} of {figures.emisTotal}</dd></div>
+        <div><dt>Principal left</dt><dd>{money(parsePaise(figures.principal))}</dd></div>
+      </dl>
+    </>
+  )
+}
+
+const ACCOUNT_KINDS: Record<Account['kind'], string> = { bank: 'Bank account', cash: 'Cash', upi: 'UPI' }
+
+function AccountFace({ account, figures, balanceOn, money, onEntries }: { account: Account; figures: AccountMonth; balanceOn: string; money: (value: bigint) => string; onEntries: () => void }) {
+  return (
+    <>
+      <header><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} /><div><strong>{account.name}</strong><span>{ACCOUNT_KINDS[account.kind]}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <div className="deck-main">
+        <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
+        <b>{figures.balance === null ? '—' : money(figures.balance)}</b>
+        {figures.balance === null && <em>Opened on {formatDate(account.openingOn)}</em>}
+      </div>
+      <dl>
+        <div><dt>Spent</dt><dd>{money(figures.spent)}</dd></div>
+        <div><dt>Received</dt><dd>{money(figures.received)}</dd></div>
+        {figures.lent > 0n && <div><dt>Lent</dt><dd>{money(figures.lent)}</dd></div>}
+      </dl>
+    </>
+  )
+}
+
 function LedgerSkeleton() {
   return (
     <div className="skeleton" role="status">
@@ -646,6 +749,29 @@ function LedgerSkeleton() {
       <i />
     </div>
   )
+}
+
+/** Whatever is due comes first, soonest date first, then the other cards and loans, then accounts. */
+function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: Account[], expenses: ExpenseRow[], emis: EmiTrackerRow[], statements: { id: string; cardId: string }[], payments: { statementId: string; amount: string; paymentDate: string }[], movements: AccountMovement[]): DeckItem[] {
+  const monthKey = month.slice(0, 7)
+  const cardPayments = payments.flatMap((payment) => {
+    const cardId = statements.find((item) => item.id === payment.statementId)?.cardId
+    return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
+  })
+  const owed = [
+    ...cards
+      .map((card) => ({ kind: 'card' as const, source: card, month: cardMonth(card, expenses, cardPayments, monthKey, todayIso()) }))
+      .filter((item) => item.source.enabled || item.month.outstanding > 0n || item.month.due > 0n),
+    ...loans
+      .map((loan) => ({ kind: 'loan' as const, source: loan, month: loanMonth(loan, emis) }))
+      .filter((item) => item.source.status === 'active' || item.month.emi > 0n),
+  ]
+  const due = owed.filter((item) => item.month.due > 0n).sort((left, right) => left.month.dueDate.localeCompare(right.month.dueDate))
+  return [
+    ...due,
+    ...owed.filter((item) => item.month.due === 0n),
+    ...accounts.filter((account) => account.enabled).map((account) => ({ kind: 'account' as const, source: account, month: accountMonth(account, movements, monthKey, todayIso()) })),
+  ]
 }
 
 function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[]): Line[] {
@@ -854,7 +980,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     return
   }
   if (kind === 'Receivable') {
-    if (!draft.person.trim()) throw new Error('Enter a person for this receivable.')
+    if (!draft.person.trim()) throw new Error('Enter a person or vendor for this receivable.')
     const accountId = await ensureAccount(accounts, draft.account)
     const receivableEdit = editing?.table === 'receivable' ? people.find((person) => person.id === editing.id) : undefined
     if (receivableEdit && Number(amount) < Number(receivableEdit.amountRepaid)) throw new Error('Amount lent cannot be less than repayments already received.')

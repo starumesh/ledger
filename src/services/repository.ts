@@ -750,6 +750,22 @@ export async function listRepayments(receivableId: string): Promise<RepaymentRow
   }))
 }
 
+type AccountPayment = { accountId: string; amount: string; paymentDate: string }
+
+async function accountPayments(table: 'loan_installment_payments' | 'receivable_repayments'): Promise<AccountPayment[]> {
+  const { data, error } = await db().from(table).select('account_id, amount, payment_date')
+  if (error) throw mapSupabaseError(error)
+  return (data ?? []).map((row) => ({ accountId: row.account_id, amount: String(row.amount), paymentDate: row.payment_date }))
+}
+
+export function listLoanPayments(): Promise<AccountPayment[]> {
+  return accountPayments('loan_installment_payments')
+}
+
+export function listReceivableRepayments(): Promise<AccountPayment[]> {
+  return accountPayments('receivable_repayments')
+}
+
 export async function saveReceivable(input: { id?: string; personName: string; accountId: string; amount: string; dateLent: string; expectedDate: string; notes: string }): Promise<void> {
   const payload = {
     person_name: input.personName.trim(),

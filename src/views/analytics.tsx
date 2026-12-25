@@ -136,7 +136,7 @@ export function Analytics({ money, amountsHidden }: { money: (value: string) => 
           {breakdown && <div className="insights-breakdowns">
             <BreakdownPanel title="Card purchases" empty="No card purchases in this range." rows={breakdown.cards} money={money} />
             <BreakdownPanel title="Account spending" empty="No expense payments in this range." rows={breakdown.accounts} money={money} />
-            <BreakdownPanel title="Expenses by person" empty="No linked-person expenses in this range." rows={breakdown.people} money={money} />
+            <BreakdownPanel title="Expenses by person / vendor" empty="No expenses linked to a person or vendor in this range." rows={breakdown.people} money={money} />
           </div>}
           <div className="panel">
             <h2>Months in this range</h2>

@@ -1,0 +1,110 @@
+import { cardPurchaseBalances, purchaseDateOf, type CardPayment, type CardPurchase } from './cardPurchase'
+import { parsePaise } from './money'
+
+export type CardMonth = {
+  /** Still unpaid on the bills due in the month, in paise. */
+  due: bigint
+  /** Full amount of the bills due in the month, in paise. */
+  billed: bigint
+  billDate: string
+  dueDate: string
+  /** Everything owed on the card at the end of the month, billed or not, in paise. */
+  outstanding: bigint
+}
+
+export type AccountMovement = { accountId: string; kind: 'received' | 'spent' | 'lent'; amount: string; date: string }
+
+export type AccountMonth = {
+  spent: bigint
+  received: bigint
+  lent: bigint
+  /** Null when the account opens after the balance date. */
+  balance: bigint | null
+}
+
+function dayIn(year: number, monthIndex: number, day: number): string {
+  const first = new Date(Date.UTC(year, monthIndex, 1))
+  const last = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
+  return `${first.toISOString().slice(0, 8)}${String(Math.min(Math.max(day, 1), last)).padStart(2, '0')}`
+}
+
+export function monthEnd(monthKey: string): string {
+  return dayIn(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7)) - 1, 31)
+}
+
+/** The day balances are taken on: the last day of a past month, otherwise today. */
+export function balanceDate(monthKey: string, today: string): string {
+  const end = monthEnd(monthKey)
+  return end < today ? end : today
+}
+
+/** One credit card in one month. Without a bill, the dates come from the card's saved cycle. */
+export function cardMonth(card: { id: string; billingDay: number; dueDay: number }, expenses: CardPurchase[], payments: CardPayment[], monthKey: string, today: string): CardMonth {
+  const purchases = expenses.filter((expense) => expense.paymentMethod === 'credit_card' && expense.cardId === card.id)
+  const paid = payments.filter((payment) => payment.cardId === card.id)
+  const balances = cardPurchaseBalances(purchases, paid)
+  const bills = purchases
+    .map((expense) => ({ expense, due: expense.dueDate ?? expense.billingDate, owed: balances.get(expense.id) ?? 0n }))
+    .filter((bill) => bill.due.startsWith(monthKey))
+    .sort((left, right) => Number(right.owed > 0n) - Number(left.owed > 0n) || left.due.localeCompare(right.due))
+
+  const end = monthEnd(monthKey)
+  const asOf = balanceDate(monthKey, today)
+  const atEnd = cardPurchaseBalances(purchases.filter((expense) => purchaseDateOf(expense) <= end), paid.filter((payment) => payment.paymentDate <= asOf))
+
+  const year = Number(monthKey.slice(0, 4))
+  const month = Number(monthKey.slice(5, 7)) - 1
+  return {
+    due: bills.reduce((sum, bill) => sum + bill.owed, 0n),
+    billed: bills.reduce((sum, bill) => sum + parsePaise(bill.expense.amount), 0n),
+    billDate: bills[0]?.expense.billingDate ?? dayIn(year, card.dueDay <= card.billingDay ? month - 1 : month, card.billingDay),
+    dueDate: bills[0]?.due ?? dayIn(year, month, card.dueDay),
+    outstanding: [...atEnd.values()].reduce((sum, owed) => sum + owed, 0n),
+  }
+}
+
+/** One account in one month. The balance follows the same rules as cash_position_base in the database. */
+export function accountMonth(account: { id: string; openingBalance: string; openingOn: string }, movements: AccountMovement[], monthKey: string, today: string): AccountMonth {
+  const asOf = balanceDate(monthKey, today)
+  const totals = { spent: 0n, received: 0n, lent: 0n }
+  let balance = parsePaise(account.openingBalance)
+  for (const movement of movements) {
+    if (movement.accountId !== account.id || movement.date < account.openingOn) continue
+    const amount = parsePaise(movement.amount)
+    if (movement.date.startsWith(monthKey)) totals[movement.kind] += amount
+    if (movement.date <= asOf) balance += movement.kind === 'received' ? amount : -amount
+  }
+  const dayBeforeOpening = new Date(Date.parse(`${account.openingOn}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  return { ...totals, balance: asOf < dayBeforeOpening ? null : balance }
+}
+
+export type LoanMonth = {
+  /** This month's EMI and what is still unpaid on it, in paise. Both are zero when no EMI falls in the month. */
+  emi: bigint
+  due: bigint
+  dueDate: string
+  principal: string
+  emisLeft: number
+  emisTotal: number
+}
+
+type LoanSummary = { id: string; tenureMonths: number; emisRemaining: number; outstandingPrincipal: string }
+type LoanEmi = { loanId: string; emiAmount: string; amountPaid: string; dueDate: string; status: string; totalEmis: number; emisRemaining: number; outstandingPrincipal: string }
+
+/** One loan in one month, from the EMIs that fall in it. A foreclosed EMI is no longer owed. */
+export function loanMonth(loan: LoanSummary, emis: LoanEmi[]): LoanMonth {
+  const mine = emis.filter((emi) => emi.loanId === loan.id && emi.status !== 'foreclosed').sort((left, right) => left.dueDate.localeCompare(right.dueDate))
+  const owedOn = (emi: LoanEmi) => {
+    const owed = parsePaise(emi.emiAmount) - parsePaise(emi.amountPaid)
+    return owed > 0n ? owed : 0n
+  }
+  const next = mine.find((emi) => owedOn(emi) > 0n) ?? mine[0]
+  return {
+    emi: mine.reduce((sum, emi) => sum + parsePaise(emi.emiAmount), 0n),
+    due: mine.reduce((sum, emi) => sum + owedOn(emi), 0n),
+    dueDate: next?.dueDate ?? '',
+    principal: next?.outstandingPrincipal ?? loan.outstandingPrincipal,
+    emisLeft: next?.emisRemaining ?? loan.emisRemaining,
+    emisTotal: next?.totalEmis ?? loan.tenureMonths,
+  }
+}
