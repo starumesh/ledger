@@ -2,7 +2,7 @@ import { formatPaise, parsePaise } from './money'
 
 export type DatedExpense = {
   paymentMethod: string
-  purchaseDate: string | null
+  purchaseDate?: string | null
   billingDate: string
   dueDate: string | null
   amount: string
@@ -20,14 +20,53 @@ export function expenseInMonth(expense: DatedExpense, monthKey: string): boolean
   return expense.billingDate.startsWith(monthKey) || Boolean(expense.dueDate?.startsWith(monthKey))
 }
 
-/** Unpaid card purchases whose bill is due in the month, whichever month they were bought in. */
-export function cardDuesInMonth(expenses: DatedExpense[], monthKey: string): string {
-  let total = 0n
-  for (const expense of expenses) {
-    if (expense.paymentMethod !== 'credit_card' || expense.status === 'paid') continue
-    if ((expense.dueDate ?? expense.billingDate).startsWith(monthKey)) total += parsePaise(expense.amount)
+export type CardPurchase = DatedExpense & { id: string; cardId: string | null }
+export type CardPayment = { cardId: string; amount: string; paymentDate: string }
+export type CardBillDue = { cardId: string; billDate: string; dueDate: string; amount: string; partial: boolean }
+
+const dueDateOf = (expense: DatedExpense) => expense.dueDate ?? expense.billingDate
+
+/**
+ * What is still owed on each card purchase, in paise, by expense id.
+ * A payment clears the oldest due purchases first, and only those already billed when it was made.
+ */
+export function cardPurchaseBalances(expenses: CardPurchase[], payments: CardPayment[]): Map<string, bigint> {
+  const purchases = expenses
+    .filter((expense) => expense.paymentMethod === 'credit_card' && expense.cardId)
+    .sort((left, right) => dueDateOf(left).localeCompare(dueDateOf(right)) || left.billingDate.localeCompare(right.billingDate))
+  const balances = new Map(purchases.map((expense) => [expense.id, parsePaise(expense.amount)]))
+  for (const payment of [...payments].sort((left, right) => left.paymentDate.localeCompare(right.paymentDate))) {
+    let left = parsePaise(payment.amount)
+    for (const expense of purchases) {
+      if (left <= 0n) break
+      if (expense.cardId !== payment.cardId || expense.billingDate > payment.paymentDate) continue
+      const owed = balances.get(expense.id) ?? 0n
+      const used = owed < left ? owed : left
+      balances.set(expense.id, owed - used)
+      left -= used
+    }
   }
-  return formatPaise(total)
+  return balances
+}
+
+/** Unpaid card bills due in the month, whichever month the purchases were made in. */
+export function cardBillsDue(expenses: CardPurchase[], payments: CardPayment[], monthKey: string): CardBillDue[] {
+  const balances = cardPurchaseBalances(expenses, payments)
+  const bills = new Map<string, { cardId: string; billDate: string; dueDate: string; total: bigint; owed: bigint }>()
+  for (const expense of expenses) {
+    const owed = balances.get(expense.id)
+    const dueDate = dueDateOf(expense)
+    if (owed === undefined || !expense.cardId || !dueDate.startsWith(monthKey)) continue
+    const key = `${expense.cardId} ${dueDate}`
+    const bill = bills.get(key) ?? { cardId: expense.cardId, billDate: expense.billingDate, dueDate, total: 0n, owed: 0n }
+    bill.total += parsePaise(expense.amount)
+    bill.owed += owed
+    bills.set(key, bill)
+  }
+  return [...bills.values()]
+    .filter((bill) => bill.owed > 0n)
+    .sort((left, right) => left.dueDate.localeCompare(right.dueDate))
+    .map(({ cardId, billDate, dueDate, total, owed }) => ({ cardId, billDate, dueDate, amount: formatPaise(owed), partial: owed < total }))
 }
 
 export function cardCycle(transactionDate: string, billingDay: number, dueDay: number): { billDate: string; dueDate: string } {

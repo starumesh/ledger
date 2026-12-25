@@ -31,3 +31,8 @@ export function mapSupabaseError(error: { message?: string; code?: string; statu
   }
   return new AppError(message, error.code ?? 'supabase')
 }
+
+/** True when the database has not had the card purchase date migration applied yet. */
+export function lacksPurchaseDate(error: { message?: string; code?: string }): boolean {
+  return (error.code === 'PGRST204' || error.code === '42703') && /purchase_date/.test(error.message ?? '')
+}

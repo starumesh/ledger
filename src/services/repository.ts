@@ -3,7 +3,7 @@ import { formatPaise, parsePaise } from '../domain/money'
 import { readLegacyBundle, legacyExpenseKey, planImport } from '../domain/importPlan'
 import { normalizeUsername } from '../domain/authIdentity'
 import { classifyAuthFailure, signupSessionDecision, type AuthFunctionBody } from '../domain/authRules'
-import { AppError, mapSupabaseError } from './errors'
+import { AppError, lacksPurchaseDate, mapSupabaseError } from './errors'
 import { getSupabase } from './supabaseClient'
 
 export type Profile = {
@@ -37,7 +37,8 @@ export type ExpenseRow = {
   amount: string
   amountPaid: string
   paymentMethod: string
-  purchaseDate: string | null
+  /** Undefined until the card purchase date migration has been applied. */
+  purchaseDate?: string | null
   billingDate: string
   dueDate: string | null
   paymentDate: string | null
@@ -430,7 +431,7 @@ export async function listExpenses(): Promise<ExpenseRow[]> {
     amount: String(row.amount),
     amountPaid: String(row.amount_paid),
     paymentMethod: row.payment_method,
-    purchaseDate: row.purchase_date ?? null,
+    purchaseDate: row.purchase_date,
     billingDate: row.billing_date,
     dueDate: row.due_date,
     paymentDate: row.payment_date,
@@ -466,17 +467,16 @@ export async function saveExpense(input: {
     amount: input.amount,
     payment_method: input.paymentMethod,
     billing_date: input.billingDate,
-    ...(input.purchaseDate ? { purchase_date: input.purchaseDate } : {}),
     due_date: input.dueDate || null,
     notes: input.notes.trim() || null,
   }
-  if (input.id) {
-    const { error } = await db().from('expenses').update(payload).eq('id', input.id)
-    if (error) throw mapSupabaseError(error)
-    return input.id
-  }
-  const { data, error } = await db().from('expenses').insert(payload).select('id').single()
-  if (error) throw mapSupabaseError(error)
+  const write = async (row: typeof payload & { purchase_date?: string }) => input.id
+    ? db().from('expenses').update(row).eq('id', input.id).select('id').single()
+    : db().from('expenses').insert(row).select('id').single()
+  let { data, error } = await write(input.purchaseDate ? { ...payload, purchase_date: input.purchaseDate } : payload)
+  // The ledger shows a warning while the column is missing, so the entry is kept rather than lost.
+  if (error && input.purchaseDate && lacksPurchaseDate(error)) ({ data, error } = await write(payload))
+  if (error || !data) throw mapSupabaseError(error ?? {})
   return data.id as string
 }
 

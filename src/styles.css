@@ -163,7 +163,6 @@ code { font-size: 13px; }
 .metric { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; }
 .metric span { color: var(--muted); font-size: 13px; }
 .metric strong { display: block; margin-top: 6px; font-size: 22px; font-variant-numeric: tabular-nums; }
-.metric small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
 .metric.closing { border-color: var(--ink); }
 .metric.out strong { color: var(--negative); }
 .metric.in strong { color: var(--positive); }

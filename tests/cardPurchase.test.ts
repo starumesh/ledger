@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardDuesInMonth, cardCycle, expenseInMonth, purchaseDateOf, type DatedExpense } from '../src/domain/cardPurchase'
+import { cardBillsDue, cardCycle, expenseInMonth, purchaseDateOf, type DatedExpense } from '../src/domain/cardPurchase'
 
 const purchase: DatedExpense = {
   paymentMethod: 'credit_card',
@@ -41,15 +41,43 @@ describe('card purchase months', () => {
     expect(expenseInMonth(rent, '2027-02')).toBe(false)
   })
 
-  it('counts unpaid card purchases in the month the bill is due', () => {
-    const rows = [
-      purchase,
-      { ...purchase, amount: '10.50', dueDate: null },
-      { ...purchase, amount: '7.00', status: 'paid' },
-      { ...purchase, amount: '9.00', paymentMethod: 'cash' },
-    ]
-    expect(cardDuesInMonth(rows, '2026-12')).toBe('0.00')
-    expect(cardDuesInMonth(rows, '2027-01')).toBe('10.50')
-    expect(cardDuesInMonth(rows, '2027-02')).toBe('103.00')
+  it('follows a card that bills on the 8th and is due on the 28th', () => {
+    expect(cardCycle('2026-12-05', 8, 28)).toEqual({ billDate: '2026-12-08', dueDate: '2026-12-28' })
+    expect(cardCycle('2026-12-08', 8, 28)).toEqual({ billDate: '2026-12-08', dueDate: '2026-12-28' })
+    expect(cardCycle('2026-12-09', 8, 28)).toEqual({ billDate: '2027-01-08', dueDate: '2027-01-28' })
+    expect(cardCycle('2026-12-31', 8, 28)).toEqual({ billDate: '2027-01-08', dueDate: '2027-01-28' })
+  })
+})
+
+describe('card bills due', () => {
+  const buy = (id: string, amount: string, billingDate: string, dueDate: string, cardId = 'a') => ({ ...purchase, id, cardId, amount, billingDate, dueDate })
+  const rows = [
+    buy('1', '100.00', '2026-12-08', '2026-12-28'),
+    buy('2', '40.50', '2027-01-08', '2027-01-28'),
+    buy('3', '9.50', '2027-01-08', '2027-01-28'),
+    buy('4', '7.00', '2027-01-15', '2027-01-20', 'b'),
+    { ...buy('5', '500.00', '2027-01-08', '2027-01-28'), paymentMethod: 'cash' },
+  ]
+
+  it('adds up each card bill in the month it is due', () => {
+    expect(cardBillsDue(rows, [], '2026-12')).toEqual([{ cardId: 'a', billDate: '2026-12-08', dueDate: '2026-12-28', amount: '100.00', partial: false }])
+    expect(cardBillsDue(rows, [], '2027-01')).toEqual([
+      { cardId: 'b', billDate: '2027-01-15', dueDate: '2027-01-20', amount: '7.00', partial: false },
+      { cardId: 'a', billDate: '2027-01-08', dueDate: '2027-01-28', amount: '50.00', partial: false },
+    ])
+    expect(cardBillsDue(rows, [], '2027-02')).toEqual([])
+  })
+
+  it('removes a bill once it is paid and keeps what is left of a part payment', () => {
+    const paid = [{ cardId: 'a', amount: '100.00', paymentDate: '2026-12-28' }]
+    expect(cardBillsDue(rows, paid, '2026-12')).toEqual([])
+    expect(cardBillsDue(rows, paid, '2027-01').map((bill) => bill.amount)).toEqual(['7.00', '50.00'])
+    const more = [...paid, { cardId: 'a', amount: '20.00', paymentDate: '2027-01-10' }]
+    expect(cardBillsDue(rows, more, '2027-01')[1]).toMatchObject({ amount: '30.00', partial: true })
+  })
+
+  it('does not use a payment against a bill that had not been issued yet', () => {
+    const over = [{ cardId: 'a', amount: '900.00', paymentDate: '2026-12-28' }]
+    expect(cardBillsDue(rows, over, '2027-01')[1].amount).toBe('50.00')
   })
 })

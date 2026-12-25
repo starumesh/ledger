@@ -1,5 +1,24 @@
--- A card purchase keeps the day it was bought. Rows saved before this have no purchase date and fall back to billing_date.
+-- A card purchase keeps the day it was bought. Rows without a purchase date fall back to billing_date.
 alter table public.expenses add column if not exists purchase_date date;
+
+-- Fill in older card purchases where the day the entry was made (India time) leads to exactly the bill date that was saved.
+-- The rest stay empty and keep using their bill date. updated_at is left alone, because the ledger sorts by it.
+alter table public.expenses disable trigger expenses_touch;
+update public.expenses e
+set purchase_date = entered.day
+from (
+  select x.id, (x.created_at at time zone 'Asia/Kolkata')::date as day, c.billing_day
+  from public.expenses x
+  join public.credit_cards c on c.id = x.card_id
+  where x.payment_method = 'credit_card' and x.purchase_date is null and x.recurring_rule_id is null
+) entered
+where e.id = entered.id
+  and e.billing_date = public.month_day(
+    (date_trunc('month', entered.day)
+      + case when extract(day from entered.day) > coalesce(entered.billing_day, 1) then interval '1 month' else interval '0' end)::date,
+    entered.billing_day
+  );
+alter table public.expenses enable trigger expenses_touch;
 
 create or replace view public.expenses_v with (security_invoker = true) as
 select
