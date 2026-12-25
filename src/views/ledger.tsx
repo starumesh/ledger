@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ENTRY_KINDS, canonicalType, defaultStatus, emptyDraft, validateEntry, visibleFields, type EntryDraft, type FieldKey } from '../domain/ledger'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
@@ -476,8 +476,18 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
 
 function KindField({ value, onChange }: { value: string; onChange: (type: string) => void }) {
   const [openList, setOpenList] = useState(false)
-  const [filtering, setFiltering] = useState(false)
-  const query = filtering ? value.trim().toLowerCase() : ''
+  // What is being typed. Null while the field shows the chosen type.
+  const [text, setText] = useState<string | null>(null)
+  const chosen = useRef(value)
+  const query = (text ?? '').trim().toLowerCase()
+  const closing = useRef(0)
+  const begin = () => {
+    window.clearTimeout(closing.current)
+    setOpenList(true)
+    if (text !== null) return
+    chosen.current = value
+    setText('')
+  }
   const shown = ENTRY_KINDS.filter((kind) => !query || kind.toLowerCase().includes(query))
   return (
     <>
@@ -487,19 +497,20 @@ function KindField({ value, onChange }: { value: string; onChange: (type: string
           aria-expanded={openList}
           aria-autocomplete="list"
           placeholder="Rent, Electricity, Salary…"
-          value={value}
-          onFocus={() => { setFiltering(false); setOpenList(true) }}
-          onChange={(event) => { setFiltering(true); setOpenList(true); onChange(event.target.value) }}
-          onBlur={() => window.setTimeout(() => setOpenList(false), 150)}
+          value={text ?? value}
+          onFocus={begin}
+          onClick={begin}
+          onChange={(event) => { setText(event.target.value); setOpenList(true); onChange(event.target.value.trim() ? event.target.value : chosen.current) }}
+          onBlur={() => { setText(null); closing.current = window.setTimeout(() => setOpenList(false), 150) }}
         />
         {openList && (
           <ul className="kind-menu" role="listbox">
             {shown.map((kind) => (
               <li key={kind}>
-                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(kind); setFiltering(false); setOpenList(false) }}><Icon name={kindIcon(kind)} size={18} />{kind}</button>
+                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(kind); setText(null); setOpenList(false) }}><Icon name={kindIcon(kind)} size={18} />{kind}</button>
               </li>
             ))}
-            {shown.length === 0 && <li className="hint">Use “{value.trim()}” as its own kind.</li>}
+            {shown.length === 0 && <li className="hint">Use “{(text ?? value).trim()}” as its own kind.</li>}
           </ul>
         )}
       </Field>
