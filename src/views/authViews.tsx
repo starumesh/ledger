@@ -10,6 +10,23 @@ const HIGHLIGHTS: { icon: IconName; text: string }[] = [
   { icon: 'insights', text: 'Know what you will have left at month end' },
 ]
 
+/** Each point must stay true of the app. tests/dataSafety.test.ts checks the ones that code can check. */
+const SAFETY: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'lock', title: 'Separate for each account', text: 'Other Ledger accounts cannot see your entries.' },
+  { icon: 'bank', title: 'No bank login needed', text: 'Ledger never asks for one, and it cannot move your money.' },
+  { icon: 'receipt', title: 'Statement files stay with you', text: 'PDFs and their passwords are read on your device. Only the details you confirm are saved.' },
+  { icon: 'shield', title: 'Encrypted connection', text: 'Your password and entries are encrypted on their way to and from Ledger.' },
+]
+
+function DataSafety() {
+  return (
+    <section className="auth-safety" aria-labelledby="auth-safety-title">
+      <h2 id="auth-safety-title">How your data is protected</h2>
+      <ul>{SAFETY.map((item) => <li key={item.title}><Icon name={item.icon} size={20} /><p><strong>{item.title}</strong>{item.text}</p></li>)}</ul>
+    </section>
+  )
+}
+
 export function AuthScreen(props: { mode: 'login' | 'register'; onMode: (mode: 'login' | 'register') => void }) {
   return (
     <div className="auth-wrap">
@@ -20,7 +37,7 @@ export function AuthScreen(props: { mode: 'login' | 'register'; onMode: (mode: '
           <ul>{HIGHLIGHTS.map((item) => <li key={item.text}><Icon name={item.icon} />{item.text}</li>)}</ul>
         </div>
       </aside>
-      <main className="auth-main"><AuthForm {...props} /></main>
+      <main className="auth-main"><div className="auth-column"><AuthForm {...props} /><DataSafety /></div></main>
     </div>
   )
 }

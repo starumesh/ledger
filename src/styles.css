@@ -405,7 +405,14 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .auth-aside li { display: flex; align-items: center; gap: 12px; }
 .auth-aside li .icon { color: #e2ad8e; }
 .auth-main { display: grid; place-items: center; padding: 32px 24px; background: var(--surface); }
-.auth-card { width: min(380px, 100%); }
+.auth-column { width: min(380px, 100%); }
+.auth-safety { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--line); }
+.auth-safety h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+.auth-safety ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.auth-safety li { display: flex; gap: 12px; }
+.auth-safety li .icon { flex: none; margin-top: 1px; color: var(--accent); }
+.auth-safety p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.auth-safety strong { display: block; color: var(--ink); font-weight: 600; }
 .auth-card h1 { margin: 0 0 8px; font-size: 30px; }
 .auth-card .lede { margin: 0; }
 .auth-card .banner { margin: 18px 0 0; }
