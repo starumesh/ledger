@@ -1,0 +1,46 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+const user = '11111111-1111-1111-1111-111111111111'
+let db: PGlite
+
+beforeAll(async () => {
+  db = new PGlite()
+  await db.exec(`
+    create schema auth;
+    create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+    $$;
+  `)
+  for (const file of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  await db.exec(`
+    grant usage on schema auth to authenticated;
+    grant execute on function auth.uid() to authenticated;
+    insert into auth.users values ('${user}', 'a@example.com', '{"username":"usera","display_name":"User A"}');
+    select set_config('request.jwt.claim.sub', '${user}', false);
+    set role authenticated;
+    insert into credit_cards (name, bank, credit_limit, billing_day, due_day) values ('Card', 'Bank', 100000, 15, 5);
+  `)
+}, 60000)
+
+async function cardPurchases(month: string): Promise<string> {
+  const { rows } = await db.query<{ total: string }>(`select month_report('${month}')->>'cardPurchases' as total`)
+  return rows[0].total
+}
+
+describe('card purchase date in Postgres', () => {
+  it('reports a purchase in the month it was bought, and an older one by its bill date', async () => {
+    await db.exec(`
+      insert into expenses (card_id, name, amount, payment_method, purchase_date, billing_date, due_date)
+      select id, 'New', 103, 'credit_card', '2026-12-25', '2027-01-15', '2027-02-05' from credit_cards;
+      insert into expenses (card_id, name, amount, payment_method, billing_date, due_date)
+      select id, 'Older', 50, 'credit_card', '2027-01-15', '2027-02-05' from credit_cards;
+    `)
+    expect(await cardPurchases('2026-12-01')).toBe('103.00')
+    expect(await cardPurchases('2027-01-01')).toBe('50.00')
+    const { rows } = await db.query<{ day: string }>(`select purchase_date::text as day from expenses_v where name = 'New'`)
+    expect(rows[0].day).toBe('2026-12-25')
+  })
+})

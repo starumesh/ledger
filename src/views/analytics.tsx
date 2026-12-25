@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { calendarQuarterRange, calendarYearRange, financialQuarterRange, formatPaise, indianFinancialYearRange, indianFinancialYearStart, parsePaise } from '../domain/money'
 import { Banner, MonthNavigator } from '../components/ui'
+import { purchaseDateOf } from '../domain/cardPurchase'
 import { currentMonthStart, formatMoney, monthLabel, todayIso } from '../lib/format'
 import type { Profile, Report } from '../services/repository'
 import * as api from '../services/repository'
@@ -58,7 +59,7 @@ export function Analytics({ profile }: { profile: Profile }) {
         const inRange = (date: string) => date >= start && date <= end
         const cardTotals = new Map<string, bigint>()
         for (const expense of expenses) {
-          if (expense.paymentMethod !== 'credit_card' || !expense.cardId || !inRange(expense.billingDate)) continue
+          if (expense.paymentMethod !== 'credit_card' || !expense.cardId || !inRange(purchaseDateOf(expense))) continue
           cardTotals.set(expense.cardId, (cardTotals.get(expense.cardId) ?? 0n) + parsePaise(expense.amount))
         }
         const accountTotals = new Map<string, bigint>()
@@ -69,7 +70,7 @@ export function Analytics({ profile }: { profile: Profile }) {
         const personTotals = new Map<string, bigint>()
         for (const expense of expenses) {
           const person = expense.personName?.trim()
-          if (!person || !inRange(expense.billingDate)) continue
+          if (!person || !inRange(purchaseDateOf(expense))) continue
           personTotals.set(person, (personTotals.get(person) ?? 0n) + parsePaise(expense.amount))
         }
         const ranked = (totals: Map<string, bigint>, names: Map<string, string>) => [...totals.entries()]

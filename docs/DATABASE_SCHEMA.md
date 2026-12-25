@@ -47,7 +47,7 @@ For a window:
 - Opening cash is the sum of account positions on the day before the window.
 - An account contributes its opening balance once `as_of` is on or after the day before `opening_on`, then adds income received, receivable repayments, and subtracts cash expense payments, card statement payments, EMI and foreclosure payments, and amounts lent.
 - Expected income counts money received inside the window, otherwise the expected amount if it was not already received by the window’s end.
-- Cash expense obligations are non-card expenses whose due date (or billing date) falls in the window. Card purchases are reported as `cardPurchases` and are not cash.
+- Cash expense obligations are non-card expenses whose due date (or billing date) falls in the window. Card purchases are reported as `cardPurchases` by `purchase_date` (or `billing_date` for older rows without one) and are not cash.
 - A payment whose bill was due outside the window is a late cash item, so a January bill paid in February hits February cash and stays a January obligation.
 - EMI obligations are installment amounts due in the window. Loan principal is a separate balance-sheet figure.
 - Card dues are statement totals due in the window, not the sum of purchases.

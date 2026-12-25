@@ -37,6 +37,7 @@ export type ExpenseRow = {
   amount: string
   amountPaid: string
   paymentMethod: string
+  purchaseDate: string | null
   billingDate: string
   dueDate: string | null
   paymentDate: string | null
@@ -429,6 +430,7 @@ export async function listExpenses(): Promise<ExpenseRow[]> {
     amount: String(row.amount),
     amountPaid: String(row.amount_paid),
     paymentMethod: row.payment_method,
+    purchaseDate: row.purchase_date ?? null,
     billingDate: row.billing_date,
     dueDate: row.due_date,
     paymentDate: row.payment_date,
@@ -449,6 +451,7 @@ export async function saveExpense(input: {
   personName?: string | null
   amount: string
   paymentMethod: string
+  purchaseDate?: string
   billingDate: string
   dueDate: string
   notes: string
@@ -463,6 +466,7 @@ export async function saveExpense(input: {
     amount: input.amount,
     payment_method: input.paymentMethod,
     billing_date: input.billingDate,
+    ...(input.purchaseDate ? { purchase_date: input.purchaseDate } : {}),
     due_date: input.dueDate || null,
     notes: input.notes.trim() || null,
   }
