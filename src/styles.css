@@ -308,8 +308,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .entry-form .banner { margin: 0; }
 .entry-primary-grid, .entry-secondary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .entry-field { min-width: 0; }
-.entry-field-card, .entry-field-loan, .entry-field-account, .entry-field-person, .entry-field-receivable, .entry-field-amount { grid-column: 1 / -1; }
-.entry-field-amount { order: -1; }
+.entry-field-card, .entry-field-loan, .entry-field-account, .entry-field-person, .entry-field-receivable { grid-column: 1 / -1; }
+.entry-field-notes input { min-height: 56px; }
 .amount-input { display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-control); }
 .amount-input:focus-within { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 22%, transparent); }
 .amount-input i { color: var(--muted); font-size: 22px; font-style: normal; }
@@ -537,6 +537,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .sheet { width: 100%; max-height: 92dvh; border-radius: 18px 18px 0 0; }
   .entry-sheet-heading { padding: 18px 18px 14px; }
   .entry-form { padding: 16px 18px 0; }
+  .entry-field-amount, .entry-field-notes { grid-column: 1 / -1; }
+  .entry-field-notes input { min-height: var(--control); }
   .entry-sheet-actions { margin: 4px -18px 0; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); }
   .entry-sheet-actions .btn { flex: 1; }
   .field input, .field select, .control { font-size: 16px; }
