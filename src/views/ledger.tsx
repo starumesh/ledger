@@ -9,7 +9,7 @@ import { Icon, kindIcon } from '../components/icons'
 import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
-import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, movedSince, type EntryLinks, type Investment } from '../domain/investments'
+import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
@@ -267,7 +267,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     const keepsHolding = type === draft.type || (investmentEntry(type, flow) !== null && investmentEntry(type, flow) === investmentEntry(draft.type, draft.flow) && investmentKindOf(type) === investmentKindOf(draft.type))
     const own = holdingsFor(investments ?? [], type).own
     const holding = keepsHolding ? draft.investment : !editing && investmentEntry(type, flow) === 'paid-in' && own.length === 1 ? own[0].id : ''
-    syncDraft({ ...draft, type, flow, category, investment: holding, investmentName: keepsHolding ? draft.investmentName : '', status: sameKind ? draft.status : defaultStatus(type, flow) })
+    syncDraft({ ...draft, type, flow, category, investment: holding, investmentName: keepsHolding ? draft.investmentName : '', investmentIncluded: keepsHolding ? draft.investmentIncluded : '', status: sameKind ? draft.status : defaultStatus(type, flow) })
   }
 
   const syncDraft = (next: EntryDraft) => {
@@ -566,6 +566,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
                 }
                 let saved = draft
                 if (draft.investment === NEW_INVESTMENT) {
+                  const same = sameHolding(investments ?? [], investmentKindOf(draft.type) ?? 'other', draft.investmentName)
+                  if (same) throw new AppError(`You already have ${same.name} in Investments. Choose it from the list instead of adding it again.`)
                   const id = await createHolding(draft)
                   // A retry after a failed save must use this holding, not add another.
                   saved = { ...draft, investment: id, investmentName: '' }
@@ -573,7 +575,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
                   setInvestments(await api.listInvestments())
                 }
                 api.takeSaveNote()
-                await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments !== null)
+                await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments)
                 const note = api.takeSaveNote()
                 setNotice(note ? { text: note } : null)
                 setOpen(false)
@@ -820,6 +822,16 @@ function createHolding(draft: EntryDraft): Promise<string> {
   })
 }
 
+/** The day the money moves, as the holding's figures will judge it. */
+const holdingDay = (draft: EntryDraft) => (investmentEntry(draft.type, draft.flow) === 'return' && draft.actualDate) || draft.date || draft.dueDate || todayIso()
+
+/** The person's answer to whether the holding already has this money, or the likeliest one until they give it. */
+function alreadyIncluded(draft: EntryDraft, holding: Investment | undefined): boolean {
+  if (!holding) return false
+  if (draft.investmentIncluded) return draft.investmentIncluded === 'yes'
+  return likelyIncluded(holding, { day: holdingDay(draft), amount: draft.amount, paysIn: investmentEntry(draft.type, draft.flow) === 'paid-in' })
+}
+
 function HoldingField({ draft, investments, editing, onChange }: { draft: EntryDraft; investments: Investment[]; editing: boolean; onChange: (next: EntryDraft) => void }) {
   const paysIn = investmentEntry(draft.type, draft.flow) === 'paid-in'
   const { own, rest } = holdingsFor(investments, draft.type)
@@ -827,17 +839,21 @@ function HoldingField({ draft, investments, editing, onChange }: { draft: EntryD
   const listed = [...own, ...rest]
   const label = INVESTMENT_KINDS.find((kind) => kind.id === investmentKindOf(draft.type))?.label
   const option = (investment: Investment) => <option key={investment.id} value={investment.id}>{investment.name}</option>
-  // A saved entry may have been unpaid when the figures were entered, so only a new one can be judged by its date.
-  const already = chosen && !editing && draft.date && !movedSince(chosen, { day: draft.date, recordedAt: new Date().toISOString(), enteredAt: '' })
+  const withdraws = draft.type.trim().toLowerCase() === WITHDRAWAL_ENTRY.toLowerCase()
+  const day = holdingDay(draft)
+  const included = alreadyIncluded(draft, chosen)
+  // Figures always include everything before their date, so there is only something to ask from that date on.
+  const asks = chosen && (paysIn || withdraws) && (day >= chosen.valuedOn || included)
   const hint = !chosen
-    ? draft.investment === NEW_INVESTMENT ? 'It is added to Investments when you save. Fill in its other details there.' : 'Without one, this entry shows on the Investments screen but does not change your Wealth.'
-    : already ? `The figures for ${chosen.name} were entered as on ${formatDate(chosen.valuedOn)}, so an entry for this date is taken as already in them.`
-    : paysIn ? `Adds to ${chosen.name} once the entry is paid.`
-    : draft.type.trim().toLowerCase() === WITHDRAWAL_ENTRY.toLowerCase() ? `Comes off the value of ${chosen.name} once the entry is received.` : `Shows as a return from ${chosen.name}. Its value does not change.`
+    ? draft.investment === NEW_INVESTMENT ? 'It is added to Investments when you save, starting with this amount. Fill in its other details there.' : 'Without one, this entry shows on the Investments screen but does not change your Wealth.'
+    : !paysIn && !withdraws ? `Shows as a return from ${chosen.name}. Its value does not change.`
+    : asks && included ? `The value of ${chosen.name} stays as it is, so nothing is counted twice. The money still ${paysIn ? 'leaves' : 'enters'} your account.`
+    : !editing && !asks ? `The figures for ${chosen.name} were entered as on ${formatDate(chosen.valuedOn)}, so an entry for this date is taken as already in them.`
+    : paysIn ? `Adds to ${chosen.name} once the entry is paid.` : `Comes off the value of ${chosen.name} once the entry is received.`
   return (
     <>
       <Field label="Investment (optional)">
-        <select value={draft.investment} onChange={(event) => onChange({ ...draft, investment: event.target.value })}>
+        <select value={draft.investment} onChange={(event) => onChange({ ...draft, investment: event.target.value, investmentIncluded: '' })}>
           <option value="">Not linked</option>
           {own.length > 0 && rest.length > 0
             ? <><optgroup label={label}>{own.map(option)}</optgroup><optgroup label="Other investments you hold">{rest.map(option)}</optgroup></>
@@ -847,6 +863,12 @@ function HoldingField({ draft, investments, editing, onChange }: { draft: EntryD
         </select>
       </Field>
       {draft.investment === NEW_INVESTMENT && <div className="holding-name"><Field label="Name of the new investment"><input value={draft.investmentName} onChange={(event) => onChange({ ...draft, investmentName: event.target.value })} /></Field></div>}
+      {asks && <div className="holding-name"><Field label={withdraws ? `Have you already taken this off ${chosen.name}?` : `Have you already added this money to ${chosen.name}?`}>
+        <select value={included ? 'yes' : 'no'} onChange={(event) => onChange({ ...draft, investmentIncluded: event.target.value as 'yes' | 'no' })}>
+          <option value="no">{withdraws ? 'No, take it off its value' : 'No, add it to its value'}</option>
+          <option value="yes">Yes, its value is already up to date</option>
+        </select>
+      </Field></div>}
       <p className="hint">{hint}</p>
     </>
   )
@@ -1121,7 +1143,9 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
     expenseDraft.account = expense.accountId ?? ''
     expenseDraft.card = cardName
     expenseDraft.person = expense.personName ?? ''
-    expenseDraft.investment = links?.expenses.get(expense.id)?.investmentId ?? ''
+    const expenseLink = links?.expenses.get(expense.id)
+    expenseDraft.investment = expenseLink?.investmentId ?? ''
+    expenseDraft.investmentIncluded = !expenseLink ? '' : expenseLink.included ? 'yes' : 'no'
     expenseDraft.category = expense.categoryName === expense.name ? '' : expense.categoryName
     lines.push({
       key: `expense-${expense.id}`,
@@ -1150,7 +1174,9 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
     incomeDraft.status = entry.status === 'received' ? 'paid' : entry.status
     incomeDraft.actualDate = entry.actualDate ?? ''
     incomeDraft.account = entry.accountId ?? ''
-    incomeDraft.investment = links?.income.get(entry.id) ?? ''
+    const incomeLink = links?.income.get(entry.id)
+    incomeDraft.investment = incomeLink?.investmentId ?? ''
+    incomeDraft.investmentIncluded = !incomeLink ? '' : incomeLink.included ? 'yes' : 'no'
     const incomeAccount = accounts.find((account) => account.id === entry.accountId)?.name ?? ''
     lines.push({
       key: `income-${entry.id}`,
@@ -1263,8 +1289,9 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
   return lines.sort((left, right) => right.sortAt.localeCompare(left.sortAt))
 }
 
-async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, storesInvestments: boolean) {
-  const investmentId = storesInvestments ? draft.investment || null : undefined
+async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null) {
+  const investmentId = investments ? draft.investment || null : undefined
+  const investmentIncluded = alreadyIncluded(draft, investments?.find((investment) => investment.id === draft.investment))
   const amount = Number(draft.amount).toFixed(2)
   const date = draft.date || draft.dueDate || todayIso()
   const kind = resolveType(draft.type, draft.flow)
@@ -1286,6 +1313,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
       actualAmount: received ? amount : null,
       actualDate: received ? (draft.actualDate || date) : null,
       investmentId,
+      investmentIncluded,
     })
     return
   }
@@ -1355,6 +1383,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     dueDate: draft.dueDate,
     notes: draft.notes,
     investmentId,
+    investmentIncluded,
   })
   if (draft.status === 'paid' && remaining > 0) {
     const accountId = await ensureAccount(accounts, draft.account)

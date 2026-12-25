@@ -105,6 +105,8 @@ export type EntryDraft = {
   /** Id of the holding an investment entry belongs to, or NEW_INVESTMENT. */
   investment: string
   investmentName: string
+  /** Whether the holding's figures already have this money. Empty until answered, when the app suggests an answer. */
+  investmentIncluded: '' | 'yes' | 'no'
 }
 
 /** Stands for a holding that is created when the entry is saved. */
@@ -138,6 +140,7 @@ export function emptyDraft(type = 'Expense', date = ''): EntryDraft {
     actualDate: '',
     investment: '',
     investmentName: '',
+    investmentIncluded: '',
   }
 }
 

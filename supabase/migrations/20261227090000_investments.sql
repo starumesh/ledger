@@ -70,6 +70,9 @@ grant select, insert, update, delete on public.investments to authenticated;
 -- Which holding an entry belongs to. Deleting a holding keeps its entries.
 alter table public.expenses add column if not exists investment_id uuid;
 alter table public.income_entries add column if not exists investment_id uuid;
+-- True when the figures typed in for the holding already include this money, so it must not move the value again.
+alter table public.expenses add column if not exists investment_included boolean not null default false;
+alter table public.income_entries add column if not exists investment_included boolean not null default false;
 
 alter table public.expenses drop constraint if exists expenses_investment_user_fk;
 alter table public.expenses add constraint expenses_investment_user_fk

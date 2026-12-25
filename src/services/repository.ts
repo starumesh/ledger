@@ -506,6 +506,8 @@ export async function saveExpense(input: {
   ledgerKind?: string | null
   /** Leave out to keep the saved link, or while the database has no investments yet. */
   investmentId?: string | null
+  /** True when the holding's figures already include this money. */
+  investmentIncluded?: boolean
 }): Promise<string> {
   const payload = {
     name: input.name.trim(),
@@ -518,7 +520,7 @@ export async function saveExpense(input: {
     billing_date: input.billingDate,
     due_date: input.dueDate || null,
     notes: input.notes.trim() || null,
-    ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId }),
+    ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId, investment_included: Boolean(input.investmentId && input.investmentIncluded) }),
   }
   const write = async (row: typeof payload & { purchase_date?: string }) => input.id
     ? db().from('expenses').update(row).eq('id', input.id).select('id').single()
@@ -609,6 +611,8 @@ export async function saveIncome(input: {
   ledgerKind?: string | null
   /** Leave out to keep the saved link, or while the database has no investments yet. */
   investmentId?: string | null
+  /** True when the holding's figures already include this money. */
+  investmentIncluded?: boolean
 }): Promise<void> {
   const payload = {
     source: input.source.trim(),
@@ -621,7 +625,7 @@ export async function saveIncome(input: {
     status: input.status,
     actual_amount: input.status === 'received' ? input.actualAmount : null,
     actual_date: input.status === 'received' ? input.actualDate : null,
-    ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId }),
+    ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId, investment_included: Boolean(input.investmentId && input.investmentIncluded) }),
   }
   const query = input.id ? db().from('income_entries').update(payload).eq('id', input.id) : db().from('income_entries').insert(payload)
   const { error } = await query
@@ -1144,17 +1148,17 @@ export async function deleteInvestment(id: string): Promise<void> {
 
 /** Which holding each linked entry belongs to. Read only once listInvestments has found the table. */
 export async function listInvestmentLinks(): Promise<EntryLinks> {
-  const expenses = await db().from('expenses').select('id, investment_id, created_at').not('investment_id', 'is', null)
+  const expenses = await db().from('expenses').select('id, investment_id, investment_included, created_at').not('investment_id', 'is', null)
   if (expenses.error) throw mapSupabaseError(expenses.error)
-  const income = await db().from('income_entries').select('id, investment_id').not('investment_id', 'is', null)
+  const income = await db().from('income_entries').select('id, investment_id, investment_included').not('investment_id', 'is', null)
   if (income.error) throw mapSupabaseError(income.error)
   return {
-    expenses: new Map((expenses.data ?? []).map((row) => [row.id as string, { investmentId: row.investment_id as string, enteredAt: row.created_at as string }])),
-    income: new Map((income.data ?? []).map((row) => [row.id as string, row.investment_id as string])),
+    expenses: new Map((expenses.data ?? []).map((row) => [row.id as string, { investmentId: row.investment_id as string, enteredAt: row.created_at as string, included: row.investment_included as boolean }])),
+    income: new Map((income.data ?? []).map((row) => [row.id as string, { investmentId: row.investment_id as string, included: row.investment_included as boolean }])),
   }
 }
 
-export async function linkEntry(table: 'expense' | 'income', id: string, investmentId: string | null): Promise<void> {
-  const { error } = await db().from(table === 'expense' ? 'expenses' : 'income_entries').update({ investment_id: investmentId }).eq('id', id)
+export async function linkEntry(table: 'expense' | 'income', id: string, investmentId: string | null, included: boolean): Promise<void> {
+  const { error } = await db().from(table === 'expense' ? 'expenses' : 'income_entries').update({ investment_id: investmentId, investment_included: investmentId !== null && included }).eq('id', id)
   if (error) throw mapSupabaseError(error)
 }

@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Banner, Button } from '../components/ui'
 import { Icon } from '../components/icons'
 import { PeriodFields } from '../components/periodFields'
-import { INVESTMENT_KINDS, holdingFigures, investmentEntries, periodTotals, sectionLabel, type EntryLinks, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentKind } from '../domain/investments'
+import { closingShown, nextClosing, type Closing } from '../domain/closing'
+import { INVESTMENT_KINDS, holdingFigures, investmentEntries, likelyIncluded, movedSince, periodTotals, sectionLabel, type EntryLinks, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentKind, type InvestmentMovement } from '../domain/investments'
 import { currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
 import { formatPaise, parsePaise } from '../domain/money'
 import { formatDate, monthLabel, todayIso } from '../lib/format'
+import type { Account } from '../services/repository'
 import * as api from '../services/repository'
 import { BreakdownPanel } from './analytics'
 import { InvestmentSheet } from './investmentSheet'
@@ -19,15 +21,15 @@ const FILTERS: { mode: PeriodMode; label: string }[] = [
 ]
 
 type Holding = { investment: Investment; figures: HoldingFigures }
-type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[] }
+type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[] }
 type Sheet = { kind: InvestmentKind; editing: Holding | null }
 
 const NO_LINKS: EntryLinks = { expenses: new Map(), income: new Map() }
 
 async function loadAll(): Promise<Loaded> {
-  const [investments, expenses, income, payments] = await Promise.all([api.listInvestments(), api.listExpenses(), api.listIncome(), api.listExpensePayments()])
+  const [investments, expenses, income, payments, accounts] = await Promise.all([api.listInvestments(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listAccounts()])
   const { entries, movements } = investmentEntries(expenses, income, payments, investments ? await api.listInvestmentLinks() : NO_LINKS)
-  return { stored: investments !== null, entries, holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
+  return { stored: investments !== null, entries, movements, accounts: accounts.filter((account) => account.enabled), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
 }
 
 const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n)
@@ -38,7 +40,11 @@ function percent(part: bigint, whole: bigint): string {
   return `${tenths > 0 ? '+' : ''}${tenths}%`
 }
 
-export function Investments({ money }: { money: (value: string) => string }) {
+/** Wealth has no month of its own, so it uses one name for the figure on show. */
+const WEALTH = 'wealth'
+const wealthBasis = (loaded: Loaded) => loaded.holdings.filter((holding) => holding.investment.enabled).map((holding) => [holding.investment.id, formatPaise(holding.figures.value), formatPaise(holding.figures.invested)])
+
+export function Investments({ money, wealth: shown, onWealth }: { money: (value: string) => string; wealth: Closing; onWealth: Dispatch<SetStateAction<Closing>> }) {
   const today = todayIso()
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState('')
@@ -49,26 +55,34 @@ export function Investments({ money }: { money: (value: string) => string }) {
   const [month, setMonth] = useState(today.slice(0, 7))
   const [year, setYear] = useState(today.slice(0, 4))
   const [quarter, setQuarter] = useState<Quarter>(1)
+  const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
 
-  const load = useCallback(async () => {
+  /** `asked` is true when the person taps Calculate. Any other load can only blank the Wealth figure. */
+  const load = useCallback(async (asked = false) => {
     const turn = ++newestLoad.current
     try {
       const next = await loadAll()
       if (turn !== newestLoad.current) return
       setData(next)
+      onWealth((current) => nextClosing(current, WEALTH, wealthBasis(next), asked))
       setError('')
     } catch (err) {
       console.error('Loading investments failed', err)
       if (turn === newestLoad.current) setError('Your investments could not be loaded. Check your connection and try again.')
     }
-  }, [])
+  }, [onWealth])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(''), 6000)
     return () => window.clearTimeout(timer)
   }, [notice])
+  const calculate = async () => {
+    setCalculating(true)
+    await load(true)
+    setCalculating(false)
+  }
   const closeSheet = useCallback(() => setSheet(null), [])
 
   const chooseMode = (next: PeriodMode) => {
@@ -87,6 +101,7 @@ export function Investments({ money }: { money: (value: string) => string }) {
   const invested = sum(held.map((holding) => holding.figures.invested))
   const monthly = sum(held.map((holding) => holding.investment.monthlyAmount ? parsePaise(holding.investment.monthlyAmount) : 0n))
   const next = held.filter((holding) => holding.investment.maturesOn >= today).sort((left, right) => left.investment.maturesOn.localeCompare(right.investment.maturesOn))[0]
+  const showsWealth = closingShown(shown, WEALTH)
   const labels = [...new Set(held.map((holding) => sectionLabel(holding.investment)))]
   const sections = labels
     .map((label) => {
@@ -102,11 +117,20 @@ export function Investments({ money }: { money: (value: string) => string }) {
   const period = !range ? '' : mode === 'month' ? monthLabel(range.start) : periodName(mode, Number(year), quarter)
   const unlinked = entries.filter((entry) => entry.kind !== 'return' && !entry.investmentId).length
 
-  const link = async (entry: InvestmentEntry, investmentId: string) => {
+  /** How a linked entry bears on its holding's value. Null when it cannot change it, such as a dividend or an unpaid entry. */
+  const effect = (entry: InvestmentEntry): { counts: boolean; canChange: boolean } | null => {
+    const holding = data?.holdings.find((item) => item.investment.id === entry.investmentId)
+    const moved = (data?.movements ?? []).filter((movement) => movement.entryId === entry.id)
+    if (!holding || !moved.length) return null
+    return { counts: moved.some((movement) => movedSince(holding.investment, movement)), canChange: moved.some((movement) => movedSince(holding.investment, { ...movement, included: false })) }
+  }
+
+  const link = async (entry: InvestmentEntry, investmentId: string, included?: boolean) => {
+    const holding = data?.holdings.find((item) => item.investment.id === investmentId)?.investment
     setLinking(entry.id)
     let failure = ''
     try {
-      await api.linkEntry(entry.table, entry.id, investmentId || null)
+      await api.linkEntry(entry.table, entry.id, investmentId || null, included ?? Boolean(holding && likelyIncluded(holding, { day: entry.date, amount: entry.amount, paysIn: entry.kind === 'paid-in' })))
     } catch (err) {
       console.error('Linking an investment entry failed', err)
       failure = 'That entry could not be linked. Please try again.'
@@ -114,6 +138,12 @@ export function Investments({ money }: { money: (value: string) => string }) {
     await load()
     if (failure) setError(failure)
     setLinking('')
+  }
+
+  const effectNote = (entry: InvestmentEntry) => {
+    const state = effect(entry)
+    if (!state) return null
+    return <span className="invest-effect">{state.counts ? (entry.kind === 'withdrawn' ? 'Taken off its value' : 'Added to its value') : 'Already in its value'}{state.canChange && <> <button type="button" className="text-btn" aria-label={`Change how ${entry.type} on ${formatDate(entry.date)} counts`} disabled={linking !== ''} onClick={() => void link(entry, entry.investmentId!, state.counts)}>Change</button></>}</span>
   }
 
   const add = (kind: InvestmentKind) => setSheet({ kind, editing: null })
@@ -132,11 +162,13 @@ export function Investments({ money }: { money: (value: string) => string }) {
           {data.stored && <div className={`overview${sections.length ? '' : ' is-single'}`}>
             <article className="balance">
               <span className="balance-label">Wealth</span>
-              <div className="balance-figure"><strong>{paise(wealth)}</strong></div>
-              <p>{held.length === 0 ? 'Add what you hold to see what it is worth in total.' : `What your ${held.length === 1 ? 'investment is' : `${held.length} investments are`} worth, from the latest values you entered. Bank balances, loans and card dues are not included.`}</p>
+              <div className="balance-figure" role="status">{held.length === 0 || showsWealth
+                ? <strong>{paise(wealth)}</strong>
+                : <button type="button" className="calculate" disabled={calculating} onClick={() => void calculate()}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}</div>
+              <p>{held.length === 0 ? 'Add what you hold to see what it is worth in total.' : !showsWealth ? 'Not calculated yet with your latest investments and entries. Tap Calculate to see it.' : `What your ${held.length === 1 ? 'investment is' : `${held.length} investments are`} worth, from the latest values you entered. Bank balances, loans and card dues are not included.`}</p>
               <dl className="balance-parts">
                 <div><dt>Invested</dt><dd>{paise(invested)}</dd></div>
-                <div><dt>{wealth < invested ? 'Loss' : 'Gain'} so far</dt><dd>{gain(wealth - invested)}{invested > 0n && wealth !== invested ? <small> {percent(wealth - invested, invested)}</small> : ''}</dd></div>
+                <div><dt>{showsWealth && wealth < invested ? 'Loss' : 'Gain'} so far</dt><dd>{!showsWealth ? '—' : <>{gain(wealth - invested)}{invested > 0n && wealth !== invested ? <small> {percent(wealth - invested, invested)}</small> : ''}</>}</dd></div>
                 <div><dt>Going in monthly</dt><dd>{paise(monthly)}</dd></div>
                 <div><dt>Next to mature</dt><dd>{next ? <>{formatDate(next.investment.maturesOn)}<small> {next.investment.name}</small></> : '—'}</dd></div>
               </dl>
@@ -180,7 +212,7 @@ export function Investments({ money }: { money: (value: string) => string }) {
                   : <ul className="invest-entries">{entries.map((entry) => (
                     <li key={`${entry.table}-${entry.id}`}>
                       <span className="kind-icon"><Icon name={entry.kind === 'paid-in' ? 'growth' : 'income'} size={18} /></span>
-                      <div className="invest-entry-main"><strong>{entry.type}</strong><span>{[formatDate(entry.date), entry.notes].filter(Boolean).join(' · ')}</span></div>
+                      <div className="invest-entry-main"><strong>{entry.type}</strong><span>{[formatDate(entry.date), entry.notes].filter(Boolean).join(' · ')}</span>{effectNote(entry)}</div>
                       {data.stored && data.holdings.length > 0 ? <select className="control" aria-label={`Investment for ${entry.type} on ${formatDate(entry.date)}`} value={entry.investmentId ?? ''} disabled={linking !== ''} onChange={(event) => void link(entry, event.target.value)}>
                         <option value="">Not linked</option>
                         {data.holdings.filter((holding) => holding.investment.enabled || holding.investment.id === entry.investmentId).map(({ investment }) => <option key={investment.id} value={investment.id}>{investment.name}</option>)}
@@ -195,7 +227,11 @@ export function Investments({ money }: { money: (value: string) => string }) {
         </>
       )}
       {notice && <div className="settings-message" role="status"><Banner tone="ok">{notice}</Banner><button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice('')}><Icon name="close" size={18} /></button></div>}
-      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} money={money} onClose={closeSheet} onSaved={(message) => { setSheet(null); setNotice(message); void load() }} />}
+      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} entries={(data?.entries ?? []).filter((entry) => entry.kind === 'paid-in' && !entry.investmentId && entry.settled > 0n)} holdings={(data?.holdings ?? []).map((holding) => holding.investment)} accounts={data?.accounts ?? []} money={money} onClose={closeSheet} onSaved={(message, problem) => {
+        setSheet(null)
+        setNotice(problem ? '' : message)
+        void load().then(() => { if (problem) setError(message) })
+      }} />}
     </section>
   )
 }

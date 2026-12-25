@@ -1,14 +1,14 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { INVESTMENT_ENTRY_KINDS, INVESTMENT_KINDS, INVESTMENT_RETURN_ENTRIES, holdingFigures, investmentEntries, investmentKindOf, movedSince, periodTotals, type EntryLinks, type Investment, type InvestmentMovement } from '../src/domain/investments'
+import { INVESTMENT_ENTRY_KINDS, INVESTMENT_KINDS, INVESTMENT_RETURN_ENTRIES, holdingFigures, investmentEntries, investmentKindOf, likelyIncluded, movedSince, sameHolding, periodTotals, type EntryLinks, type Investment, type InvestmentMovement } from '../src/domain/investments'
 import { NEW_INVESTMENT, emptyDraft, entryOptions, investmentEntry, resolveType, validateEntry, visibleFields } from '../src/domain/ledger'
 
 const holding = (extra: Partial<Investment> = {}): Investment => ({
   id: 'h', kind: 'sip', section: '', name: 'Fund', institution: '', invested: '50000.00', currentValue: '60000.00', valuedOn: '2026-12-20', valuedAt: '2026-12-20T10:00:00Z',
   units: '', annualRate: '', monthlyAmount: '', startedOn: '', maturesOn: '', maturityAmount: '', notes: '', enabled: true, ...extra,
 })
-const move = (extra: Partial<InvestmentMovement> = {}): InvestmentMovement => ({ investmentId: 'h', kind: 'paid-in', amount: 500000n, day: '2026-12-25', recordedAt: '2026-12-25T10:00:00Z', enteredAt: '2026-12-25T10:00:00Z', ...extra })
+const move = (extra: Partial<InvestmentMovement> = {}): InvestmentMovement => ({ entryId: 'e', investmentId: 'h', kind: 'paid-in', amount: 500000n, day: '2026-12-25', recordedAt: '2026-12-25T10:00:00Z', enteredAt: '2026-12-25T10:00:00Z', included: false, ...extra })
 
 describe('entry types', () => {
   it('offers one money-out type for each section and three money-in types', () => {
@@ -72,6 +72,28 @@ describe('what a holding stands at', () => {
     expect(holdingFigures(holding(), [move({ kind: 'withdrawn', amount: 9000000n })])).toMatchObject({ invested: 0n, value: 0n })
   })
 
+  it('counts an investment added first and entered in the ledger later only once', () => {
+    const deposit = holding({ kind: 'fd', invested: '5000.00', currentValue: null })
+    expect(holdingFigures(deposit, [move({ included: true })]).value).toBe(500000n)
+    expect(holdingFigures(holding(), [move({ kind: 'withdrawn', included: true })]).value).toBe(6000000n)
+  })
+
+  it('suggests that an entry is already included only when it looks like the same money', () => {
+    const deposit = holding({ invested: '5000.00' })
+    const guess = (day: string, amount: string, paysIn = true) => likelyIncluded(deposit, { day, amount, paysIn })
+    expect(guess('2026-12-20', '100')).toBe(true)
+    expect(guess('2026-12-23', '5000')).toBe(true)
+    expect(guess('2026-12-23', '4000')).toBe(false)
+    expect(guess('2027-01-20', '5000')).toBe(false)
+    expect(guess('2026-12-23', '5000', false)).toBe(false)
+  })
+
+  it('spots an investment that is already there', () => {
+    expect(sameHolding([holding()], 'sip', ' fund ')?.id).toBe('h')
+    expect(sameHolding([holding()], 'ppf', 'Fund')).toBeUndefined()
+    expect(sameHolding([holding({ enabled: false })], 'sip', 'Fund')).toBeUndefined()
+  })
+
   it('ignores entries of other holdings', () => {
     expect(holdingFigures(holding(), [move({ investmentId: 'x' })]).since).toBe(0n)
   })
@@ -80,7 +102,7 @@ describe('what a holding stands at', () => {
 describe('entries on the Investments screen', () => {
   const expense = (id: string, name: string, extra = {}) => ({ id, name, categoryName: name, paymentMethod: 'bank', amount: '5000.00', amountPaid: '5000.00', billingDate: '2026-12-05', notes: null, status: 'paid', ...extra })
   const income = (id: string, source: string, extra = {}) => ({ id, source, categoryName: source, description: null, notes: null, expectedAmount: '900.00', actualAmount: '900.00', expectedDate: '2026-12-10', actualDate: '2026-12-11', status: 'received', updatedAt: '2026-12-25T10:00:00Z', ...extra })
-  const links: EntryLinks = { expenses: new Map([['a', { investmentId: 'h', enteredAt: '2026-12-25T09:00:00Z' }]]), income: new Map([['w', 'h'], ['d', 'h']]) }
+  const links: EntryLinks = { expenses: new Map([['a', { investmentId: 'h', enteredAt: '2026-12-25T09:00:00Z', included: false }]]), income: new Map([['w', { investmentId: 'h', included: false }], ['d', { investmentId: 'h', included: false }]]) }
 
   it('picks out investment entries and moves money only for linked ones', () => {
     const { entries, movements } = investmentEntries(

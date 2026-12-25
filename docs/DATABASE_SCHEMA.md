@@ -66,6 +66,7 @@ Wealth is the sum of the active holdings. It leaves out account balances, loans,
 
 - A holding starts from the invested amount and value typed in, both as on `valued_on`. Without a value it counts at the amount invested.
 - Linked entries that are paid after that date are added, and withdrawals are taken off. An entry dated on or before it is taken as already included, unless it was saved but still unpaid when the figures were typed in (`valued_at`).
+- `investment_included` marks an entry whose money was already typed in for the holding, such as a deposit added on the Investments screen first. It never moves the value, but it is still cash out or in.
 - An entry without a holding is listed on the screen but never changes Wealth, so the same money is not counted twice.
 - A dividend or interest entry is a return. It is cash in an account, not part of a holding's value.
 

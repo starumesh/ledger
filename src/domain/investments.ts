@@ -100,10 +100,13 @@ export type InvestmentEntry = {
   settled: bigint
   status: string
   investmentId: string | null
+  /** The section an entry that pays in belongs to, from its type or category. */
+  section: InvestmentKind | null
 }
 
 /** Money that has moved, for entries that belong to a holding. */
 export type InvestmentMovement = {
+  entryId: string
   investmentId: string
   kind: 'paid-in' | 'withdrawn'
   amount: bigint
@@ -112,11 +115,13 @@ export type InvestmentMovement = {
   recordedAt: string
   /** When the entry itself was first saved. Empty when that says nothing about when the money moved. */
   enteredAt: string
+  /** The person said that the holding's figures already have this money in them. */
+  included: boolean
 }
 
 export type EntryLinks = {
-  expenses: Map<string, { investmentId: string; enteredAt: string }>
-  income: Map<string, string>
+  expenses: Map<string, { investmentId: string; enteredAt: string; included: boolean }>
+  income: Map<string, { investmentId: string; included: boolean }>
 }
 
 type ExpenseLike = { id: string; name: string; categoryName: string; paymentMethod: string; amount: string; amountPaid: string; billingDate: string; notes: string | null; status: string }
@@ -134,24 +139,25 @@ export function investmentEntries(expenses: ExpenseLike[], income: IncomeLike[],
   for (const expense of expenses) {
     const link = links.expenses.get(expense.id)
     if (expense.paymentMethod === 'credit_card' || (!link && !investmentKindOf(expense.name) && !investmentKindOf(expense.categoryName))) continue
-    entries.push({ id: expense.id, table: 'expense', kind: 'paid-in', type: expense.name, notes: note(expense.notes, expense.name), date: expense.billingDate, amount: expense.amount, settled: parsePaise(expense.amountPaid), status: expense.status, investmentId: link?.investmentId ?? null })
+    entries.push({ id: expense.id, table: 'expense', kind: 'paid-in', type: expense.name, notes: note(expense.notes, expense.name), date: expense.billingDate, amount: expense.amount, settled: parsePaise(expense.amountPaid), status: expense.status, investmentId: link?.investmentId ?? null, section: investmentKindOf(expense.name) ?? investmentKindOf(expense.categoryName) })
     if (!link) continue
     for (const payment of paymentsOf.get(expense.id) ?? []) {
       // Marking an entry paid dates the payment that day, so an entry for an earlier day keeps its own date.
       const day = payment.paymentDate < expense.billingDate ? payment.paymentDate : expense.billingDate
-      movements.push({ investmentId: link.investmentId, kind: 'paid-in', amount: parsePaise(payment.amount), day, recordedAt: payment.recordedAt, enteredAt: link.enteredAt })
+      movements.push({ entryId: expense.id, investmentId: link.investmentId, kind: 'paid-in', amount: parsePaise(payment.amount), day, recordedAt: payment.recordedAt, enteredAt: link.enteredAt, included: link.included })
     }
   }
   for (const entry of income) {
-    const investmentId = links.income.get(entry.id) ?? null
+    const link = links.income.get(entry.id)
+    const investmentId = link?.investmentId ?? null
     if (!investmentId && !isInvestmentReturn(entry.source) && !isInvestmentReturn(entry.categoryName)) continue
     const withdrawn = [entry.source, entry.categoryName].some((name) => plain(name) === plain(WITHDRAWAL_ENTRY))
     const received = entry.status === 'received'
     const amount = (received && entry.actualAmount) || entry.expectedAmount
     const day = (received && entry.actualDate) || entry.expectedDate
     const settled = received ? parsePaise(amount) : 0n
-    entries.push({ id: entry.id, table: 'income', kind: withdrawn ? 'withdrawn' : 'return', type: entry.source, notes: note(entry.notes || entry.description, entry.source), date: day, amount, settled, status: entry.status, investmentId })
-    if (investmentId && withdrawn && settled > 0n) movements.push({ investmentId, kind: 'withdrawn', amount: settled, day, recordedAt: entry.updatedAt, enteredAt: '' })
+    entries.push({ id: entry.id, table: 'income', kind: withdrawn ? 'withdrawn' : 'return', type: entry.source, notes: note(entry.notes || entry.description, entry.source), date: day, amount, settled, status: entry.status, investmentId, section: null })
+    if (link && withdrawn && settled > 0n) movements.push({ entryId: entry.id, investmentId: link.investmentId, kind: 'withdrawn', amount: settled, day, recordedAt: entry.updatedAt, enteredAt: '', included: link.included })
   }
   return { entries: entries.sort((left, right) => right.date.localeCompare(left.date)), movements }
 }
@@ -159,12 +165,29 @@ export function investmentEntries(expenses: ExpenseLike[], income: IncomeLike[],
 /**
  * Whether money moved after the figures on a holding were entered. Those figures already include everything up to their date,
  * so an older entry typed in later is not added again. An entry that was still unpaid when they were entered does count once paid.
+ * An entry the person marked as already included never counts.
  */
-export function movedSince(investment: Pick<Investment, 'valuedOn' | 'valuedAt'>, movement: Pick<InvestmentMovement, 'day' | 'recordedAt' | 'enteredAt'>): boolean {
+export function movedSince(investment: Pick<Investment, 'valuedOn' | 'valuedAt'>, movement: Pick<InvestmentMovement, 'day' | 'recordedAt' | 'enteredAt' | 'included'>): boolean {
+  if (movement.included) return false
   if (movement.day > investment.valuedOn) return true
   const valuedAt = Date.parse(investment.valuedAt)
   if (Date.parse(movement.recordedAt) <= valuedAt) return false
   return movement.day === investment.valuedOn || (movement.enteredAt !== '' && Date.parse(movement.enteredAt) < valuedAt)
+}
+
+/**
+ * A first guess at whether an entry is money the person has already typed in for the holding: the same day as its figures,
+ * or the whole amount invested within a week of them, as when a deposit is added first and its payment is entered later.
+ */
+export function likelyIncluded(investment: Pick<Investment, 'invested' | 'valuedOn'>, entry: { day: string; amount: string; paysIn: boolean }): boolean {
+  if (entry.day === investment.valuedOn) return true
+  const days = (Date.parse(entry.day) - Date.parse(investment.valuedOn)) / 86_400_000
+  return entry.paysIn && days > 0 && days <= 7 && Number(entry.amount) > 0 && Number(entry.amount) === Number(investment.invested)
+}
+
+/** An investment of the same section and name that the person already has. */
+export function sameHolding(investments: Investment[], kind: InvestmentKind, name: string): Investment | undefined {
+  return investments.find((investment) => investment.enabled && investment.kind === kind && plain(investment.name) === plain(name))
 }
 
 export type HoldingFigures = {
