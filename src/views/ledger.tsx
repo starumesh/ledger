@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { canonicalType, defaultStatus, emptyDraft, entryOptions, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
+import { closingShown, nextClosing, type Closing } from '../domain/closing'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
 import { CardDeck, type DeckCard } from '../components/cardDeck'
@@ -86,7 +87,7 @@ type DeckItem =
 
 const BILLS_SHOWN = 4
 
-export function Ledger({ month, onMonth, name, currency, money }: { month: string; onMonth: (month: string) => void; name: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ month, onMonth, closing, onClosing, name, currency, money }: { month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
   const [report, setReport] = useState<Report | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
   const [deck, setDeck] = useState<DeckItem[]>([])
@@ -121,7 +122,12 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
   const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
 
-  const load = () => {
+  const [calculating, setCalculating] = useState(false)
+  const newestLoad = useRef(0)
+
+  /** `asked` is true when the person taps Calculate. Any other load can only blank the projected closing. */
+  const load = (asked = false) => {
+    const turn = ++newestLoad.current
     setError('')
     return Promise.all([
       api.monthReport(month),
@@ -143,6 +149,9 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       api.getWidgets().catch((): Widgets => ({})),
       api.listStatementUploads(),
     ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads]) => {
+      // A slower, older load must not replace the month or the figures now on screen.
+      if (turn !== newestLoad.current) return
+      onClosing((current) => nextClosing(current, month, nextReport, asked))
       const saved = nextUploads ?? []
       const billed = withCardStatements(expenses, saved)
       const cardPayments = paymentsByCard(statements, payments)
@@ -163,7 +172,17 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
       setUploads(nextUploads)
       setEntered({ expenses, movements, cardPayments })
-    }).catch((err: Error) => setError(err.message))
+    }).catch((err: Error) => {
+      if (turn !== newestLoad.current) return
+      onClosing((current) => current === 'launch' ? current : null)
+      setError(err.message)
+    })
+  }
+
+  const calculate = async () => {
+    setCalculating(true)
+    await load(true)
+    setCalculating(false)
   }
 
   useEffect(() => {
@@ -389,15 +408,21 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
           <MonthNavigator monthStart={month} onMonthChange={onMonth} />
         </div>
       </header>
-      {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={load}>Retry</button></Banner>}
+      {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
       {needsUpdate && <Banner tone="info">Your database needs an update. Until it is applied, card purchases show in the month of their bill and their purchase dates are not saved.</Banner>}
       {!report || !lines ? (!error && <LedgerSkeleton />) : (
         <>
           <div className={`overview${shows('projected') && (deckCards.length > 0 || deck.length === 0) ? '' : ' is-single'}`}>
             {shows('projected') && <article className="balance">
               <span className="balance-label">Projected closing</span>
-              <strong className="balance-figure">{money(report.projection.closing)}</strong>
-              <p>Expected at the end of {monthLabel(month)}, once expected income arrives and this month’s dues are paid.</p>
+              <div className="balance-figure" role="status">
+                {closingShown(closing, month)
+                  ? <strong>{money(report.projection.closing)}</strong>
+                  : <button type="button" className="calculate" disabled={calculating} onClick={() => void calculate()}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}
+              </div>
+              <p>{closingShown(closing, month)
+                ? `Expected at the end of ${monthLabel(month)}, once expected income arrives and this month’s dues are paid.`
+                : `Not calculated yet with the latest entries for ${monthLabel(month)}. Tap Calculate to see it.`}</p>
               <dl className="balance-parts">
                 <div>
                   <dt>Opening{manualOpening !== null ? ' · Manual' : ''} <button type="button" aria-label={manualOpening !== null ? 'Edit opening balance' : 'Set opening balance'} onClick={() => { setOpeningDraft(manualOpening ?? report.projection.opening); setOpeningEnabled(manualOpening !== null); setOpeningEditor(true) }}>{manualOpening !== null ? 'Edit' : 'Set'}</button></dt>

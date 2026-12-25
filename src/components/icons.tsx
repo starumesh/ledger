@@ -14,6 +14,7 @@ const PATHS = {
   next: <path d="M9.5 5.5 16 12l-6.5 6.5" />,
   arrow: <path d="M4.5 12h14M13 6.5l5.5 5.5-5.5 5.5" />,
   undo: <path d="M8.5 5.5l-4 4 4 4M5 9.5h9a5 5 0 0 1 0 10h-3" />,
+  calculate: <path d="M6 3.5h12v17H6zM9 7h6v3H9zM9 13.5h.01M12 13.5h.01M15 13.5h.01M9 17h.01M12 17h.01M15 17h.01" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   edit: <path d="M4 20l.8-4L16 4.8a1.7 1.7 0 0 1 2.4 0l.8.8a1.7 1.7 0 0 1 0 2.4L8 19.2 4 20Zm10.5-13.5 3 3" />,
   trash: <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.5 11v5m3-5v5" />,

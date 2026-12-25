@@ -7,6 +7,7 @@ import { Settings } from './views/settings'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
+import type { Closing } from './domain/closing'
 import { launchPeriod, type LaunchScreen } from './domain/launch'
 import { sessionAllowsApp } from './domain/authRules'
 import { isSupabaseConfigured } from './services/supabaseClient'
@@ -50,6 +51,8 @@ function SignedApp() {
   // Opening the app or signing in goes to the launch screen. A link or a reload keeps its own screen.
   const launching = useRef(!namesView())
   const signedIn = useRef(false)
+  // Kept here so that a look at another screen neither blanks the figure nor works it out again.
+  const [closing, setClosing] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
@@ -79,6 +82,7 @@ function SignedApp() {
     if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
       if (signedIn.current) launching.current = true
       signedIn.current = false
+      setClosing('launch')
       setProfile(null)
       return
     }
@@ -137,7 +141,7 @@ function SignedApp() {
         </div>
       </header>
       <main className="main">
-        {view === 'ledger' && <Ledger month={month} onMonth={setMonth} name={name} currency={profile.preferredCurrency} money={money} />}
+        {view === 'ledger' && <Ledger month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
         {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>
