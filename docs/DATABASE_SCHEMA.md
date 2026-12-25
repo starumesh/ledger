@@ -50,7 +50,7 @@ For a window:
 - Cash expense obligations are non-card expenses whose due date (or billing date) falls in the window. Card purchases are reported as `cardPurchases` by `purchase_date` (or `billing_date` for older rows without one) and are not cash.
 - A payment whose bill was due outside the window is a late cash item, so a January bill paid in February hits February cash and stays a January obligation.
 - EMI obligations are installment amounts due in the window. Loan principal is a separate balance-sheet figure.
-- Card dues are statement totals due in the window, not the sum of purchases.
+- Card dues in the projection are statement totals due in the window, plus unpaid card purchases whose bill is due in the window. A purchase that an open statement of the same card already covers is not counted again.
 - Lending in the window is cash out. Expected repayments are the remaining receivable for rows whose expected date is in the window. Repayments received are not added to income.
 
 Projected closing is:
