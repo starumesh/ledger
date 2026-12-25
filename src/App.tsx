@@ -4,8 +4,9 @@ import { ConfigScreen, AuthScreen } from './views/authViews'
 import { Ledger } from './views/ledger'
 import { Analytics } from './views/analytics'
 import { Settings } from './views/settings'
-import { MonthNavigator } from './components/ui'
-import { currentMonthStart } from './lib/format'
+import { BrandMark } from './components/ui'
+import { Icon, type IconName } from './components/icons'
+import { currentMonthStart, formatMoney } from './lib/format'
 import { sessionAllowsApp } from './domain/authRules'
 import { isSupabaseConfigured } from './services/supabaseClient'
 import type { Profile } from './services/repository'
@@ -13,6 +14,12 @@ import * as api from './services/repository'
 
 type View = 'ledger' | 'insights' | 'settings'
 type AuthView = 'login' | 'register'
+
+const VIEWS: { id: View; label: string; icon: IconName }[] = [
+  { id: 'ledger', label: 'Ledger', icon: 'receipt' },
+  { id: 'insights', label: 'Insights', icon: 'insights' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+]
 
 function readView(): View {
   const name = window.location.hash.replace('#/', '')
@@ -34,6 +41,7 @@ function SignedApp() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState('')
   const [month, setMonth] = useState(currentMonthStart())
+  const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
   useEffect(() => {
     document.documentElement.dataset.theme = localStorage.getItem('ledger-theme') === 'dark' ? 'dark' : 'light'
@@ -68,42 +76,44 @@ function SignedApp() {
   if (!ready) return <p className="config">Restoring your session…</p>
   if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
     return (
-      <div className="auth-wrap">
-        <AuthScreen mode={authView} onMode={(mode) => { setAuthView(mode); window.location.hash = `#/${mode}` }} />
-      </div>
+      <AuthScreen mode={authView} onMode={(mode) => { setAuthView(mode); window.location.hash = `#/${mode}` }} />
     )
   }
   if (!profile) return <p className="config">{profileError || 'Loading your profile…'}</p>
 
   const go = (next: View) => { window.location.hash = `#/${next}`; setView(next) }
+  const money = (value: string) => amountsHidden ? '₹ ••••••' : formatMoney(value || '0', profile.preferredCurrency)
+  const toggleAmounts = () => {
+    localStorage.setItem('ledger-hide-amounts', amountsHidden ? 'no' : 'yes')
+    setAmountsHidden(!amountsHidden)
+  }
+  const name = profile.displayName || profile.username
   return (
     <div className="app">
       <header className="topbar">
-        <a className="topbar-brand" href="#/ledger" onClick={(event) => { event.preventDefault(); go('ledger') }}>
-          <span className="brand-mark" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 20 20"><path d="M10 6c-2.2-1.2-4.4-1.4-7-.6v10.2c2.6-.7 4.8-.5 7 .7m0-10.3c2.2-1.2 4.4-1.4 7-.6v10.2c-2.6-.7-4.8-.5-7 .7M6.2 8v4.7h2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg></span>
-          <span>Ledger</span>
-        </a>
-        {view === 'ledger' && (
-          <MonthNavigator monthStart={month} onMonthChange={setMonth} />
-        )}
-        <nav>
-          <a href="#/insights" className={`insights-nav-link${view === 'insights' ? ' active' : ''}`} aria-label="Insights" title="Insights" onClick={(event) => { event.preventDefault(); go('insights') }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5h16M6.5 16V11m5 5V5m5 11v-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+        <div className="topbar-inner">
+          <a className="topbar-brand" href="#/ledger" onClick={(event) => { event.preventDefault(); go('ledger') }}>
+            <BrandMark />
+            <span>Ledger</span>
           </a>
-          <a href="#/settings" className={`settings-nav-link${view === 'settings' ? ' active' : ''}`} aria-label="Settings" title={`${profile.displayName || 'User'} settings`} onClick={(event) => { event.preventDefault(); go('settings') }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z" fill="none" stroke="currentColor" strokeWidth="1.7"/><path d="m19.4 13.5 1.1.9-1.1 1.9-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.2l-.4-1.4a7.6 7.6 0 0 1-1.8 0l-.8 1.2-1.9-1.1.5-1.4a7.8 7.8 0 0 1-.9-1.6l-1.5-.2v-2.2l1.4-.4a7.6 7.6 0 0 1 0-1.8l-1.2-.8 1.1-1.9 1.4.5a7.8 7.8 0 0 1 1.6-.9l.2-1.5h2.2l.4 1.4a7.6 7.6 0 0 1 1.8 0l.8-1.2 1.9 1.1-.5 1.4a7.8 7.8 0 0 1 .9 1.6l1.5.2v2.2l-1.4.4a7.6 7.6 0 0 1 0 1.8Z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/></svg>
-          </a>
-          <button type="button" className="signout-btn" aria-label="Sign out" title="Sign out" onClick={() => api.signOut()}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M10 17l5-5-5-5M15 12H3M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        </nav>
+          <nav className="main-nav" aria-label="Main">
+            {VIEWS.map((item) => (
+              <a key={item.id} href={`#/${item.id}`} className={view === item.id ? 'active' : ''} aria-current={view === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(item.id) }}>
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+              </a>
+            ))}
+          </nav>
+          <div className="topbar-tools">
+            <button type="button" className="tool-btn" aria-pressed={amountsHidden} aria-label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} onClick={toggleAmounts}><Icon name={amountsHidden ? 'eyeOff' : 'eye'} /></button>
+            <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
+          </div>
+        </div>
       </header>
       <main className="main">
-        {view === 'ledger' && <Ledger month={month} currency={profile.preferredCurrency} />}
-        {view === 'insights' && <Analytics profile={profile} />}
-        {view === 'settings' && <Settings profile={profile} onProfile={() => api.getProfile().then(setProfile)} />}
+        {view === 'ledger' && <Ledger month={month} onMonth={setMonth} name={name} currency={profile.preferredCurrency} money={money} />}
+        {view === 'insights' && <Analytics money={money} amountsHidden={amountsHidden} />}
+        {view === 'settings' && <Settings profile={profile} money={money} onProfile={() => api.getProfile().then(setProfile)} />}
       </main>
     </div>
   )

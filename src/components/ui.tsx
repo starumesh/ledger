@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from 'react'
+import { Icon, kindIcon } from './icons'
 import { monthLabel, shiftMonth } from '../lib/format'
 
 export function Button(props: { children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; disabled?: boolean; tone?: 'primary' | 'ghost' | 'danger' }) {
@@ -7,6 +8,18 @@ export function Button(props: { children: ReactNode; onClick?: () => void; type?
       {props.children}
     </button>
   )
+}
+
+export function BrandMark() {
+  return (
+    <span className="brand-mark" aria-hidden="true">
+      <Icon name="ledger" />
+    </span>
+  )
+}
+
+export function KindIcon({ type }: { type: string }) {
+  return <span className="kind-icon"><Icon name={kindIcon(type)} size={18} /></span>
 }
 
 export function MonthNavigator({ monthStart, onMonthChange }: { monthStart: string; onMonthChange: (month: string) => void }) {
@@ -24,7 +37,7 @@ export function MonthNavigator({ monthStart, onMonthChange }: { monthStart: stri
 }
 
 export function Banner({ tone, children }: { tone: 'error' | 'info' | 'ok'; children: ReactNode }) {
-  return <div className={`banner ${tone}`}>{children}</div>
+  return <div className={`banner ${tone}`} role={tone === 'error' ? 'alert' : 'status'}>{children}</div>
 }
 
 export function Empty({ title, body }: { title: string; body: string }) {
