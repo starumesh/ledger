@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AppError, isLinked, plainError } from '../services/errors'
 import { Banner, Button, Field, onSubmit } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { formatDate, parseNonNegativeAmount, parsePositiveAmount } from '../lib/format'
@@ -48,7 +49,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         setLoans(nextLoans)
         setPeople(nextPeople)
       })
-      .catch((err: Error) => active && setError(err.message))
+      .catch((err) => active && setError(plainError(err)))
     return () => { active = false }
   }, [profile.id])
 
@@ -74,8 +75,8 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
     latestWidgets.current = next
     setWidgets(next)
     setError('')
-    api.saveWidgets(next).catch(async (err: Error) => {
-      setError(err.message)
+    api.saveWidgets(next).catch(async (err) => {
+      setError(plainError(err))
       const stored = await api.getWidgets()
       latestWidgets.current = stored
       setWidgets(stored)
@@ -85,7 +86,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
     const show = (enabled: boolean) => setCategories((current) => current.map((item) => item.id === category.id ? { ...item, enabled } : item))
     show(enabled)
     setError('')
-    api.saveCategory({ id: category.id, name: category.name, kind: category.kind, enabled }).catch((err: Error) => { show(!enabled); setError(err.message) })
+    api.saveCategory({ id: category.id, name: category.name, kind: category.kind, enabled }).catch((err) => { show(!enabled); setError(plainError(err)) })
   }
 
   const visibleWidgetCount = WIDGETS.filter((item) => widgetShown(widgets ?? {}, item.key)).length
@@ -194,7 +195,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         <div className="row">
           <input className="settings-add-input" placeholder="New category" value={categoryName} onChange={(event) => setCategoryName(event.target.value)} />
           <select className="settings-add-select" value={categoryKind} onChange={(event) => setCategoryKind(event.target.value as 'expense' | 'income')}><option value="expense">Expense</option><option value="income">Income</option></select>
-          <Button onClick={() => api.saveCategory({ name: categoryName, kind: categoryKind, enabled: true }).then(async () => { setCategoryName(''); setCategories(await api.listCategories()) }).catch((err: Error) => setError(err.message))}>Add</Button>
+          <Button onClick={() => api.saveCategory({ name: categoryName, kind: categoryKind, enabled: true }).then(async () => { setCategoryName(''); setCategories(await api.listCategories()) }).catch((err) => setError(plainError(err)))}>Add</Button>
         </div>
         </div>
       </details>
@@ -215,7 +216,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
                   if (!accountName.trim() || !amount || !openingOn) { setError('Enter an account name, valid opening balance, and opening date.'); return }
                   api.saveAccount({ id: account.id, name: accountName, kind: accountKind, openingBalance: amount, openingOn, enabled: accountEnabled })
                     .then(async () => { setEditingAccount(''); setAccounts(await api.listAccounts()); setInfo('Account updated.') })
-                    .catch((err: Error) => setError(err.message))
+                    .catch((err) => setError(plainError(err)))
                 }}>Save account</Button></div>
               </div>
             ) : <>
@@ -223,8 +224,8 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
               <div><strong>{account.name}</strong><span>{account.kind === 'upi' ? 'UPI' : account.kind === 'bank' ? 'Bank' : 'Cash'} · opening balance on {formatDate(account.openingOn)}{account.enabled ? '' : ' · disabled'}</span></div>
               <b>{money(account.openingBalance)}</b>
               <Pencil label={`Edit ${account.name}`} onClick={() => { setEditingAccount(account.id); setAccountName(account.name); setAccountKind(account.kind); setOpening(account.openingBalance); setOpeningOn(account.openingOn); setAccountEnabled(account.enabled) }} />
-              <Trash label={`Delete ${account.name}`} confirm={confirm === account.id} onAsk={() => setConfirm(account.id)} onConfirm={() => api.deleteAccount(account.id).then(async () => { setConfirm(''); setAccounts(await api.listAccounts()); setInfo('Account deleted.') }).catch(async (err: Error) => {
-                if (/foreign key|constraint/i.test(err.message)) {
+              <Trash label={`Delete ${account.name}`} confirm={confirm === account.id} onAsk={() => setConfirm(account.id)} onConfirm={() => api.deleteAccount(account.id).then(async () => { setConfirm(''); setAccounts(await api.listAccounts()); setInfo('Account deleted.') }).catch(async (err) => {
+                if (isLinked(err)) {
                   try {
                     await api.saveAccount({ id: account.id, name: account.name, kind: account.kind, openingBalance: account.openingBalance, openingOn: account.openingOn, enabled: false })
                     setConfirm('')
@@ -252,7 +253,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
                 }
                 api.saveAccount({ name: accountName, kind: accountKind, openingBalance: amount, openingOn, enabled: true })
                   .then(async () => { setAddingAccount(false); setAccountName(''); setOpening('0'); setOpeningOn(''); setAccounts(await api.listAccounts()); setInfo('Account added.') })
-                  .catch((err: Error) => setError(err.message))
+                  .catch((err) => setError(plainError(err)))
               }}>Save account</Button>
             </div>
           </div>
@@ -284,9 +285,9 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-import">
-        <summary><SectionIcon name="upload" /><span><strong>Import data</strong><small>Import an older Ledger export from this browser</small></span></summary>
+        <summary><SectionIcon name="upload" /><span><strong>Import data</strong><small>Copy entries from an older version of Ledger in this browser</small></span></summary>
         <div className="settings-disclosure-content">
-        <p>If this browser still has an older Ledger export under local storage, you can copy it into this account. Duplicate name, amount, and date rows are skipped. Nothing is invented when the key is empty.</p>
+        <p>If this browser still has entries from an older version of Ledger, you can copy them into this account. Entries with the same name, amount and date are skipped.</p>
         <Button onClick={() => {
           const raw = window.localStorage.getItem('ledger.v1')
           if (!raw) {
@@ -295,7 +296,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
           }
           let parsed: unknown
           try { parsed = JSON.parse(raw) } catch { setError('The saved browser data could not be read.'); return }
-          api.importLegacyPayload(parsed).then((result) => setInfo(result.message)).catch((err: Error) => setError(err.message))
+          api.importLegacyPayload(parsed).then((result) => setInfo(result.message)).catch((err) => setError(plainError(err)))
         }}>Import from this browser</Button>
         </div>
       </details>
@@ -308,13 +309,8 @@ function count(total: number, one: string, many: string): string {
 }
 
 function blockedDelete(err: unknown): string {
-  const message = err instanceof Error ? err.message : 'Could not save.'
-  if (message.includes('expenses_card_user_fk') || (message.includes('credit_cards') && message.includes('foreign key'))) {
-    return 'This card has entries, so it cannot be deleted. You can still edit it.'
-  }
-  if (message.includes('people')) return `People storage is missing from this Supabase project. Apply supabase/migrations/20261218150000_people.sql in the SQL editor. If it is already applied, reload the API schema cache with NOTIFY pgrst, 'reload schema', then retry.`
-  if (message.includes('foreign key')) return 'This record has entries, so it cannot be deleted. You can still edit it.'
-  return message
+  if (err instanceof AppError && err.code === '23503') return 'This record has entries, so it cannot be deleted. You can still edit it.'
+  return plainError(err)
 }
 
 function SectionIcon({ name }: { name: IconName }) {

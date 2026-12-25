@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { cardPurchaseBalances, type CardPayment } from '../domain/cardPurchase'
@@ -61,7 +62,7 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
   cards: CardRow[]
   loans: LoanRow[]
   accounts: Account[]
-  /** Null while the database cannot store statements yet. */
+  /** Null while statements cannot be stored yet. */
   uploads: StatementUpload[] | null
   entered: { expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }
   currency: string
@@ -119,7 +120,7 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
       if (latestRead.current !== turn) return
       setLocked(err instanceof PdfPasswordError)
       if (err instanceof PdfPasswordError && !err.wrong) return
-      setErrors([err instanceof Error ? err.message : 'This file could not be read.'])
+      setErrors([plainError(err, 'This file could not be read.')])
     } finally {
       if (latestRead.current === turn) setReading(false)
     }
@@ -250,11 +251,11 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
           try {
             onSaved(await save())
           } catch (err) {
-            setErrors([err instanceof Error ? err.message : 'Could not save the statement.'])
+            setErrors([plainError(err, 'Could not save the statement.')])
             setBusy(false)
           }
         }}>
-          <FormError errors={uploads === null ? ['Your database needs an update before statements can be saved. Run 20261226120000_statement_uploads.sql in the Supabase SQL editor.'] : errors} />
+          <FormError errors={uploads === null ? ['Statements cannot be saved right now, so nothing here will be added. Please try again later.'] : errors} />
           <fieldset className="statement-kinds" aria-label="Statement for">
             {KINDS.map((item) => (
               <label key={item.id}><input type="radio" name="statement-kind" checked={kind === item.id} onChange={() => changeKind(item.id)} /><Icon name={item.icon} size={18} />{item.label}</label>

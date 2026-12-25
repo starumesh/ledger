@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { AppError, plainError } from '../services/errors'
 import { canonicalType, defaultStatus, emptyDraft, entryOptions, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
+import { closingShown, nextClosing, type Closing } from '../domain/closing'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
 import { CardDeck, type DeckCard } from '../components/cardDeck'
@@ -86,11 +88,10 @@ type DeckItem =
 
 const BILLS_SHOWN = 4
 
-export function Ledger({ month, onMonth, name, currency, money }: { month: string; onMonth: (month: string) => void; name: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ month, onMonth, closing, onClosing, name, currency, money }: { month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
   const [report, setReport] = useState<Report | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
   const [deck, setDeck] = useState<DeckItem[]>([])
-  const [needsUpdate, setNeedsUpdate] = useState(false)
   const [cards, setCards] = useState<CardRow[]>([])
   const [loans, setLoans] = useState<LoanRow[]>([])
   const [people, setPeople] = useState<ReceivableRow[]>([])
@@ -121,7 +122,12 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
   const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
 
-  const load = () => {
+  const [calculating, setCalculating] = useState(false)
+  const newestLoad = useRef(0)
+
+  /** `asked` is true when the person taps Calculate. Any other load can only blank the projected closing. */
+  const load = (asked = false) => {
+    const turn = ++newestLoad.current
     setError('')
     return Promise.all([
       api.monthReport(month),
@@ -143,6 +149,9 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       api.getWidgets().catch((): Widgets => ({})),
       api.listStatementUploads(),
     ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads]) => {
+      // A slower, older load must not replace the month or the figures now on screen.
+      if (turn !== newestLoad.current) return
+      onClosing((current) => nextClosing(current, month, nextReport, asked))
       const saved = nextUploads ?? []
       const billed = withCardStatements(expenses, saved)
       const cardPayments = paymentsByCard(statements, payments)
@@ -157,13 +166,22 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       setDirectoryPeople(savedPeople)
       setCategories(nextCategories)
       setAccounts(nextAccounts)
-      setNeedsUpdate(expenses.some((expense) => expense.paymentMethod === 'credit_card' && expense.purchaseDate === undefined))
       setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts))
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
       setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
       setUploads(nextUploads)
       setEntered({ expenses, movements, cardPayments })
-    }).catch((err: Error) => setError(err.message))
+    }).catch((err) => {
+      if (turn !== newestLoad.current) return
+      onClosing((current) => current === 'launch' ? current : null)
+      setError(plainError(err))
+    })
+  }
+
+  const calculate = async () => {
+    setCalculating(true)
+    await load(true)
+    setCalculating(false)
   }
 
   useEffect(() => {
@@ -185,7 +203,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       setOpeningEditor(false)
       load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the opening balance.')
+      setError(plainError(err, 'Could not save the opening balance.'))
     } finally {
       setOpeningBusy(false)
     }
@@ -258,7 +276,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     try {
       setNotice(await change())
     } catch (err) {
-      failure = err instanceof Error ? err.message : 'Could not update the status.'
+      failure = plainError(err, 'Could not update the status.')
       // A failed undo can be tried again.
       if (key === 'undo') setNotice(previous)
     }
@@ -335,7 +353,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       setConfirmKey(null)
       load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete the row.')
+      setError(plainError(err, 'Could not delete the entry.'))
     } finally {
       setInlineBusy(false)
     }
@@ -389,15 +407,20 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
           <MonthNavigator monthStart={month} onMonthChange={onMonth} />
         </div>
       </header>
-      {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={load}>Retry</button></Banner>}
-      {needsUpdate && <Banner tone="info">Your database needs an update. Until it is applied, card purchases show in the month of their bill and their purchase dates are not saved.</Banner>}
+      {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
       {!report || !lines ? (!error && <LedgerSkeleton />) : (
         <>
           <div className={`overview${shows('projected') && (deckCards.length > 0 || deck.length === 0) ? '' : ' is-single'}`}>
             {shows('projected') && <article className="balance">
               <span className="balance-label">Projected closing</span>
-              <strong className="balance-figure">{money(report.projection.closing)}</strong>
-              <p>Expected at the end of {monthLabel(month)}, once expected income arrives and this month’s dues are paid.</p>
+              <div className="balance-figure" role="status">
+                {closingShown(closing, month)
+                  ? <strong>{money(report.projection.closing)}</strong>
+                  : <button type="button" className="calculate" disabled={calculating} onClick={() => void calculate()}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}
+              </div>
+              <p>{closingShown(closing, month)
+                ? `Expected at the end of ${monthLabel(month)}, once expected income arrives and this month’s dues are paid.`
+                : `Not calculated yet with the latest entries for ${monthLabel(month)}. Tap Calculate to see it.`}</p>
               <dl className="balance-parts">
                 <div>
                   <dt>Opening{manualOpening !== null ? ' · Manual' : ''} <button type="button" aria-label={manualOpening !== null ? 'Edit opening balance' : 'Set opening balance'} onClick={() => { setOpeningDraft(manualOpening ?? report.projection.opening); setOpeningEnabled(manualOpening !== null); setOpeningEditor(true) }}>{manualOpening !== null ? 'Edit' : 'Set'}</button></dt>
@@ -532,13 +555,15 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                   await api.savePerson({ name: personName })
                   setDirectoryPeople(await api.listPeople())
                 }
+                api.takeSaveNote()
                 await saveDraft(draft, categories, accounts, cards, loans, people, editing)
-                setNotice(null)
+                const note = api.takeSaveNote()
+                setNotice(note ? { text: note } : null)
                 setOpen(false)
                 setEditing(null)
                 load()
               } catch (err) {
-                const message = err instanceof Error ? err.message : 'Could not save the entry.'
+                const message = plainError(err, 'Could not save the entry.')
                 setFormErrors([message])
               } finally {
                 setBusy(false)
@@ -1179,22 +1204,22 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     return
   }
   if (kind === 'Receivable') {
-    if (!draft.person.trim()) throw new Error('Enter a person or vendor for this receivable.')
+    if (!draft.person.trim()) throw new AppError('Enter a person or vendor for this receivable.')
     const accountId = await ensureAccount(accounts, draft.account)
     const receivableEdit = editing?.table === 'receivable' ? people.find((person) => person.id === editing.id) : undefined
-    if (receivableEdit && Number(amount) < Number(receivableEdit.amountRepaid)) throw new Error('Amount lent cannot be less than repayments already received.')
+    if (receivableEdit && Number(amount) < Number(receivableEdit.amountRepaid)) throw new AppError('Amount lent cannot be less than repayments already received.')
     await api.saveReceivable({ id: editing?.table === 'receivable' ? editing.id : undefined, personName: draft.person, accountId, amount, dateLent: date, expectedDate: draft.dueDate, notes: draft.notes })
     return
   }
   if (kind === 'Repayment Received') {
     const receivable = people.find((person) => person.id === draft.receivable) ?? people.find((person) => person.personName.toLowerCase() === draft.person.toLowerCase())
-    if (!receivable) throw new Error('Choose the receivable this repayment settles.')
+    if (!receivable) throw new AppError('Choose the receivable this repayment settles.')
     await api.repayReceivable(receivable.id, amount, date, receivable.accountId, draft.notes)
     return
   }
   if (kind === 'Loan EMI') {
     const existing = loans.find((loan) => (draft.loan && loan.name.toLowerCase() === draft.loan.toLowerCase()) || (draft.lender && loan.lender === draft.lender && loan.name.toLowerCase() === (draft.loan || draft.lender).toLowerCase()))
-    if (!existing) throw new Error('Choose an existing loan. Add loans in Settings.')
+    if (!existing) throw new AppError('Choose an existing loan. Add loans in Settings.')
     return
   }
   if (kind === 'Card Expense' || kind === 'Card Bill Payment') {
@@ -1204,14 +1229,14 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
       return
     }
     const card = cards.find((item) => item.name.toLowerCase() === draft.card.toLowerCase())
-    if (!card) throw new Error('Choose an existing card. Add cards in Settings.')
+    if (!card) throw new AppError('Choose an existing card. Add cards in Settings.')
     if (kind === 'Card Bill Payment') {
       const statementId = await api.saveStatement({ cardId: card.id, statementDate: date, dueDate: date, totalDue: amount, minimumDue: '0', reference: draft.statementRef })
       const accountId = await ensureAccount(accounts, draft.account)
       await api.payStatement(statementId, amount, date, accountId)
       return
     }
-    if (draft.status === 'paid') throw new Error('A card purchase is not marked paid on its own. Record a card bill payment. Until then a past due date stays overdue.')
+    if (draft.status === 'paid') throw new AppError('A card purchase is not marked paid on its own. Record a card bill payment. Until then a past due date stays overdue.')
     await api.saveExpense({
       id: editing?.table === 'expense' ? editing.id : undefined,
       name: name || card.name,
@@ -1253,7 +1278,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
 async function ensureAccount(accounts: Account[], preferred: string): Promise<string> {
   if (preferred && accounts.some((account) => account.id === preferred)) return preferred
   if (accounts.find((account) => account.enabled)?.id) return accounts.find((account) => account.enabled)!.id
-  throw new Error('Add an account in Settings before recording a payment.')
+  throw new AppError('Add an account in Settings before recording a payment.')
 }
 
 function distinctNote(note: string | null, kind: string): string {

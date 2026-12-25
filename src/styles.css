@@ -102,6 +102,10 @@ p { color: var(--muted); }
 .topbar-tools { display: flex; gap: 4px; margin-left: auto; }
 .tool-btn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; color: var(--muted); background: transparent; border: 0; border-radius: var(--radius-control); cursor: pointer; }
 .tool-btn:hover { color: var(--ink); background: var(--tint); }
+.tool-btn[aria-current="page"] { position: relative; color: var(--copper); }
+.tool-btn[aria-current="page"]::after { content: ''; position: absolute; right: 8px; bottom: -13px; left: 8px; height: 3px; border-radius: 3px 3px 0 0; background: var(--copper); }
+@media (min-width: 721px) { .main-nav .phone-only { display: none; } }
+@media (max-width: 720px) { .topbar-tools .desktop-only { display: none; } }
 .tool-btn[aria-pressed="true"] { color: var(--accent); background: var(--tint); }
 .main { width: min(var(--max), 100%); margin: 0 auto; padding: 28px 32px 56px; }
 .ledger-home { padding-bottom: 56px; }
@@ -202,7 +206,11 @@ code { font-size: 13px; }
 .overview { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 18px; }
 .balance { display: flex; flex-direction: column; padding: 26px 28px 22px; color: #fff; background: var(--hero); border-radius: 18px; }
 .balance-label { color: var(--hero-muted); font-weight: 500; }
-.balance-figure { margin-top: 4px; font-size: clamp(32px, 4.6vw, 48px); font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; }
+.balance-figure { margin-top: 4px; font-size: clamp(32px, 4.6vw, 48px); font-weight: 600; line-height: 1.15; min-height: 1.15em; letter-spacing: -0.025em; }
+.balance-figure strong { font-weight: inherit; }
+.calculate { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px 0 14px; color: #fff; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; cursor: pointer; font: inherit; font-size: 16px; letter-spacing: 0; vertical-align: middle; }
+.calculate:hover { background: rgba(255, 255, 255, .18); }
+.calculate:disabled { cursor: default; opacity: .7; }
 .balance > p { margin: 8px 0 26px; color: var(--hero-muted); font-size: 14px; }
 .balance-parts { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 14px 20px; margin: auto 0 0; padding-top: 18px; border-top: 1px solid var(--hero-line); }
 .balance-parts dt { color: var(--hero-muted); font-size: 13.5px; }
@@ -274,7 +282,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .search-box:focus-within { border-color: var(--accent); }
 .search-box input { width: 100%; min-width: 0; padding: 0; color: var(--ink); background: transparent; border: 0; outline: none; }
 .search-box input::placeholder { color: var(--muted); }
-.ledger-table { overflow-x: auto; }
+.ledger-table { position: relative; overflow-x: auto; }
 .ledger-table td { height: 58px; }
 .ledger-table th:first-child, .ledger-table td:first-child { padding-left: 20px; }
 .ledger-table th:last-child, .ledger-table td:last-child { width: 116px; padding-right: 16px; text-align: right; white-space: nowrap; }
@@ -397,7 +405,14 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .auth-aside li { display: flex; align-items: center; gap: 12px; }
 .auth-aside li .icon { color: #e2ad8e; }
 .auth-main { display: grid; place-items: center; padding: 32px 24px; background: var(--surface); }
-.auth-card { width: min(380px, 100%); }
+.auth-column { width: min(380px, 100%); }
+.auth-safety { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--line); }
+.auth-safety h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+.auth-safety ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.auth-safety li { display: flex; gap: 12px; }
+.auth-safety li .icon { flex: none; margin-top: 1px; color: var(--accent); }
+.auth-safety p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.auth-safety strong { display: block; color: var(--ink); font-weight: 600; }
 .auth-card h1 { margin: 0 0 8px; font-size: 30px; }
 .auth-card .lede { margin: 0; }
 .auth-card .banner { margin: 18px 0 0; }

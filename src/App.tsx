@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { plainError } from './services/errors'
 import type { Session } from '@supabase/supabase-js'
 import { ConfigScreen, AuthScreen } from './views/authViews'
 import { Ledger } from './views/ledger'
@@ -7,6 +8,7 @@ import { Settings } from './views/settings'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
+import type { Closing } from './domain/closing'
 import { launchPeriod, type LaunchScreen } from './domain/launch'
 import { sessionAllowsApp } from './domain/authRules'
 import { isSupabaseConfigured } from './services/supabaseClient'
@@ -50,6 +52,8 @@ function SignedApp() {
   // Opening the app or signing in goes to the launch screen. A link or a reload keeps its own screen.
   const launching = useRef(!namesView())
   const signedIn = useRef(false)
+  // Kept here so that a look at another screen neither blanks the figure nor works it out again.
+  const [closing, setClosing] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
@@ -79,6 +83,7 @@ function SignedApp() {
     if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
       if (signedIn.current) launching.current = true
       signedIn.current = false
+      setClosing('launch')
       setProfile(null)
       return
     }
@@ -95,7 +100,7 @@ function SignedApp() {
         setView(next)
       }
       setProfile(nextProfile)
-    }).catch((error: Error) => active && setProfileError(error.message))
+    }).catch((error) => active && setProfileError(plainError(error)))
     return () => { active = false }
   }, [session])
 
@@ -124,7 +129,7 @@ function SignedApp() {
           </a>
           <nav className="main-nav" aria-label="Main">
             {VIEWS.map((item) => (
-              <a key={item.id} href={`#/${item.id}`} className={view === item.id ? 'active' : ''} aria-current={view === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(item.id) }}>
+              <a key={item.id} href={`#/${item.id}`} className={[view === item.id && 'active', item.id === 'settings' && 'phone-only'].filter(Boolean).join(' ')} aria-current={view === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(item.id) }}>
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
               </a>
@@ -132,12 +137,14 @@ function SignedApp() {
           </nav>
           <div className="topbar-tools">
             <button type="button" className="tool-btn" aria-pressed={amountsHidden} aria-label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} onClick={toggleAmounts}><Icon name={amountsHidden ? 'eyeOff' : 'eye'} /></button>
+            {/* On phones Settings is a tab in the bar at the bottom instead. */}
+            <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
             <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
           </div>
         </div>
       </header>
       <main className="main">
-        {view === 'ledger' && <Ledger month={month} onMonth={setMonth} name={name} currency={profile.preferredCurrency} money={money} />}
+        {view === 'ledger' && <Ledger month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
         {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>

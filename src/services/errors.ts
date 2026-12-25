@@ -1,3 +1,7 @@
+/**
+ * An error whose message is written for the person using the app. It is the only kind a screen shows.
+ * Anything else goes to the browser console, and the screen says in plain words what did not work.
+ */
 export class AppError extends Error {
   readonly code: string
 
@@ -8,31 +12,80 @@ export class AppError extends Error {
   }
 }
 
-export function mapSupabaseError(error: { message?: string; code?: string; status?: number }): AppError {
-  const message = error.message ?? 'Request failed'
-  if (/invalid login credentials/i.test(message)) return new AppError('Username or password is incorrect.', 'invalid_login')
-  if (/email not confirmed/i.test(message)) {
-    return new AppError('Sign-in did not start a session. This app does not wait on email confirmation.', 'session_missing')
-  }
-  if (/already registered|already been registered|user already exists/i.test(message)) {
-    return new AppError('That username is already taken.', 'duplicate_username')
-  }
-  if (/username/i.test(message) && /unique|duplicate|taken/i.test(message)) {
-    return new AppError('That username is already taken.', 'duplicate_username')
-  }
-  if (/failed to fetch|networkerror|network request failed/i.test(message)) {
-    return new AppError('Cannot reach Supabase. Check the project URL and your connection.', 'network')
-  }
-  if (error.code === '42501' || /row-level security|permission denied/i.test(message)) {
-    return new AppError('You do not have access to that record.', 'forbidden')
-  }
-  if (/function.*not found|404/.test(message) && /username-login/i.test(message)) {
-    return new AppError('Username sign-in is not deployed yet. Deploy the username-login function.', 'username_login_unavailable')
-  }
-  return new AppError(message, error.code ?? 'supabase')
+export const TRY_AGAIN = 'Something went wrong, so this could not be finished. Please try again.'
+export const OFFLINE = 'Could not reach Ledger. Check your connection and try again.'
+const LATER = 'This is not available right now. If you were saving something, it was not saved. Please try again later.'
+const SIGN_IN = 'You have been signed out. Sign in again to continue.'
+const GONE = 'This record could not be found. It may have been deleted. Reload the page and try again.'
+
+/** Checks made where the data is kept, by the text they raise, and what to tell the person. */
+export const RAISED: Record<string, string> = {
+  'Active loan not found': 'This loan could not be found, or it is already closed.',
+  'Card purchases are settled by a statement payment, not an expense payment': 'A card purchase is paid through its card bill. Record a card bill payment instead.',
+  'Clear the partial installment before changing terms': 'Finish paying the part-paid EMI before you change the loan.',
+  'Clear the partial installment before prepaying': 'Finish paying the part-paid EMI before you prepay.',
+  'EMI does not cover interest': 'This EMI is too low to cover the interest. Enter a higher EMI.',
+  'EMI due day must be between 1 and 28': 'Choose an EMI due day from 1 to 28.',
+  'EMI due day must be between 1 and 31': 'Choose an EMI due day from 1 to 31.',
+  'Enter the EMI, its due date and the EMIs left': 'Enter the EMI, its due date and the EMIs left.',
+  'Expense not found': GONE,
+  'Installment is closed': 'This EMI is already paid.',
+  'Installment not found': GONE,
+  'Invalid loan terms': 'Check the EMI, interest rate and months left.',
+  'Not authenticated': SIGN_IN,
+  'Payment exceeds the remaining EMI': 'This is more than what is left of the EMI.',
+  'Payment exceeds the remaining expense': 'This is more than what is left to pay.',
+  'Payment exceeds the statement balance': 'This is more than what is left of the card bill.',
+  'Payment must be positive': 'Enter an amount above zero.',
+  'Payoff is below outstanding principal': 'This is less than what is left on the loan.',
+  'Prepayment exceeds outstanding principal': 'This is more than what is left on the loan.',
+  'Principal and tenure must be positive': 'Enter a loan amount and a number of months above zero.',
+  'Range end is before the start': 'Choose an end date that is not before the start date.',
+  'Receivable not found': GONE,
+  'Recurring rule not found': GONE,
+  'Repayment exceeds the outstanding receivable': 'This is more than what is still owed to you.',
+  'Statement not found': GONE,
+  'Use prepay or foreclose for that payment': 'Record this as a prepayment or as closing the loan.',
 }
 
-/** True when the database has not had the card purchase date migration applied yet. */
+type Failure = { message?: string; code?: string; status?: number }
+
+function plainWords({ message = '', code = '', status }: Failure): [message: string, code: string] {
+  if (/invalid login credentials/i.test(message)) return ['Username or password is incorrect.', 'invalid_login']
+  if (/email not confirmed/i.test(message)) return ['You could not be signed in. Please try again later.', 'session_missing']
+  if (/already registered|already been registered|user already exists/i.test(message)) return ['That username is already taken.', 'duplicate_username']
+  if (/username/i.test(message) && /unique|duplicate|taken/i.test(message)) return ['That username is already taken.', 'duplicate_username']
+  if (/failed to fetch|networkerror|network request failed|load failed/i.test(message)) return [OFFLINE, 'network']
+  if (Object.hasOwn(RAISED, message)) return [RAISED[message], code]
+  if (status === 401 || /^PGRST30/.test(code) || /jwt|refresh token|session missing/i.test(message)) return [SIGN_IN, 'signed_out']
+  if (code === '42501' || /row-level security|permission denied/i.test(message)) return ['You do not have access to that record.', 'forbidden']
+  if (code === '23505') return ['This is already saved. Edit the existing one, or use a different name.', code]
+  if (code === '23503') return ['Other entries are linked to this, so it could not be changed.', code]
+  if (/^(22|23)/.test(code)) return ['This could not be saved. Check the amounts, dates and choices, then try again.', code]
+  if (code === 'PGRST116') return [GONE, code]
+  if (/^PGRST2/.test(code) || /^42/.test(code)) return [LATER, code]
+  return [TRY_AGAIN, code || 'unknown']
+}
+
+export function mapSupabaseError(error: Failure): AppError {
+  const [message, code] = plainWords(error)
+  console.error('Request failed:', error)
+  return new AppError(message, code)
+}
+
+/** The text a screen may show for a failure. `fallback` says what did not work. */
+export function plainError(error: unknown, fallback = TRY_AGAIN): string {
+  if (error instanceof AppError) return error.message
+  console.error(fallback, error)
+  return fallback
+}
+
+/** True when something still uses the record, or a rule on it, stops it being deleted. */
+export function isLinked(error: unknown): boolean {
+  return error instanceof AppError && error.code.startsWith('23')
+}
+
+/** True when card purchase dates cannot be stored yet. */
 export function lacksPurchaseDate(error: { message?: string; code?: string }): boolean {
   return (error.code === 'PGRST204' || error.code === '42703') && /purchase_date/.test(error.message ?? '')
 }

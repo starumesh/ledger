@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AppError, plainError } from '../services/errors'
 import { Banner, Button, Empty, Field, Modal, Status, onSubmit } from '../components/ui'
 import { formatMoney, parsePositiveAmount } from '../lib/format'
 import type { Account, EmiTrackerRow, InstallmentRow, LoanRow } from '../services/repository'
@@ -23,13 +24,13 @@ export function Loans({ currency, month }: { currency: string; month: string }) 
         setTracker(nextTracker)
         setAccounts(nextAccounts)
       })
-      .catch((err: Error) => active && setError(err.message))
+      .catch((err) => active && setError(plainError(err)))
     return () => { active = false }
   }, [month, refresh])
 
   useEffect(() => {
     if (!selected) return
-    api.listInstallments(selected).then(setSchedule).catch((err: Error) => setError(err.message))
+    api.listInstallments(selected).then(setSchedule).catch((err) => setError(plainError(err)))
   }, [selected, refresh])
 
   if (error) return <Banner tone="error">{error}</Banner>
@@ -121,11 +122,11 @@ function LoanActions({ loan, accounts, onDone }: { loan: LoanRow; accounts: Acco
           <form onSubmit={onSubmit(async () => {
             if (mode === 'terms') {
               const parsedEmi = parsePositiveAmount(emi)
-              if (!parsedEmi || Number(rate) < 0 || Number(months) < 1) throw new Error('Enter the new EMI, rate, and remaining months.')
+              if (!parsedEmi || Number(rate) < 0 || Number(months) < 1) throw new AppError('Enter the new EMI, rate, and remaining months.')
               await api.updateLoanTerms(loan.id, parsedEmi, rate, Number(months))
             } else {
               const parsed = parsePositiveAmount(amount)
-              if (!parsed || !date || !accountId) throw new Error('Amount, date, and account are required.')
+              if (!parsed || !date || !accountId) throw new AppError('Amount, date, and account are required.')
               if (mode === 'prepay') await api.prepayLoan(loan.id, parsed, date, accountId)
               else await api.forecloseLoan(loan.id, parsed, date, accountId)
             }
