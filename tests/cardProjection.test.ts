@@ -79,10 +79,40 @@ describe('projected closing and card bills', () => {
     expect(await closing('2030-02-01')).toBe('960.00')
   })
 
-  it('does not count a purchase again when an unpaid statement already covers it', async () => {
+  it('does not count a purchase again when its bill is only partly paid', async () => {
     await buy(cardA, '40', '2030-01-09', '2030-02-08', '2030-02-28')
     await pay(cardA, '15', '2030-02-20', '40')
     expect(await closing('2030-02-01')).toBe('960.00')
+  })
+
+  it('ignores a leftover bill that has no payment and no purchases', async () => {
+    await db.exec(`insert into card_statements (card_id, statement_date, due_date, total_due, minimum_due) values ('${cardA}', '2030-01-25', '2030-02-05', 200, 0)`)
+    expect(await closing('2030-01-01')).toBe('1000.00')
+    expect(await closing('2030-02-01')).toBe('1000.00')
+  })
+
+  it('counts only what was paid when a bill payment is edited down', async () => {
+    await pay(cardA, '15', '2030-02-20', '40')
+    expect(await closing('2030-02-01')).toBe('985.00')
+  })
+
+  it('counts a payment in the month it was made when its bill is due in a later month', async () => {
+    await pay(cardA, '20', '2030-01-25')
+    await db.exec(`update card_statements set due_date = '2030-02-05'`)
+    expect(await closing('2030-01-01')).toBe('980.00')
+    expect(await closing('2030-02-01')).toBe('980.00')
+  })
+
+  it('removes the bill when its last payment is deleted', async () => {
+    const bills = async () => (await db.query<{ count: number }>('select count(*)::int as count from card_statements')).rows[0].count
+    await pay(cardA, '20', '2030-01-25', '50')
+    await db.exec(`
+      insert into card_statement_payments (statement_id, account_id, amount, payment_date)
+      select s.id, a.id, 30, '2030-01-26' from card_statements s, financial_accounts a`)
+    await db.exec('delete from card_statement_payments where amount = 20')
+    expect(await bills()).toBe(1)
+    await db.exec('delete from card_statement_payments')
+    expect(await bills()).toBe(0)
   })
 
   it('keeps one card’s payments away from another card’s bill', async () => {
