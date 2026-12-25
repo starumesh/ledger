@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AppError, plainError } from '../services/errors'
 import { Button, Field } from '../components/ui'
 import { exportRange, exportRows, toCsv, type ExportPeriod } from '../domain/exportData'
 import { accountMovements } from '../domain/monthCards'
@@ -41,7 +42,7 @@ export function ExportPanel({ onError, onInfo }: { onError: (message: string) =>
         Promise.all(receivables.filter((item) => Number(item.amountRepaid) > 0).map((item) => api.listRepayments(item.id))),
       ])
       if ([expenses, income, receivables, statements, cardPayments, expensePayments, loanPayments, accountRepayments].some((list) => list.length >= ROW_LIMIT)) {
-        throw new Error(`There are more than ${ROW_LIMIT} saved records of one kind, so the file could miss some. Nothing was downloaded.`)
+        throw new AppError(`There are more than ${ROW_LIMIT} saved records of one kind, so the file could miss some. Nothing was downloaded.`)
       }
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments: accountRepayments })
       const rows = exportRows({ uploads: uploads ?? [], movements, expenses, income, receivables, statements, cardPayments, accounts, cards, installments: installments.flat(), repayments: repayments.flat() }, range, todayIso())
@@ -57,7 +58,7 @@ export function ExportPanel({ onError, onInfo }: { onError: (message: string) =>
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
       onInfo(`Downloaded ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}.`)
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not export your entries.')
+      onError(plainError(err, 'Could not export your entries.'))
     } finally {
       setBusy(false)
     }

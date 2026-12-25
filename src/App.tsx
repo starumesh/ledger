@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { plainError } from './services/errors'
 import type { Session } from '@supabase/supabase-js'
 import { ConfigScreen, AuthScreen } from './views/authViews'
 import { Ledger } from './views/ledger'
@@ -99,7 +100,7 @@ function SignedApp() {
         setView(next)
       }
       setProfile(nextProfile)
-    }).catch((error: Error) => active && setProfileError(error.message))
+    }).catch((error) => active && setProfileError(plainError(error)))
     return () => { active = false }
   }, [session])
 

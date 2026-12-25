@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from 'react'
+import { plainError } from '../services/errors'
 import { Icon, kindIcon } from './icons'
 import { monthLabel, shiftMonth } from '../lib/format'
 
@@ -89,7 +90,7 @@ export function onSubmit(handler: () => Promise<void>, setBusy: (busy: boolean) 
     try {
       await handler()
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Something went wrong')
+      setError(plainError(error))
     } finally {
       setBusy(false)
     }

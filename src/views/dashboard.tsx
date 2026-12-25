@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { plainError } from '../services/errors'
 import { Banner, Empty } from '../components/ui'
 import { formatMoney, monthLabel, shiftMonth } from '../lib/format'
 import type { Profile, Report, Widgets } from '../services/repository'
@@ -32,12 +33,12 @@ export function Dashboard({ month, profile }: { month: string; profile: Profile 
         setSeries(nextSeries)
         setWidgets(nextWidgets)
       })
-      .catch((err: Error) => active && setError(err.message))
+      .catch((err) => active && setError(plainError(err)))
     return () => { active = false }
   }, [month])
 
   if (error) return <Banner tone="error">{error}</Banner>
-  if (!report || !widgets || !series) return <p>Loading the month from Supabase…</p>
+  if (!report || !widgets || !series) return <p>Loading the month…</p>
 
   const money = (value: string) => formatMoney(value, profile.preferredCurrency)
   const show = (key: string) => widgets[key] !== false

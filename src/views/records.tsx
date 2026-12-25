@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { plainError } from '../services/errors'
 import { Banner, Button, Empty, Field, FormError, Modal, Status, onSubmit } from '../components/ui'
 import { formatMoney, parsePositiveAmount } from '../lib/format'
 import type { Account, Category, ExpenseRow, IncomeRow, ReceivableRow, RepaymentRow } from '../services/repository'
@@ -10,7 +11,7 @@ function useLoad<T>(loader: () => Promise<T>, refresh: number): { data: T | null
   useEffect(() => {
     let active = true
     setData(null)
-    loader().then((value) => active && setData(value)).catch((err: Error) => active && setError(err.message))
+    loader().then((value) => active && setData(value)).catch((err) => active && setError(plainError(err)))
     return () => { active = false }
   }, [refresh])
   return { data, error }
@@ -61,7 +62,7 @@ export function Expenses({ currency, month }: { currency: string; month: string 
                 <td className="row">
                   <Button tone="ghost" onClick={() => { setEditing(row); setOpen(true) }}>Edit</Button>
                   {row.paymentMethod !== 'credit_card' && row.status !== 'paid' && <PayButton label="Pay" onPay={(amount, date, accountId) => api.payExpense(row.id, amount, date, accountId).then(() => setRefresh((value) => value + 1))} accounts={accounts} />}
-                  <Button tone="danger" onClick={() => api.deleteExpense(row.id).then(() => setRefresh((value) => value + 1)).catch((err: Error) => setActionError(err.message))}>Delete</Button>
+                  <Button tone="danger" onClick={() => api.deleteExpense(row.id).then(() => setRefresh((value) => value + 1)).catch((err) => setActionError(plainError(err)))}>Delete</Button>
                 </td>
               </tr>
             ))}
@@ -153,7 +154,7 @@ export function Income({ currency, month }: { currency: string; month: string })
                 <td>{row.categoryName}</td>
                 <td>{row.expectedDate}<div>{formatMoney(row.expectedAmount, currency)}</div></td>
                 <td><Status value={row.status} />{row.actualAmount && <div className="muted">Received {formatMoney(row.actualAmount, currency)}</div>}</td>
-                <td><Button tone="danger" onClick={() => api.deleteIncome(row.id).then(() => setRefresh((n) => n + 1)).catch((err: Error) => setActionError(err.message))}>Delete</Button></td>
+                <td><Button tone="danger" onClick={() => api.deleteIncome(row.id).then(() => setRefresh((n) => n + 1)).catch((err) => setActionError(plainError(err)))}>Delete</Button></td>
               </tr>
             ))}
           </tbody>

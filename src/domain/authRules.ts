@@ -40,9 +40,10 @@ export type AuthFunctionBody = {
 
 export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'legacy_account' | 'gateway' | 'unavailable' | 'failed'
 
-const LEGACY_MESSAGE = 'No account uses this username with the current sign-in. Create the account again.'
-const GATEWAY_MESSAGE = 'Sign-in could not reach the function. In the Supabase dashboard, turn Verify JWT off for username-login and username-signup.'
-const UNCONFIRMED_MESSAGE = 'This sign-in is blocked because the auth user is not confirmed. Turn Confirm email off, then create the account again.'
+const LEGACY_MESSAGE = 'No account uses this username. Check it, or create an account.'
+const OFFLINE_MESSAGE = 'Could not reach Ledger. Check your connection and try again.'
+/** Replies from sign-up that are written for the person. Any other reply is not shown. */
+const SHOWN_REPLY = /^(Enter a username and password\.|Username must be [^.]*\.|Password must be [^.]*\.)$/
 
 export function classifyAuthFailure(input: {
   status?: number | null
@@ -54,27 +55,25 @@ export function classifyAuthFailure(input: {
   const server = [payload?.error, payload?.message, payload?.msg].filter((part) => typeof part === 'string' && part.trim()).join(' ')
   const text = `${server} ${input.message ?? ''}`
   const status = input.status ?? null
-  const name = input.functionName === 'username-signup' ? 'username-signup' : 'username-login'
-  if (/email not confirmed/i.test(text)) return { code: 'unconfirmed', message: UNCONFIRMED_MESSAGE }
+  const signup = input.functionName === 'username-signup'
+  const later = signup ? 'Accounts cannot be created right now. Please try again later.' : 'Sign-in is not available right now. Please try again later.'
+  if (/email not confirmed/i.test(text)) return { code: 'unconfirmed', message: later }
   if (/legacy_account|create the account again|before username sign-in|no account uses this username/i.test(server)) {
     return { code: 'legacy_account', message: LEGACY_MESSAGE }
   }
   if (/invalid jwt|missing authorization header|unauthorized|jwt expired|invalid claim/i.test(text)) {
-    return { code: 'gateway', message: GATEWAY_MESSAGE }
+    return { code: 'gateway', message: later }
   }
-  if (status === 404 || /not found|failed to send a request/i.test(text)) {
-    return { code: 'unavailable', message: `${name === 'username-signup' ? 'Account creation' : 'Username sign-in'} is not deployed yet. Deploy the ${name} function.` }
-  }
-  if (/not configured/i.test(text)) {
-    return { code: 'unavailable', message: `${name === 'username-signup' ? 'Account creation' : 'Username sign-in'} is not configured on the server.` }
-  }
+  if (/failed to send a request/i.test(text)) return { code: 'unavailable', message: OFFLINE_MESSAGE }
+  if (status === 404 || /not found|not configured/i.test(text)) return { code: 'unavailable', message: later }
   if (/username or password is incorrect|invalid login credentials/i.test(server)) {
     return { code: 'invalid_login', message: 'Username or password is incorrect.' }
   }
-  if (status === 401 || status === 403) return { code: 'gateway', message: GATEWAY_MESSAGE }
-  if (server && !/edge function returned a non-2xx/i.test(server)) return { code: 'failed', message: server }
-  if (status) return { code: 'failed', message: `The ${name} function returned HTTP ${status}.` }
-  return { code: 'failed', message: input.functionName === 'username-signup' ? 'Could not create the account.' : 'Could not sign in.' }
+  if (status === 401 || status === 403) return { code: 'gateway', message: later }
+  if (/account was created/i.test(server)) return { code: 'failed', message: 'Your account was created. Sign in to continue.' }
+  const reply = payload?.error?.trim() ?? ''
+  if (SHOWN_REPLY.test(reply)) return { code: 'failed', message: reply }
+  return { code: 'failed', message: signup ? 'Could not create the account. Please try again.' : 'Could not sign in. Please try again.' }
 }
 
 // A missing session, including “email not confirmed”, is a failure. Signup never

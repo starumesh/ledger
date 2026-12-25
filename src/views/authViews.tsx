@@ -107,19 +107,11 @@ function AuthForm({ mode, onMode }: { mode: 'login' | 'register'; onMode: (mode:
 }
 
 export function ConfigScreen() {
+  useEffect(() => { console.error('The app has no service address or key. See the setup guide in docs.') }, [])
   return (
     <main className="config panel">
-      <h1>Supabase configuration required</h1>
-      <p>Ledger will not show sample balances. Connect a project, then sign in to see your own books.</p>
-      <ol>
-        <li>Create a Supabase project in Mumbai, region <code>ap-south-1</code>.</li>
-        <li>Run the SQL files in <code>supabase/migrations</code> in order.</li>
-        <li>Turn off Confirm email in Authentication → Providers → Email. Account creation confirms the internal user on the server.</li>
-        <li>Deploy the <code>username-signup</code> and <code>username-login</code> functions. Do not put the service role key in the browser.</li>
-        <li>Copy <code>.env.example</code> to <code>.env.local</code> and set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>.</li>
-        <li>Restart <code>npm run dev</code>.</li>
-      </ol>
-      <p>Details are in <code>docs/SUPABASE_SETUP.md</code>.</p>
+      <h1>Ledger is not available right now</h1>
+      <p>Please try again later.</p>
     </main>
   )
 }

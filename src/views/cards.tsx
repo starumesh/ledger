@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { plainError } from '../services/errors'
 import { Banner, Button, Empty, Field, onSubmit } from '../components/ui'
 import { formatMoney, parsePositiveAmount } from '../lib/format'
 import type { Account, CardRow, StatementRow } from '../services/repository'
@@ -20,13 +21,13 @@ export function Cards({ currency }: { currency: string }) {
         setCards(nextCards)
         setAccounts(nextAccounts)
       })
-      .catch((err: Error) => active && setError(err.message))
+      .catch((err) => active && setError(plainError(err)))
     return () => { active = false }
   }, [refresh])
 
   useEffect(() => {
     if (!selected) return
-    api.listStatements(selected.id).then(setStatements).catch((err: Error) => setError(err.message))
+    api.listStatements(selected.id).then(setStatements).catch((err) => setError(plainError(err)))
   }, [selected, refresh])
 
   if (error) return <Banner tone="error">{error}</Banner>
