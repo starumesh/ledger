@@ -57,8 +57,8 @@ function SignedApp() {
   const signedIn = useRef(false)
   // Kept here so that a look at another screen neither blanks the figure nor works it out again.
   const [closing, setClosing] = useState<Closing>('launch')
-  /** Blank until someone taps Calculate, and again after anything that changes it. */
-  const [wealth, setWealth] = useState<Closing>(null)
+  /** Works like the projected closing: shown when the app opens, then blank after a change until someone taps Calculate. */
+  const [wealth, setWealth] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
@@ -89,7 +89,7 @@ function SignedApp() {
       if (signedIn.current) launching.current = true
       signedIn.current = false
       setClosing('launch')
-      setWealth(null)
+      setWealth('launch')
       setProfile(null)
       return
     }
