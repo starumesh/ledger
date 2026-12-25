@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { canonicalType, defaultStatus, emptyDraft, entryOptions, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
-import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf } from '../domain/cardPurchase'
+import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
 import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Icon, kindIcon } from '../components/icons'
-import { accountMonth, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
+import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
+import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
+import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Widgets } from '../services/repository'
@@ -30,6 +32,10 @@ type Line = {
   locked: string | null
   draft: EntryDraft
   incomeRecord?: IncomeRow
+  /** The uploaded statement this line comes from. */
+  upload?: string
+  /** Amounts shown with the description, kept apart so that they can be hidden. */
+  figures?: { label: string; amount: string }[]
 }
 
 const TABLE_COLUMNS = [
@@ -110,7 +116,10 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [widgets, setWidgets] = useState<Widgets>({})
-  const [notice, setNotice] = useState<{ text: string; undo: () => Promise<void> } | null>(null)
+  const [notice, setNotice] = useState<{ text: string; undo?: () => Promise<void> } | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
+  const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
 
   const load = () => {
     setError('')
@@ -132,7 +141,11 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       api.listLoanPayments(),
       api.listReceivableRepayments(),
       api.getWidgets().catch((): Widgets => ({})),
-    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets]) => {
+      api.listStatementUploads(),
+    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads]) => {
+      const saved = nextUploads ?? []
+      const billed = withCardStatements(expenses, saved)
+      const cardPayments = paymentsByCard(statements, payments)
       setWidgets(nextWidgets)
       setReport(nextReport)
       setManualOpening(monthOpening)
@@ -145,14 +158,11 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       setCategories(nextCategories)
       setAccounts(nextAccounts)
       setNeedsUpdate(expenses.some((expense) => expense.paymentMethod === 'credit_card' && expense.purchaseDate === undefined))
-      setLines(buildLines(month, expenses, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts))
-      const cashExpenses = new Set(expenses.filter((expense) => expense.paymentMethod !== 'credit_card').map((expense) => expense.id))
-      setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, expenses, emis, statements, payments, [
-        ...income.flatMap((entry): AccountMovement[] => entry.status === 'received' && entry.accountId && entry.actualDate && entry.actualAmount ? [{ accountId: entry.accountId, kind: 'received', amount: entry.actualAmount, date: entry.actualDate }] : []),
-        ...repayments.map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'received', amount: payment.amount, date: payment.paymentDate })),
-        ...[...expensePayments.filter((payment) => cashExpenses.has(payment.expenseId)), ...payments, ...loanPayments].map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'spent', amount: payment.amount, date: payment.paymentDate })),
-        ...receivables.map((receivable): AccountMovement => ({ accountId: receivable.accountId, kind: 'lent', amount: receivable.amountLent, date: receivable.dateLent })),
-      ]))
+      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts))
+      const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
+      setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
+      setUploads(nextUploads)
+      setEntered({ expenses, movements, cardPayments })
     }).catch((err: Error) => setError(err.message))
   }
 
@@ -187,14 +197,15 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       const typing = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable))
       if (event.key === 'Escape') {
         if (document.getElementById('party-menu')) return
-        if (open) {
+        if (open || uploading) {
           setOpen(false)
+          setUploading(false)
           return
         }
         setConfirmKey(null)
         return
       }
-      if (open || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (open || uploading || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         setDraft(emptyDraft('Expense', todayIso()))
@@ -205,7 +216,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, uploading])
 
   const beginInline = (line: Line) => {
     if (!line.edit) return
@@ -316,7 +327,8 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     setInlineBusy(true)
     setNotice(null)
     try {
-      if (line.key.startsWith('expense-')) await api.deleteExpense(id)
+      if (line.upload) await api.deleteStatementUpload(line.upload)
+      else if (line.key.startsWith('expense-')) await api.deleteExpense(id)
       else if (line.key.startsWith('income-')) await api.deleteIncome(id)
       else if (line.key.startsWith('receivable-')) await api.deleteReceivable(id)
       else if (line.key.startsWith('card-pay-')) await api.deleteCardPayment(id)
@@ -344,7 +356,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
 
   const query = search.trim().toLowerCase()
   const activeFilter = FILTERS.find((item) => item.id === filter) ?? FILTERS[0]
-  const shown = (lines ?? []).filter((line) => activeFilter.test(line) && (!query || [line.type, line.description, line.person, line.who, line.amount].some((text) => text.toLowerCase().includes(query))))
+  const shown = (lines ?? []).filter((line) => activeFilter.test(line) && (!query || [line.type, line.description, line.person, line.who, line.amount, ...(line.figures ?? []).map((figure) => figure.amount)].some((text) => text.toLowerCase().includes(query))))
   const bills = (lines ?? []).filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
   const tools = (line: Line) => <RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void removeLine(line)} />
   const showActivity = (nextFilter: Filter, nextSearch: string) => {
@@ -362,6 +374,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
     return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
   })
+  const described = (line: Line) => [line.description, ...(line.figures ?? []).map((figure) => `${figure.label} ${money(figure.amount)}`)].filter(Boolean).join(' · ')
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
 
   return (
@@ -449,7 +462,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                         const late = stillToPay(line) > 0 && line.due !== '' && line.due < todayIso()
                         const values: Record<ColumnId, ReactNode> = {
                           type: <span className="type-cell"><KindIcon type={line.type} />{line.type}</span>,
-                          description: line.description || '—',
+                          description: described(line) || '—',
                           person: line.person || '—',
                           party: line.who || '—',
                           amount: signed(line),
@@ -469,8 +482,8 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                   {shown.map((line) => <li key={line.key}>
                     <KindIcon type={line.type} />
                     <div className="mobile-main">
-                      <strong>{line.description || line.type}</strong>
-                      <span>{[line.description ? line.type : '', line.who, line.person].filter(Boolean).join(' · ')}</span>
+                      <strong>{line.figures ? line.type : line.description || line.type}</strong>
+                      <span>{[line.figures ? '' : line.description ? line.type : '', line.who, line.person, line.figures ? described(line) : ''].filter(Boolean).join(' · ')}</span>
                     </div>
                     <b className={line.positive ? 'amount-pos' : ''}>{signed(line)}</b>
                     <div className="mobile-foot"><LineStatus line={line} busy={statusBusyKey !== ''} onChange={updateIncomeStatus} onStep={stepStatus} />{line.due && <span>{!line.positive ? 'Due' : line.status === 'received' ? 'Expected' : 'By'} {formatDate(line.due)}</span>}{tools(line)}</div>
@@ -481,12 +494,25 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
           </section>
         </>
       )}
+      <button type="button" className="add-entry add-statement" aria-label="Upload statement" title="Upload statement" disabled={!lines} onClick={() => setUploading(true)}><Icon name="statement" size={23} /></button>
       <button type="button" className="add-entry" aria-label="Add entry" title="Add entry (N)" onClick={startNew}><Icon name="plus" size={26} /></button>
       {notice && (
         <div className="settings-message" role="status">
-          <Banner tone="ok">{notice.text} <button type="button" className="text-btn" onClick={() => void changeStatus('undo', async () => { await notice.undo(); return null })}>Undo</button></Banner>
+          <Banner tone="ok">{notice.text} {notice.undo && <button type="button" className="text-btn" onClick={() => void changeStatus('undo', async () => { await notice.undo?.(); return null })}>Undo</button>}</Banner>
           <button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice(null)}><Icon name="close" size={18} /></button>
         </div>
+      )}
+      {uploading && (
+        <StatementSheet
+          cards={cards} loans={loans} accounts={accounts} uploads={uploads} entered={entered} currency={currency} money={money}
+          onClose={() => setUploading(false)}
+          onSaved={(saved) => {
+            setUploading(false)
+            setNotice({ text: saved.text, undo: saved.undo })
+            if (saved.month === month) void load()
+            else onMonth(saved.month)
+          }}
+        />
       )}
       {open && (
         <div className="sheet-back" onClick={() => setOpen(false)}>
@@ -640,7 +666,7 @@ function PersonField({ label, value, names, onChange }: { label: string; value: 
 }
 
 function canDelete(line: Line): boolean {
-  return line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-')
+  return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-')
 }
 
 function RowTools({ line, confirming, busy, onEdit, onAsk, onCancel, onConfirm }: { line: Line; confirming: boolean; busy: boolean; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
@@ -890,16 +916,19 @@ function LedgerSkeleton() {
   )
 }
 
-/** Whatever is due comes first, soonest date first, then the other cards and loans, then accounts. */
-function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: Account[], expenses: ExpenseRow[], emis: EmiTrackerRow[], statements: { id: string; cardId: string }[], payments: { statementId: string; amount: string; paymentDate: string }[], movements: AccountMovement[]): DeckItem[] {
-  const monthKey = month.slice(0, 7)
-  const cardPayments = payments.flatMap((payment) => {
+function paymentsByCard(statements: { id: string; cardId: string }[], payments: { statementId: string; amount: string; paymentDate: string }[]): CardPayment[] {
+  return payments.flatMap((payment) => {
     const cardId = statements.find((item) => item.id === payment.statementId)?.cardId
     return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
   })
+}
+
+/** Whatever is due comes first, soonest date first, then the other cards and loans, then accounts. */
+function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: Account[], purchases: CardPurchase[], emis: EmiTrackerRow[], cardPayments: CardPayment[], movements: AccountMovement[]): DeckItem[] {
+  const monthKey = month.slice(0, 7)
   const owed = [
     ...cards
-      .map((card) => ({ kind: 'card' as const, source: card, month: cardMonth(card, expenses, cardPayments, monthKey, todayIso()) }))
+      .map((card) => ({ kind: 'card' as const, source: card, month: cardMonth(card, purchases, cardPayments, monthKey, todayIso()) }))
       .filter((item) => item.source.enabled || item.month.outstanding > 0n || item.month.due > 0n),
     ...loans
       .map((loan) => ({ kind: 'loan' as const, source: loan, month: loanMonth(loan, emis) }))
@@ -913,31 +942,60 @@ function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: 
   ]
 }
 
-function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[]): Line[] {
+function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[], uploads: StatementUpload[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[]): Line[] {
   const monthKey = month.slice(0, 7)
   const within = (date: string | null) => Boolean(date && date.startsWith(monthKey))
   const lines: Line[] = []
-  const cardPayments = payments.flatMap((payment) => {
-    const cardId = statements.find((item) => item.id === payment.statementId)?.cardId
-    return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
-  })
-  const balances = cardPurchaseBalances(expenses, cardPayments)
-  for (const bill of cardBillsDue(expenses, cardPayments, monthKey)) {
+  const cardPayments = paymentsByCard(statements, payments)
+  const balances = cardPurchaseBalances(billed, cardPayments)
+  const monthUploads = uploads.filter((upload) => upload.month === month)
+  const billUpload = (cardId: string) => monthUploads.find((upload) => upload.kind === 'card' && upload.cardId === cardId)
+  const unpaidBills = cardBillsDue(billed, cardPayments, monthKey)
+  // A paid bill has no line of its own, but its statement stays listed so that it can be removed.
+  const paidBills = monthUploads.flatMap((upload) => upload.kind === 'card' && !unpaidBills.some((bill) => bill.cardId === upload.cardId)
+    ? [{ cardId: upload.cardId, billDate: upload.statementDate, dueDate: upload.dueDate, amount: upload.amountDue, partial: false, paid: true }]
+    : [])
+  for (const bill of [...unpaidBills.map((bill) => ({ ...bill, paid: false })), ...paidBills]) {
+    const upload = billUpload(bill.cardId)
     lines.push({
       key: `card-due-${bill.cardId}-${bill.dueDate}`,
       type: 'Card bill due',
-      description: `Bill dated ${formatDate(bill.billDate)}`,
+      description: upload ? `From statement dated ${formatDate(upload.kind === 'card' ? upload.statementDate : bill.billDate)}` : `Bill dated ${formatDate(bill.billDate)}`,
       person: '',
       who: cards.find((card) => card.id === bill.cardId)?.name ?? '',
       amount: bill.amount,
       bill: bill.billDate,
       due: bill.dueDate,
-      status: bill.dueDate < todayIso() ? 'overdue' : bill.partial ? 'partial' : 'pending',
-      sortAt: '',
+      status: bill.paid ? 'paid' : bill.dueDate < todayIso() ? 'overdue' : bill.partial ? 'partial' : 'pending',
+      sortAt: upload?.updatedAt ?? '',
       positive: false,
       edit: null,
       locked: 'This is the unpaid total of the card purchases on this bill.',
       draft: emptyDraft('Card bill payment', bill.dueDate),
+      upload: upload?.id,
+      figures: upload?.kind === 'card' && upload.outstanding ? [{ label: 'Outstanding', amount: upload.outstanding }] : undefined,
+    })
+  }
+  for (const upload of monthUploads) {
+    if (upload.kind !== 'account') continue
+    const net = parsePaise(upload.received) - parsePaise(upload.spent)
+    lines.push({
+      key: `statement-${upload.id}`,
+      type: 'Account statement',
+      description: '',
+      person: '',
+      who: accounts.find((account) => account.id === upload.accountId)?.name ?? '',
+      amount: formatPaise(net < 0n ? -net : net),
+      bill: '',
+      due: '',
+      status: 'recorded',
+      sortAt: upload.updatedAt,
+      positive: net >= 0n,
+      edit: null,
+      locked: 'These totals come from an uploaded statement.',
+      draft: emptyDraft(),
+      upload: upload.id,
+      figures: [{ label: 'Spent', amount: upload.spent }, { label: 'Received', amount: upload.received }],
     })
   }
   for (const expense of expenses) {

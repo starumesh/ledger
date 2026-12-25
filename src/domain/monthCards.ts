@@ -14,6 +14,27 @@ export type CardMonth = {
 
 export type AccountMovement = { accountId: string; kind: 'received' | 'spent' | 'lent'; amount: string; date: string }
 
+type AccountPayment = { accountId: string; amount: string; paymentDate: string }
+
+/** Every saved movement of money into or out of an account. */
+export function accountMovements(saved: {
+  expenses: { id: string; paymentMethod: string }[]
+  income: { status: string; accountId: string | null; actualDate: string | null; actualAmount: string | null }[]
+  receivables: { accountId: string; amountLent: string; dateLent: string }[]
+  expensePayments: (AccountPayment & { expenseId: string })[]
+  cardPayments: AccountPayment[]
+  loanPayments: AccountPayment[]
+  repayments: AccountPayment[]
+}): AccountMovement[] {
+  const cashExpenses = new Set(saved.expenses.filter((expense) => expense.paymentMethod !== 'credit_card').map((expense) => expense.id))
+  return [
+    ...saved.income.flatMap((entry): AccountMovement[] => entry.status === 'received' && entry.accountId && entry.actualDate && entry.actualAmount ? [{ accountId: entry.accountId, kind: 'received', amount: entry.actualAmount, date: entry.actualDate }] : []),
+    ...saved.repayments.map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'received', amount: payment.amount, date: payment.paymentDate })),
+    ...[...saved.expensePayments.filter((payment) => cashExpenses.has(payment.expenseId)), ...saved.cardPayments, ...saved.loanPayments].map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'spent', amount: payment.amount, date: payment.paymentDate })),
+    ...saved.receivables.map((receivable): AccountMovement => ({ accountId: receivable.accountId, kind: 'lent', amount: receivable.amountLent, date: receivable.dateLent })),
+  ]
+}
+
 export type AccountMonth = {
   spent: bigint
   received: bigint
