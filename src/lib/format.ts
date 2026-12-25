@@ -43,6 +43,11 @@ export function shiftMonth(monthStart: string, delta: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`
 }
 
+export function greeting(): string {
+  const hour = new Date().getHours()
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+}
+
 export function monthLabel(monthStart: string): string {
   const [year, month] = monthStart.split('-').map(Number)
   return new Date(year, month - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })

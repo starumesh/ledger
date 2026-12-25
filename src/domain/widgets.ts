@@ -14,6 +14,6 @@ export const WIDGETS: { key: string; label: string; place: WidgetPlace }[] = [
 ]
 
 /** Everything shows until it is turned off. */
-export function widgetShown(widgets: Record<string, boolean>, key: string): boolean {
+export function widgetShown(widgets: Record<string, unknown>, key: string): boolean {
   return widgets[key] !== false
 }
