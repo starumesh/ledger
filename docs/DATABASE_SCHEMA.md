@@ -19,6 +19,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `loan_installments` | Reducing-balance rows: opening principal, principal, interest, EMI, closing principal. |
 | `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
 | `receivables` / `receivable_repayments` | Money lent and each amount paid back. |
+| `investments` | One row for each holding: its kind, the amount invested and value as on a date, and its terms. `expenses.investment_id` and `income_entries.investment_id` link ledger entries to it. |
 | `recurring_rules` | Weekly, monthly, or yearly templates. `materialize_recurring` creates future rows and skips ones that already exist. |
 | `dashboard_preferences` | Which dashboard widgets are visible. |
 
@@ -58,6 +59,17 @@ Projected closing is:
 `opening + income - cash expenses - late expenses - EMIs due - other loan cash - card dues - late card payments - lending + expected repayments`
 
 Actual available cash is the cash position on `as_of` (today, or the window end when that is earlier).
+
+## Investments
+
+Wealth is the sum of the active holdings. It leaves out account balances, loans, and card dues. `src/domain/investments.ts` works it out:
+
+- A holding starts from the invested amount and value typed in, both as on `valued_on`. Without a value it counts at the amount invested.
+- Linked entries that are paid after that date are added, and withdrawals are taken off. An entry dated on or before it is taken as already included, unless it was saved but still unpaid when the figures were typed in (`valued_at`).
+- An entry without a holding is listed on the screen but never changes Wealth, so the same money is not counted twice.
+- A dividend or interest entry is a return. It is cash in an account, not part of a holding's value.
+
+An investment entry is still cash out in the monthly report.
 
 ## Analytics
 

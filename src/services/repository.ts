@@ -2,6 +2,7 @@ import { readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { formatPaise, parsePaise } from '../domain/money'
 import { readLegacyBundle, legacyExpenseKey, planImport } from '../domain/importPlan'
+import type { EntryLinks, Investment } from '../domain/investments'
 import type { StatementUpload } from '../domain/statements'
 import { normalizeUsername } from '../domain/authIdentity'
 import { classifyAuthFailure, signupSessionDecision, type AuthFunctionBody } from '../domain/authRules'
@@ -492,6 +493,8 @@ export async function saveExpense(input: {
   dueDate: string
   notes: string
   ledgerKind?: string | null
+  /** Leave out to keep the saved link, or while the database has no investments yet. */
+  investmentId?: string | null
 }): Promise<string> {
   const payload = {
     name: input.name.trim(),
@@ -504,6 +507,7 @@ export async function saveExpense(input: {
     billing_date: input.billingDate,
     due_date: input.dueDate || null,
     notes: input.notes.trim() || null,
+    ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId }),
   }
   const write = async (row: typeof payload & { purchase_date?: string }) => input.id
     ? db().from('expenses').update(row).eq('id', input.id).select('id').single()
@@ -524,14 +528,15 @@ export async function payExpense(id: string, amount: string, date: string, accou
   await call(db().rpc('record_expense_payment', { p_expense_id: id, p_amount: amount, p_date: date, p_account_id: accountId }))
 }
 
-export async function listExpensePayments(): Promise<{ expenseId: string; accountId: string; amount: string; paymentDate: string }[]> {
-  const { data, error } = await db().from('expense_payments').select('expense_id, account_id, amount, payment_date')
+export async function listExpensePayments(): Promise<{ expenseId: string; accountId: string; amount: string; paymentDate: string; recordedAt: string }[]> {
+  const { data, error } = await db().from('expense_payments').select('expense_id, account_id, amount, payment_date, created_at')
   if (error) throw mapSupabaseError(error)
   return (data ?? []).map((row) => ({
     expenseId: row.expense_id,
     accountId: row.account_id,
     amount: String(row.amount),
     paymentDate: row.payment_date,
+    recordedAt: row.created_at,
   }))
 }
 
@@ -586,6 +591,8 @@ export async function saveIncome(input: {
   actualAmount: string | null
   actualDate: string | null
   ledgerKind?: string | null
+  /** Leave out to keep the saved link, or while the database has no investments yet. */
+  investmentId?: string | null
 }): Promise<void> {
   const payload = {
     source: input.source.trim(),
@@ -598,6 +605,7 @@ export async function saveIncome(input: {
     status: input.status,
     actual_amount: input.status === 'received' ? input.actualAmount : null,
     actual_date: input.status === 'received' ? input.actualDate : null,
+    ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId }),
   }
   const query = input.id ? db().from('income_entries').update(payload).eq('id', input.id) : db().from('income_entries').insert(payload)
   const { error } = await query
@@ -1052,4 +1060,82 @@ export async function deleteStatementUpload(id: string): Promise<void> {
 
 export async function applyLoanStatement(input: { loanId: string; emi: string; dueDate: string; monthsLeft: number; outstanding: string | null; statementDate: string }): Promise<void> {
   await call(db().rpc('apply_loan_statement', { p_loan_id: input.loanId, p_emi: input.emi, p_due: input.dueDate, p_months_left: input.monthsLeft, p_outstanding: input.outstanding, p_on: input.statementDate }))
+}
+
+/** Null while the database has not had the investments migration applied yet. */
+export async function listInvestments(): Promise<Investment[] | null> {
+  const { data, error } = await db().from('investments').select('id, kind, section, name, institution, invested, current_value, valued_on, valued_at, units, annual_rate, monthly_amount, started_on, matures_on, maturity_amount, notes, enabled').order('name')
+  if (error && ['PGRST205', '42P01'].includes((error as { code?: string }).code ?? '')) {
+    console.warn('Investments are off until 20261227090000_investments.sql has been run.')
+    return null
+  }
+  if (error) throw mapSupabaseError(error)
+  const text = (value: unknown) => value === null || value === undefined ? '' : String(value)
+  return (data ?? []).map((row): Investment => ({
+    id: row.id,
+    kind: row.kind,
+    section: text(row.section),
+    name: row.name,
+    institution: text(row.institution),
+    invested: String(row.invested),
+    currentValue: row.current_value === null ? null : String(row.current_value),
+    valuedOn: row.valued_on,
+    valuedAt: row.valued_at,
+    units: text(row.units),
+    annualRate: text(row.annual_rate),
+    monthlyAmount: text(row.monthly_amount),
+    startedOn: text(row.started_on),
+    maturesOn: text(row.matures_on),
+    maturityAmount: text(row.maturity_amount),
+    notes: text(row.notes),
+    enabled: row.enabled,
+  }))
+}
+
+/** Adds or changes a holding, and gives back its id. */
+export async function saveInvestment(input: Omit<Investment, 'id' | 'valuedAt'> & { id?: string }): Promise<string> {
+  const payload = {
+    kind: input.kind,
+    section: input.kind === 'other' ? input.section.trim() || null : null,
+    name: input.name.trim(),
+    institution: input.institution.trim() || null,
+    invested: input.invested,
+    current_value: input.currentValue,
+    valued_on: input.valuedOn,
+    units: input.units || null,
+    annual_rate: input.annualRate || null,
+    monthly_amount: input.monthlyAmount || null,
+    started_on: input.startedOn || null,
+    matures_on: input.maturesOn || null,
+    maturity_amount: input.maturityAmount || null,
+    notes: input.notes.trim() || null,
+    enabled: input.enabled,
+  }
+  const { data, error } = input.id
+    ? await db().from('investments').update(payload).eq('id', input.id).select('id').single()
+    : await db().from('investments').insert(payload).select('id').single()
+  if (error) throw mapSupabaseError(error)
+  return data.id as string
+}
+
+export async function deleteInvestment(id: string): Promise<void> {
+  const { error } = await db().from('investments').delete().eq('id', id)
+  if (error) throw mapSupabaseError(error)
+}
+
+/** Which holding each linked entry belongs to. Read only once listInvestments has found the table. */
+export async function listInvestmentLinks(): Promise<EntryLinks> {
+  const expenses = await db().from('expenses').select('id, investment_id, created_at').not('investment_id', 'is', null)
+  if (expenses.error) throw mapSupabaseError(expenses.error)
+  const income = await db().from('income_entries').select('id, investment_id').not('investment_id', 'is', null)
+  if (income.error) throw mapSupabaseError(income.error)
+  return {
+    expenses: new Map((expenses.data ?? []).map((row) => [row.id as string, { investmentId: row.investment_id as string, enteredAt: row.created_at as string }])),
+    income: new Map((income.data ?? []).map((row) => [row.id as string, row.investment_id as string])),
+  }
+}
+
+export async function linkEntry(table: 'expense' | 'income', id: string, investmentId: string | null): Promise<void> {
+  const { error } = await db().from(table === 'expense' ? 'expenses' : 'income_entries').update({ investment_id: investmentId }).eq('id', id)
+  if (error) throw mapSupabaseError(error)
 }

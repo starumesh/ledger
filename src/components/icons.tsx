@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
+import { investmentKindOf } from '../domain/investments'
 import { canonicalType } from '../domain/ledger'
 
 const PATHS = {
   ledger: <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Zm0 13a3 3 0 0 1 3-3h11M9 8h6" />,
   insights: <path d="M4 20h16M7 16v-5m5 5V6m5 10v-7" />,
+  growth: <path d="M4 17.5l5.5-6 4 3.5L20 7M15 7h5v5" />,
   settings: <path d="M4 7h9m4 0h3M4 17h3m4 0h9M15 4.8v4.4M9 14.8v4.4" />,
   signout: <path d="M10 17l5-5-5-5m5 5H4m9-8h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5" />,
   eye: <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Zm9.5-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />,
@@ -79,6 +81,7 @@ export function kindIcon(type: string): IconName {
   const named = KIND_ICONS[type.trim().toLowerCase()]
   if (named) return named
   if (type === 'Card bill due') return 'card'
+  if (investmentKindOf(type)) return 'growth'
   switch (canonicalType(type)) {
     case 'Card Expense':
     case 'Card Bill Payment':

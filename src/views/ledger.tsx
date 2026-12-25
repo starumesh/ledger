@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { canonicalType, defaultStatus, emptyDraft, entryOptions, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
+import { NEW_INVESTMENT, canonicalType, defaultStatus, emptyDraft, entryOptions, investmentEntry, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
 import { closingShown, nextClosing, type Closing } from '../domain/closing'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
@@ -8,6 +8,7 @@ import { Icon, kindIcon } from '../components/icons'
 import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
+import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, movedSince, type EntryLinks, type Investment } from '../domain/investments'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
@@ -69,7 +70,7 @@ function readColumns(): ColumnId[] {
 }
 
 const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'category', 'paymentMethod', 'tenure', 'rate', 'loanType'])
-const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'card', 'loan', 'account', 'person', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
+const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'person', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
 
 type Filter = 'all' | 'out' | 'in' | 'unpaid'
 
@@ -118,6 +119,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   const [search, setSearch] = useState('')
   const [widgets, setWidgets] = useState<Widgets>({})
   const [notice, setNotice] = useState<{ text: string; undo?: () => Promise<void> } | null>(null)
+  /** Null while the database cannot store investments yet. */
+  const [investments, setInvestments] = useState<Investment[] | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
   const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
@@ -148,7 +151,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       api.listReceivableRepayments(),
       api.getWidgets().catch((): Widgets => ({})),
       api.listStatementUploads(),
-    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads]) => {
+      loadInvestments(),
+    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held]) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
       onClosing((current) => nextClosing(current, month, nextReport, asked))
@@ -162,12 +166,13 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       setOpeningDraft(monthOpening ?? nextReport.projection.opening)
       setCards(nextCards)
       setLoans(nextLoans)
+      setInvestments(held?.investments ?? null)
       setPeople(receivables)
       setDirectoryPeople(savedPeople)
       setCategories(nextCategories)
       setAccounts(nextAccounts)
       setNeedsUpdate(expenses.some((expense) => expense.paymentMethod === 'credit_card' && expense.purchaseDate === undefined))
-      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts))
+      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links))
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
       setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
       setUploads(nextUploads)
@@ -259,7 +264,11 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     const sameKind = resolveType(type, flow) === resolveType(draft.type, draft.flow)
     // An entry can carry a category that differs from its type. Picking another type replaces it.
     const category = picked !== undefined && type !== draft.type ? '' : draft.category
-    syncDraft({ ...draft, type, flow, category, status: sameKind ? draft.status : defaultStatus(type, flow) })
+    // The holding is kept only while the entry is still about the same kind of investment.
+    const keepsHolding = type === draft.type || (investmentEntry(type, flow) !== null && investmentEntry(type, flow) === investmentEntry(draft.type, draft.flow) && investmentKindOf(type) === investmentKindOf(draft.type))
+    const own = holdingsFor(investments ?? [], type).own
+    const holding = keepsHolding ? draft.investment : !editing && investmentEntry(type, flow) === 'paid-in' && own.length === 1 ? own[0].id : ''
+    syncDraft({ ...draft, type, flow, category, investment: holding, investmentName: keepsHolding ? draft.investmentName : '', status: sameKind ? draft.status : defaultStatus(type, flow) })
   }
 
   const syncDraft = (next: EntryDraft) => {
@@ -360,7 +369,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     }
   }
 
-  const fields = visibleFields(draft.type, draft.status, draft.flow)
+  const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => field !== 'investment' || investments !== null)
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
   const hasLinkedPeople = lines?.some((line) => line.person) ?? false
@@ -557,7 +566,15 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
                   await api.savePerson({ name: personName })
                   setDirectoryPeople(await api.listPeople())
                 }
-                await saveDraft(draft, categories, accounts, cards, loans, people, editing)
+                let saved = draft
+                if (draft.investment === NEW_INVESTMENT) {
+                  const id = await createHolding(draft)
+                  // A retry after a failed save must use this holding, not add another.
+                  saved = { ...draft, investment: id, investmentName: '' }
+                  setDraft(saved)
+                  setInvestments(await api.listInvestments())
+                }
+                await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments !== null)
                 setNotice(null)
                 setOpen(false)
                 setEditing(null)
@@ -574,7 +591,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
               <div className="entry-primary-grid">
                 {primaryFields.map((field) => (
                   <div key={field} className={`entry-field entry-field-${field}`}>
-                    <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} currency={currency} editing={editing} onChange={syncDraft} />
+                    <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={syncDraft} />
                   </div>
                 ))}
               </div>
@@ -583,7 +600,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
                   <summary>Additional details</summary>
                   <div className="entry-secondary-grid">
                     {extraFields.map((field) => (
-                      <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} currency={currency} editing={editing} onChange={syncDraft} />
+                      <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={syncDraft} />
                     ))}
                   </div>
                 </details>
@@ -772,6 +789,69 @@ function ColumnGear({ open, columns, onToggle, onColumn }: { open: boolean; colu
   )
 }
 
+/** The ledger still opens if investments cannot be read. Their field is then left out and saved links stay as they are. */
+async function loadInvestments(): Promise<{ investments: Investment[]; links: EntryLinks } | null> {
+  try {
+    const investments = await api.listInvestments()
+    return investments && { investments, links: await api.listInvestmentLinks() }
+  } catch (err) {
+    console.error('Loading investments failed', err)
+    return null
+  }
+}
+
+/** The holdings an entry can belong to: those of its own kind, then the rest. */
+function holdingsFor(investments: Investment[], type: string): { own: Investment[]; rest: Investment[] } {
+  const active = investments.filter((investment) => investment.enabled)
+  const kind = investmentKindOf(type)
+  return { own: active.filter((investment) => investment.kind === kind), rest: active.filter((investment) => investment.kind !== kind) }
+}
+
+/** Adds the holding named in the entry form. It starts empty, so that the entry itself is what fills it. */
+function createHolding(draft: EntryDraft): Promise<string> {
+  const date = draft.date && draft.date < todayIso() ? draft.date : todayIso()
+  const dayBefore = new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  return api.saveInvestment({
+    kind: investmentKindOf(draft.type) ?? 'other', section: '', name: draft.investmentName, institution: '', invested: '0.00', currentValue: null, valuedOn: dayBefore,
+    units: '', annualRate: '', monthlyAmount: '', startedOn: draft.date, maturesOn: '', maturityAmount: '', notes: '', enabled: true,
+  }).catch((err: unknown) => {
+    console.error('Adding an investment failed', err)
+    throw new Error('The new investment could not be saved. Please try again.')
+  })
+}
+
+function HoldingField({ draft, investments, editing, onChange }: { draft: EntryDraft; investments: Investment[]; editing: boolean; onChange: (next: EntryDraft) => void }) {
+  const paysIn = investmentEntry(draft.type, draft.flow) === 'paid-in'
+  const { own, rest } = holdingsFor(investments, draft.type)
+  const chosen = investments.find((investment) => investment.id === draft.investment)
+  const listed = [...own, ...rest]
+  const label = INVESTMENT_KINDS.find((kind) => kind.id === investmentKindOf(draft.type))?.label
+  const option = (investment: Investment) => <option key={investment.id} value={investment.id}>{investment.name}</option>
+  // A saved entry may have been unpaid when the figures were entered, so only a new one can be judged by its date.
+  const already = chosen && !editing && draft.date && !movedSince(chosen, { day: draft.date, recordedAt: new Date().toISOString(), enteredAt: '' })
+  const hint = !chosen
+    ? draft.investment === NEW_INVESTMENT ? 'It is added to Investments when you save. Fill in its other details there.' : 'Without one, this entry shows on the Investments screen but does not change your Wealth.'
+    : already ? `The figures for ${chosen.name} were entered as on ${formatDate(chosen.valuedOn)}, so an entry for this date is taken as already in them.`
+    : paysIn ? `Adds to ${chosen.name} once the entry is paid.`
+    : draft.type.trim().toLowerCase() === WITHDRAWAL_ENTRY.toLowerCase() ? `Comes off the value of ${chosen.name} once the entry is received.` : `Shows as a return from ${chosen.name}. Its value does not change.`
+  return (
+    <>
+      <Field label="Investment (optional)">
+        <select value={draft.investment} onChange={(event) => onChange({ ...draft, investment: event.target.value })}>
+          <option value="">Not linked</option>
+          {own.length > 0 && rest.length > 0
+            ? <><optgroup label={label}>{own.map(option)}</optgroup><optgroup label="Other investments you hold">{rest.map(option)}</optgroup></>
+            : listed.map(option)}
+          {chosen && !listed.includes(chosen) && option(chosen)}
+          {paysIn && <option value={NEW_INVESTMENT}>Add a new investment…</option>}
+        </select>
+      </Field>
+      {draft.investment === NEW_INVESTMENT && <div className="holding-name"><Field label="Name of the new investment"><input value={draft.investmentName} onChange={(event) => onChange({ ...draft, investmentName: event.target.value })} /></Field></div>}
+      <p className="hint">{hint}</p>
+    </>
+  )
+}
+
 function CardField({ draft, cards, onChange }: {
   draft: EntryDraft
   cards: CardRow[]
@@ -794,7 +874,7 @@ function CardField({ draft, cards, onChange }: {
   )
 }
 
-function DraftField({ field, draft, cards, loans, people, directoryPeople, accounts, currency, editing, onChange }: {
+function DraftField({ field, draft, cards, loans, people, directoryPeople, accounts, investments, currency, editing, onChange }: {
   field: FieldKey
   draft: EntryDraft
   cards: CardRow[]
@@ -802,6 +882,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   people: ReceivableRow[]
   directoryPeople: Person[]
   accounts: Account[]
+  investments: Investment[]
   currency: string
   editing: EditTarget | null
   onChange: (next: EntryDraft) => void
@@ -839,6 +920,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
       </select>
     </Field>
   )
+  if (field === 'investment') return <HoldingField draft={draft} investments={investments} editing={editing !== null} onChange={onChange} />
   if (field === 'source') return <Field label="Source"><input value={draft.source} onChange={(event) => set({ source: event.target.value })} /></Field>
   if (field === 'actualDate') return <Field label="Received on"><input type="date" value={draft.actualDate} onChange={(event) => set({ actualDate: event.target.value })} /></Field>
   if (field === 'lender') return <Field label="Lender"><input value={draft.lender} onChange={(event) => set({ lender: event.target.value })} /></Field>
@@ -967,7 +1049,7 @@ function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: 
   ]
 }
 
-function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[], uploads: StatementUpload[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[]): Line[] {
+function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[], uploads: StatementUpload[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[], links?: EntryLinks): Line[] {
   const monthKey = month.slice(0, 7)
   const within = (date: string | null) => Boolean(date && date.startsWith(monthKey))
   const lines: Line[] = []
@@ -1039,6 +1121,7 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
     expenseDraft.account = expense.accountId ?? ''
     expenseDraft.card = cardName
     expenseDraft.person = expense.personName ?? ''
+    expenseDraft.investment = links?.expenses.get(expense.id)?.investmentId ?? ''
     expenseDraft.category = expense.categoryName === expense.name ? '' : expense.categoryName
     lines.push({
       key: `expense-${expense.id}`,
@@ -1067,6 +1150,7 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
     incomeDraft.status = entry.status === 'received' ? 'paid' : entry.status
     incomeDraft.actualDate = entry.actualDate ?? ''
     incomeDraft.account = entry.accountId ?? ''
+    incomeDraft.investment = links?.income.get(entry.id) ?? ''
     const incomeAccount = accounts.find((account) => account.id === entry.accountId)?.name ?? ''
     lines.push({
       key: `income-${entry.id}`,
@@ -1179,7 +1263,8 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
   return lines.sort((left, right) => right.sortAt.localeCompare(left.sortAt))
 }
 
-async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null) {
+async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, storesInvestments: boolean) {
+  const investmentId = storesInvestments ? draft.investment || null : undefined
   const amount = Number(draft.amount).toFixed(2)
   const date = draft.date || draft.dueDate || todayIso()
   const kind = resolveType(draft.type, draft.flow)
@@ -1200,6 +1285,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
       status: received ? 'received' : 'expected',
       actualAmount: received ? amount : null,
       actualDate: received ? (draft.actualDate || date) : null,
+      investmentId,
     })
     return
   }
@@ -1268,6 +1354,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     billingDate: date,
     dueDate: draft.dueDate,
     notes: draft.notes,
+    investmentId,
   })
   if (draft.status === 'paid' && remaining > 0) {
     const accountId = await ensureAccount(accounts, draft.account)
