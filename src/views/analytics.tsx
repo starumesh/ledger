@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { plainError } from '../services/errors'
 import { PERIODS, currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
 import { formatPaise, parsePaise } from '../domain/money'
 import { PeriodFields } from '../components/periodFields'
@@ -73,7 +74,7 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
           people: [...personTotals.entries()].map(([name, value]) => ({ name, amount: formatPaise(value) })).sort((a, b) => parsePaise(b.amount) > parsePaise(a.amount) ? 1 : parsePaise(b.amount) < parsePaise(a.amount) ? -1 : a.name.localeCompare(b.name)),
         })
       })
-      .catch((err: Error) => active && setError(err.message))
+      .catch((err) => active && setError(plainError(err)))
     return () => { active = false }
   }, [start, end])
 

@@ -221,7 +221,7 @@ export type Report = {
 
 function db(): SupabaseClient {
   const client = getSupabase()
-  if (!client) throw new AppError('Supabase is not configured.', 'config')
+  if (!client) throw new AppError('Ledger is not available right now. Please try again later.', 'config')
   return client
 }
 
@@ -283,6 +283,7 @@ export async function signUp(input: { username: string; password: string }): Pro
     return
   }
   const failure = classifyAuthFailure({ status, payload, message, functionName: 'username-signup' })
+  console.error('Sign-in failed:', { status, code: payload?.code, error: payload?.error, message: payload?.message ?? message })
   throw new AppError(failure.message, failure.code === 'unconfirmed' ? 'session_missing' : failure.code)
 }
 
@@ -296,6 +297,7 @@ export async function signInWithUsername(username: string, password: string): Pr
     return
   }
   const failure = classifyAuthFailure({ status, payload, message, functionName: 'username-login' })
+  console.error('Sign-in failed:', { status, code: payload?.code, error: payload?.error, message: payload?.message ?? message })
   throw new AppError(failure.message, failure.code === 'unconfirmed' ? 'session_missing' : failure.code)
 }
 
@@ -479,6 +481,15 @@ export async function listExpenses(): Promise<ExpenseRow[]> {
   }))
 }
 
+let saveNote = ''
+
+/** What the last save had to leave out, in words for the person. Reading it clears it. */
+export function takeSaveNote(): string {
+  const note = saveNote
+  saveNote = ''
+  return note
+}
+
 export async function saveExpense(input: {
   id?: string
   name: string
@@ -513,9 +524,14 @@ export async function saveExpense(input: {
     ? db().from('expenses').update(row).eq('id', input.id).select('id').single()
     : db().from('expenses').insert(row).select('id').single()
   let { data, error } = await write(input.purchaseDate ? { ...payload, purchase_date: input.purchaseDate } : payload)
-  // The ledger shows a warning while the column is missing, so the entry is kept rather than lost.
-  if (error && input.purchaseDate && lacksPurchaseDate(error)) ({ data, error } = await write(payload))
+  // The entry is kept rather than lost, and the person is told what was left out.
+  const dropped = Boolean(error && input.purchaseDate && lacksPurchaseDate(error))
+  if (dropped) {
+    console.warn('Purchase date not stored:', error)
+    ;({ data, error } = await write(payload))
+  }
   if (error || !data) throw mapSupabaseError(error ?? {})
+  if (dropped) saveNote = 'The entry was saved, but its purchase date was not. It is listed in the month of its card bill.'
   return data.id as string
 }
 
@@ -691,7 +707,7 @@ export async function updateCardPayment(id: string, amount: string, date: string
   if (others.error) throw mapSupabaseError(others.error)
   const otherPaid = (others.data ?? []).reduce((sum, row) => sum + parsePaise(String(row.amount)), 0n)
   if (parsePaise(amount) > parsePaise(String(statement.data.total_due)) - otherPaid) {
-    throw new Error('Payment exceeds the remaining statement balance.')
+    throw new AppError('This is more than what is left of the card bill.')
   }
   const { error } = await db().from('card_statement_payments').update({ amount, payment_date: date, account_id: accountId }).eq('id', id)
   if (error) throw mapSupabaseError(error)
@@ -1028,10 +1044,13 @@ export async function deleteRepayment(id: string): Promise<void> {
   if (error) throw mapSupabaseError(error)
 }
 
-/** Null while the database has not had the statement upload migration applied yet. */
+/** Null while statements cannot be stored yet. */
 export async function listStatementUploads(): Promise<StatementUpload[] | null> {
   const { data, error } = await db().from('statement_uploads').select('id, card_id, account_id, month, statement_date, due_date, amount_due, outstanding, spent, received, updated_at')
-  if (error && ['PGRST205', '42P01'].includes((error as { code?: string }).code ?? '')) return null
+  if (error && ['PGRST205', '42P01'].includes((error as { code?: string }).code ?? '')) {
+    console.warn('Statements cannot be stored:', error)
+    return null
+  }
   if (error) throw mapSupabaseError(error)
   return (data ?? []).map((row): StatementUpload => {
     const shared = { id: row.id, month: row.month, updatedAt: row.updated_at }
@@ -1066,7 +1085,7 @@ export async function applyLoanStatement(input: { loanId: string; emi: string; d
 export async function listInvestments(): Promise<Investment[] | null> {
   const { data, error } = await db().from('investments').select('id, kind, section, name, institution, invested, current_value, valued_on, valued_at, units, annual_rate, monthly_amount, started_on, matures_on, maturity_amount, notes, enabled').order('name')
   if (error && ['PGRST205', '42P01'].includes((error as { code?: string }).code ?? '')) {
-    console.warn('Investments are off until 20261227090000_investments.sql has been run.')
+    console.warn('Investments cannot be stored:', error)
     return null
   }
   if (error) throw mapSupabaseError(error)
