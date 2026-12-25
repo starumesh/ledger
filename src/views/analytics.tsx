@@ -3,7 +3,8 @@ import { calendarQuarterRange, calendarYearRange, financialQuarterRange, formatP
 import { Banner, MonthNavigator } from '../components/ui'
 import { purchaseDateOf } from '../domain/cardPurchase'
 import { compactAmount, currentMonthStart, formatDate, monthLabel, todayIso } from '../lib/format'
-import type { Report } from '../services/repository'
+import { widgetShown } from '../domain/widgets'
+import type { Report, Widgets } from '../services/repository'
 import * as api from '../services/repository'
 
 type Mode = 'month' | 'calendar' | 'financial' | 'calendar-quarter' | 'financial-quarter' | 'custom'
@@ -21,7 +22,10 @@ export function Analytics({ money, amountsHidden }: { money: (value: string) => 
   const [report, setReport] = useState<Report | null>(null)
   const [series, setSeries] = useState<Report[]>([])
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null)
+  const [widgets, setWidgets] = useState<Widgets | null>(null)
   const [error, setError] = useState('')
+
+  useEffect(() => { api.getWidgets().then(setWidgets).catch(() => setWidgets({})) }, [])
 
   useEffect(() => {
     const numericYear = Number(year)
@@ -132,7 +136,7 @@ export function Analytics({ money, amountsHidden }: { money: (value: string) => 
             <div><dt>EMI interest paid</dt><dd>{money(report.emiInterest)}</dd></div>
             <div><dt>Loan principal still owed</dt><dd>{money(report.loanOutstandingPrincipal)}</dd></div>
           </dl>
-          {series.length > 1 && <MonthChart series={series} money={money} amountsHidden={amountsHidden} />}
+          {series.length > 1 && widgets && widgetShown(widgets, 'chart') && <MonthChart series={series} money={money} amountsHidden={amountsHidden} />}
           {breakdown && <div className="insights-breakdowns">
             <BreakdownPanel title="Card purchases" empty="No card purchases in this range." rows={breakdown.cards} money={money} />
             <BreakdownPanel title="Account spending" empty="No expense payments in this range." rows={breakdown.accounts} money={money} />

@@ -208,6 +208,8 @@ code { font-size: 13px; }
 .balance-parts button { margin-left: 4px; padding: 0; color: #fff; background: none; border: 0; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, .45); }
 .balance-parts button:hover { text-decoration-color: currentColor; }
 .balance :focus-visible { outline-color: #fff; }
+.overview.is-single { grid-template-columns: minmax(0, 1fr); }
+.overview.is-single .deck { width: min(100%, 460px); }
 .deck { display: flex; flex-direction: column; min-width: 0; }
 .deck-cards { display: grid; flex: 1; padding-bottom: 20px; touch-action: pan-y; }
 .deck-card { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; color: #fff; border: 1px solid rgba(255, 255, 255, .22); border-radius: 18px; transform-origin: bottom center; transition: transform .28s cubic-bezier(.2, .7, .3, 1), opacity .2s ease, filter .28s ease; user-select: none; }
@@ -290,6 +292,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .kind-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; color: var(--ink); padding: 8px 10px; border-radius: 7px; cursor: pointer; }
 .kind-menu button .icon { color: var(--muted); }
 .kind-menu button:hover, .kind-menu button:focus-visible, .kind-menu button[aria-selected=true] { background: var(--tint); }
+.kind-flow { margin-left: auto; color: var(--muted); font-size: 12.5px; }
 .kind-menu .hint { padding: 8px 10px; }
 .mobile-list { display: none; }
 
@@ -435,7 +438,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-card { padding: 14px; }
 .settings-profile-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .settings-profile-heading h2 { margin: 0; font-size: 16px; }
-.settings-profile-heading .btn { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.settings-profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.settings-profile-actions span { color: var(--muted); font-size: 13.5px; }
+.settings-widgets { min-width: 0; margin: 0; padding: 0; border: 0; }
+.settings-widgets legend { padding: 0 0 4px; color: var(--muted); font-size: 13.5px; font-weight: 500; }
 .settings-profile-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .settings-profile .field { gap: 4px; font-size: 13px; }
 .settings-profile .field input { min-height: 36px; padding: 6px 9px; border-radius: 8px; }

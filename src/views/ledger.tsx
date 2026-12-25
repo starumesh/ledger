@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ENTRY_KINDS, canonicalType, defaultStatus, emptyDraft, validateEntry, visibleFields, type EntryDraft, type FieldKey } from '../domain/ledger'
+import { canonicalType, defaultStatus, emptyDraft, entryOptions, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
 import { CardDeck, type DeckCard } from '../components/cardDeck'
@@ -7,6 +7,8 @@ import { Icon, kindIcon } from '../components/icons'
 import { accountMonth, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
+import { widgetShown } from '../domain/widgets'
+import type { Widgets } from '../services/repository'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
 import * as api from '../services/repository'
 
@@ -107,6 +109,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
+  const [widgets, setWidgets] = useState<Widgets>({})
   const [notice, setNotice] = useState<{ text: string; undo: () => Promise<void> } | null>(null)
 
   const load = () => {
@@ -128,7 +131,9 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       api.listExpensePayments(),
       api.listLoanPayments(),
       api.listReceivableRepayments(),
-    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments]) => {
+      api.getWidgets().catch((): Widgets => ({})),
+    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets]) => {
+      setWidgets(nextWidgets)
       setReport(nextReport)
       setManualOpening(monthOpening)
       setOpeningEnabled(monthOpening !== null)
@@ -215,6 +220,16 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     setEditing(null)
     setFormErrors([])
     setOpen(true)
+  }
+
+  const options = entryOptions(categories)
+  /** A type picked from the list brings its flow. A typed one takes the flow of the option it names, if any. */
+  const chooseType = (type: string, picked?: Flow) => {
+    const flow = picked ?? options.find((option) => option.name.toLowerCase() === type.trim().toLowerCase())?.flow ?? (editing ? draft.flow : '')
+    const sameKind = resolveType(type, flow) === resolveType(draft.type, draft.flow)
+    // An entry can carry a category that differs from its type. Picking another type replaces it.
+    const category = picked !== undefined && type !== draft.type ? '' : draft.category
+    syncDraft({ ...draft, type, flow, category, status: sameKind ? draft.status : defaultStatus(type, flow) })
   }
 
   const syncDraft = (next: EntryDraft) => {
@@ -314,7 +329,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     }
   }
 
-  const fields = visibleFields(draft.type, draft.status)
+  const fields = visibleFields(draft.type, draft.status, draft.flow)
   const primaryFields = fields.filter((field) => field !== 'notes' && !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
   const hasLinkedPeople = lines?.some((line) => line.person) ?? false
   const visible = TABLE_COLUMNS.filter((column) => columns.includes(column.id) && (column.id !== 'person' || hasLinkedPeople))
@@ -338,7 +353,9 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   }
   const hasDueCards = deck.some((item) => item.kind !== 'account' && item.month.due > 0n)
   const paise = (value: bigint) => money(formatPaise(value))
-  const deckCards = deck.map((item): DeckCard => {
+  const shows = (key: string) => widgetShown(widgets, key)
+  const deckShows = { card: shows('cards'), loan: shows('emi'), account: shows('accounts') }
+  const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
     const entries = () => showActivity('all', item.source.name)
     if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} onEntries={entries} /> }
     if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
@@ -362,8 +379,8 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
       {needsUpdate && <Banner tone="info">Your database needs an update. Until it is applied, card purchases show in the month of their bill and their purchase dates are not saved.</Banner>}
       {!report || !lines ? (!error && <LedgerSkeleton />) : (
         <>
-          <div className="overview">
-            <article className="balance">
+          <div className={`overview${shows('projected') && (deckCards.length > 0 || deck.length === 0) ? '' : ' is-single'}`}>
+            {shows('projected') && <article className="balance">
               <span className="balance-label">Projected closing</span>
               <strong className="balance-figure">{money(report.projection.closing)}</strong>
               <p>Expected at the end of {monthLabel(month)}, once expected income arrives and this month’s dues are paid.</p>
@@ -372,16 +389,16 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                   <dt>Opening{manualOpening !== null ? ' · Manual' : ''} <button type="button" aria-label={manualOpening !== null ? 'Edit opening balance' : 'Set opening balance'} onClick={() => { setOpeningDraft(manualOpening ?? report.projection.opening); setOpeningEnabled(manualOpening !== null); setOpeningEditor(true) }}>{manualOpening !== null ? 'Edit' : 'Set'}</button></dt>
                   <dd>{money(report.openingBalance)}</dd>
                 </div>
-                <div><dt>Expected in</dt><dd>{money(report.expectedIncome)}</dd></div>
-                <div><dt>Outgoing</dt><dd>{money(report.expensesPaid)}</dd></div>
-                <div><dt>Pending dues</dt><dd>{money(pendingDues(lines).toFixed(2))}</dd></div>
+                {shows('expectedIncome') && <div><dt>Expected in</dt><dd>{money(report.expectedIncome)}</dd></div>}
+                {shows('expenses') && <div><dt>Outgoing</dt><dd>{money(report.expensesPaid)}</dd></div>}
+                {shows('upcomingDues') && <div><dt>Pending dues</dt><dd>{money(pendingDues(lines).toFixed(2))}</dd></div>}
               </dl>
-            </article>
+            </article>}
             {deckCards.length > 0
               ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
-              : <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
+              : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
           </div>
-          {(bills.length > 0 || !hasDueCards) && <section className="bills" aria-label="Other bills to pay">
+          {shows('upcoming') && (bills.length > 0 || !hasDueCards) && <section className="bills" aria-label="Other bills to pay">
             <header>
               <h2>{hasDueCards ? 'Other bills to pay' : 'Still to pay'}</h2>
               {bills.length > BILLS_SHOWN && <button type="button" className="text-btn" onClick={() => showActivity('unpaid', '')}>See all {bills.length}</button>}
@@ -501,7 +518,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
               }
             }}>
               <FormError errors={formErrors} />
-              <div className="entry-field entry-field-type"><KindField value={draft.type} onChange={(type) => syncDraft({ ...draft, type, status: canonicalType(type) === canonicalType(draft.type) ? draft.status : defaultStatus(type) })} /></div>
+              <div className="entry-field entry-field-type"><KindField value={draft.type} flow={draft.flow} options={options} onChange={chooseType} /></div>
               <div className="entry-primary-grid">
                 {primaryFields.map((field) => (
                   <div key={field} className={`entry-field entry-field-${field}`}>
@@ -530,21 +547,21 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   )
 }
 
-function KindField({ value, onChange }: { value: string; onChange: (type: string) => void }) {
+function KindField({ value, flow, options, onChange }: { value: string; flow: Flow; options: EntryOption[]; onChange: (type: string, flow?: Flow) => void }) {
   const [openList, setOpenList] = useState(false)
   // What is being typed. Null while the field shows the chosen type.
   const [text, setText] = useState<string | null>(null)
-  const chosen = useRef(value)
+  const chosen = useRef({ name: value, flow })
   const query = (text ?? '').trim().toLowerCase()
   const closing = useRef(0)
   const begin = () => {
     window.clearTimeout(closing.current)
     setOpenList(true)
     if (text !== null) return
-    chosen.current = value
+    chosen.current = { name: value, flow }
     setText('')
   }
-  const shown = ENTRY_KINDS.filter((kind) => !query || kind.toLowerCase().includes(query))
+  const shown = options.filter((option) => !query || option.name.toLowerCase().includes(query))
   return (
     <>
       <Field label="Entry type">
@@ -556,21 +573,21 @@ function KindField({ value, onChange }: { value: string; onChange: (type: string
           value={text ?? value}
           onFocus={begin}
           onClick={begin}
-          onChange={(event) => { setText(event.target.value); setOpenList(true); onChange(event.target.value.trim() ? event.target.value : chosen.current) }}
+          onChange={(event) => { setText(event.target.value); setOpenList(true); if (event.target.value.trim()) onChange(event.target.value); else onChange(chosen.current.name, chosen.current.flow) }}
           onBlur={() => { setText(null); closing.current = window.setTimeout(() => setOpenList(false), 150) }}
         />
         {openList && (
           <ul className="kind-menu" role="listbox">
-            {shown.map((kind) => (
-              <li key={kind}>
-                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(kind); setText(null); setOpenList(false) }}><Icon name={kindIcon(kind)} size={18} />{kind}</button>
+            {shown.map((option) => (
+              <li key={`${option.flow}-${option.name}`}>
+                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(option.name, option.flow); setText(null); setOpenList(false) }}><Icon name={option.flow === 'income' ? 'income' : kindIcon(option.name)} size={18} />{option.name}{option.flow === 'income' && <span className="kind-flow">Income</span>}</button>
               </li>
             ))}
             {shown.length === 0 && <li className="hint">Use “{(text ?? value).trim()}” as its own kind.</li>}
           </ul>
         )}
       </Field>
-      <p className="hint">Choose an expense type to select an account or card. You can also link an expense to a person or vendor.</p>
+      <p className="hint">Your categories from Settings are listed first. You can also link an expense to a person or vendor.</p>
     </>
   )
 }
@@ -936,6 +953,7 @@ function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], 
     const accountName = accounts.find((account) => account.id === expense.accountId)?.name ?? ''
     const expenseDraft = emptyDraft(card ? 'Card expense' : expense.name, card ? purchaseDateOf(expense) : expense.billingDate)
     if (card) expenseDraft.billDate = expense.billingDate
+    expenseDraft.flow = card ? '' : 'expense'
     expenseDraft.amount = expense.amount
     expenseDraft.notes = distinctNote(expense.notes, expense.name)
     expenseDraft.dueDate = expense.dueDate ?? ''
@@ -965,6 +983,7 @@ function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], 
   for (const entry of income) {
     if (!within(entry.expectedDate) && !within(entry.actualDate)) continue
     const incomeDraft = emptyDraft(entry.source, entry.expectedDate)
+    incomeDraft.flow = 'income'
     incomeDraft.amount = entry.actualAmount ?? entry.expectedAmount
     incomeDraft.source = ''
     incomeDraft.notes = distinctNote(entry.notes || entry.description, entry.source)
@@ -1086,7 +1105,7 @@ function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], 
 async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null) {
   const amount = Number(draft.amount).toFixed(2)
   const date = draft.date || draft.dueDate || todayIso()
-  const kind = canonicalType(draft.type)
+  const kind = resolveType(draft.type, draft.flow)
   const name = draft.type.trim()
   if (kind === 'Income' || kind === 'Investment Credit' || kind === 'Refund') {
     const category = await categoryId(draft.category || name, 'income', categories)
