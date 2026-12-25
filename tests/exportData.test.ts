@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest'
+import { EXPORT_COLUMNS, exportRange, exportRows, toCsv, type ExportSource } from '../src/domain/exportData'
+
+const TODAY = '2026-12-26'
+const ALL = { start: '', end: '' }
+
+const expense = (patch: Partial<ExportSource['expenses'][number]>): ExportSource['expenses'][number] => ({
+  id: 'e1', name: 'Rent', categoryId: null, categoryName: 'Rent', accountId: 'a1', cardId: null, personName: null, amount: '32000.00', amountPaid: '0.00', paymentMethod: 'bank',
+  billingDate: '2026-12-03', dueDate: '2026-12-05', paymentDate: null, notes: null, status: 'pending', updatedAt: '', ledgerKind: null, recurringRuleId: null, ...patch,
+})
+const emi = (patch: Partial<ExportSource['installments'][number]>): ExportSource['installments'][number] => ({
+  id: 'i1', loanId: 'l1', loanName: 'Car loan', lender: 'Bank', installmentNumber: 1, dueDate: '2026-12-07', openingPrincipal: '0', principalComponent: '0', interestComponent: '0',
+  emiAmount: '13500.00', closingPrincipal: '0', amountPaid: '0', paymentDate: null, status: 'upcoming', isOverdue: false, ...patch,
+})
+const source = (patch: Partial<ExportSource>): ExportSource => ({
+  expenses: [], income: [], installments: [], receivables: [], repayments: [], statements: [], cardPayments: [],
+  accounts: [{ id: 'a1', name: 'Salary account' }], cards: [{ id: 'c1', name: 'Travel card' }], ...patch,
+})
+
+describe('export period', () => {
+  it('uses the April to March financial year', () => {
+    expect(exportRange('this-year', TODAY)).toEqual({ start: '2026-04-01', end: '2027-03-31' })
+    expect(exportRange('this-year', '2027-03-31')).toEqual({ start: '2026-04-01', end: '2027-03-31' })
+    expect(exportRange('last-year', '2027-04-01')).toEqual({ start: '2026-04-01', end: '2027-03-31' })
+  })
+
+  it('steps back over a year end', () => {
+    expect(exportRange('last-month', '2027-01-15')).toEqual({ start: '2026-12-01', end: '2026-12-31' })
+    expect(exportRange('this-month', '2028-02-10')).toEqual({ start: '2028-02-01', end: '2028-02-29' })
+  })
+})
+
+describe('export rows', () => {
+  it('keeps card purchases apart from cash and dates them by purchase', () => {
+    const rows = exportRows(source({
+      expenses: [expense({ id: 'p1', name: 'Card expense', accountId: null, cardId: 'c1', amount: '1000.00', paymentMethod: 'credit_card', purchaseDate: '2026-11-20', billingDate: '2026-12-10', dueDate: '2026-12-28', status: 'overdue' })],
+      statements: [{ id: 's1', cardId: 'c1', statementDate: '2026-12-12', dueDate: '2026-12-12' }],
+      cardPayments: [{ statementId: 's1', accountId: 'a1', amount: '400', paymentDate: '2026-12-12' }],
+    }), ALL, TODAY)
+    expect(rows.map((row) => [row.Date, row.Type, row.Money, row.Amount, row['Amount settled'], row['Card / Loan'], row.Account])).toEqual([
+      ['2026-11-20', 'Card expense', 'On card', '1000.00', '400.00', 'Travel card', ''],
+      ['2026-12-12', 'Card bill payment', 'Out', '400.00', '400.00', 'Travel card', 'Salary account'],
+    ])
+  })
+
+  it('includes both ends of the period and nothing outside it', () => {
+    const dates = ['2026-11-30', '2026-12-01', '2026-12-31', '2027-01-01']
+    const rows = exportRows(source({ expenses: dates.map((date) => expense({ id: date, billingDate: date })) }), exportRange('this-month', TODAY), TODAY)
+    expect(rows.map((row) => row.Date)).toEqual(['2026-12-01', '2026-12-31'])
+  })
+
+  it('leaves out later EMIs that are still unpaid', () => {
+    const rows = exportRows(source({ installments: [emi({}), emi({ id: 'i2', dueDate: '2027-01-07' }), emi({ id: 'i3', dueDate: '2027-02-07', amountPaid: '13500.00' })] }), ALL, TODAY)
+    expect(rows.map((row) => row.Date)).toEqual(['2026-12-07', '2027-02-07'])
+  })
+})
+
+describe('export file', () => {
+  it('quotes text and stops notes from running as formulas', () => {
+    const [row] = exportRows(source({ expenses: [expense({ notes: '=1+1, "two"' })] }), ALL, TODAY)
+    const csv = toCsv([row])
+    expect(csv.startsWith(`\uFEFF${EXPORT_COLUMNS.join(',')}\r\n`)).toBe(true)
+    expect(csv).toContain(`"'=1+1, ""two"""`)
+    expect(csv).toContain(',32000.00,')
+  })
+})
