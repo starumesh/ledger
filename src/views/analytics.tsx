@@ -1,24 +1,28 @@
 import { useEffect, useState } from 'react'
-import { calendarQuarterRange, calendarYearRange, financialQuarterRange, formatPaise, indianFinancialYearRange, indianFinancialYearStart, parsePaise } from '../domain/money'
+import { PERIODS, currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
+import { formatPaise, parsePaise } from '../domain/money'
 import { Banner, MonthNavigator } from '../components/ui'
 import { purchaseDateOf } from '../domain/cardPurchase'
-import { compactAmount, currentMonthStart, formatDate, monthLabel, todayIso } from '../lib/format'
+import { compactAmount, currentMonthStart, formatDate, greeting, monthLabel, todayIso } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Report, Widgets } from '../services/repository'
 import * as api from '../services/repository'
 
-type Mode = 'month' | 'calendar' | 'financial' | 'calendar-quarter' | 'financial-quarter' | 'custom'
+type Mode = PeriodMode | 'custom'
 type Breakdown = { cards: { name: string; amount: string }[]; accounts: { name: string; amount: string }[]; people: { name: string; amount: string }[] }
 
-export function Analytics({ money, amountsHidden }: { money: (value: string) => string; amountsHidden: boolean }) {
+export function Analytics({ name, period, money, amountsHidden }: { name: string; period: PeriodMode; money: (value: string) => string; amountsHidden: boolean }) {
   const today = todayIso()
-  const defaultYear = indianFinancialYearStart(today)
-  const [mode, setMode] = useState<Mode>('financial')
-  const [year, setYear] = useState(String(defaultYear))
-  const [quarter, setQuarter] = useState<1 | 2 | 3 | 4>(1)
+  const [opening] = useState(() => {
+    const current = currentPeriod(period, today)
+    return { ...current, ...periodRange(period, current.year, current.quarter, today.slice(0, 7)) }
+  })
+  const [mode, setMode] = useState<Mode>(period)
+  const [year, setYear] = useState(String(opening.year))
+  const [quarter, setQuarter] = useState<Quarter>(opening.quarter)
   const [month, setMonth] = useState(today.slice(0, 7))
-  const [start, setStart] = useState(`${defaultYear}-04-01`)
-  const [end, setEnd] = useState(`${defaultYear + 1}-03-31`)
+  const [start, setStart] = useState(opening.start)
+  const [end, setEnd] = useState(opening.end)
   const [report, setReport] = useState<Report | null>(null)
   const [series, setSeries] = useState<Report[]>([])
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null)
@@ -28,28 +32,10 @@ export function Analytics({ money, amountsHidden }: { money: (value: string) => 
   useEffect(() => { api.getWidgets().then(setWidgets).catch(() => setWidgets({})) }, [])
 
   useEffect(() => {
-    const numericYear = Number(year)
-    if (mode === 'month') {
-      const range = monthRange(month)
-      setStart(range.start)
-      setEnd(range.end)
-    } else if (mode === 'calendar') {
-      const range = calendarYearRange(numericYear)
-      setStart(range.start)
-      setEnd(range.end)
-    } else if (mode === 'financial') {
-      const range = indianFinancialYearRange(numericYear)
-      setStart(range.start)
-      setEnd(range.end)
-    } else if (mode === 'calendar-quarter') {
-      const range = calendarQuarterRange(numericYear, quarter)
-      setStart(range.start)
-      setEnd(range.end)
-    } else if (mode === 'financial-quarter') {
-      const range = financialQuarterRange(numericYear, quarter)
-      setStart(range.start)
-      setEnd(range.end)
-    }
+    if (mode === 'custom' || !/^\d{4}$/.test(year)) return
+    const range = periodRange(mode, Number(year), quarter, month)
+    setStart(range.start)
+    setEnd(range.end)
   }, [mode, month, year, quarter])
 
   useEffect(() => {
@@ -90,26 +76,27 @@ export function Analytics({ money, amountsHidden }: { money: (value: string) => 
     return () => { active = false }
   }, [start, end])
 
+  const dates = `${formatDate(start, '')} to ${formatDate(end, '')}`
+  const summary = mode === 'custom' || (mode !== 'month' && !/^\d{4}$/.test(year))
+    ? `Your insights from ${dates}.`
+    : mode === 'month' ? `Your insights for ${monthLabel(start)}.` : `Your insights for ${periodName(mode, Number(year), quarter)}, ${dates}.`
+
   return (
     <section className="insights">
       <header className="page-head">
         <div>
-          <h1>Insights</h1>
-          <p>{formatDate(start, '')} to {formatDate(end, '')}</p>
+          <h1>{greeting()}, {name}</h1>
+          <p>{summary}</p>
         </div>
         <div className="page-head-actions">
           <select className="control" aria-label="Period" value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
-            <option value="month">Month</option>
-            <option value="financial">Indian financial year</option>
-            <option value="calendar">Calendar year</option>
-            <option value="financial-quarter">Financial quarter</option>
-            <option value="calendar-quarter">Calendar quarter</option>
+            {PERIODS.map((item) => <option key={item.mode} value={item.mode}>{item.label}</option>)}
             <option value="custom">Custom range</option>
           </select>
           {mode === 'month' && <MonthNavigator monthStart={`${month}-01`} onMonthChange={(next) => setMonth(next.slice(0, 7))} />}
           {mode !== 'custom' && mode !== 'month' && <input className="control year" inputMode="numeric" value={year} onChange={(event) => setYear(event.target.value)} aria-label={mode.startsWith('financial') ? 'Year the financial year starts' : 'Year'} />}
           {(mode === 'financial-quarter' || mode === 'calendar-quarter') && (
-            <select className="control" aria-label="Quarter" value={quarter} onChange={(event) => setQuarter(Number(event.target.value) as 1 | 2 | 3 | 4)}>
+            <select className="control" aria-label="Quarter" value={quarter} onChange={(event) => setQuarter(Number(event.target.value) as Quarter)}>
               <option value={1}>Q1</option><option value={2}>Q2</option><option value={3}>Q3</option><option value={4}>Q4</option>
             </select>
           )}
@@ -229,16 +216,4 @@ function BreakdownPanel({ title, empty, rows, money }: { title: string; empty: s
       )}
     </div>
   )
-}
-
-function monthRange(month: string): { start: string; end: string } {
-  const [yearText, monthText] = month.split('-')
-  const year = Number(yearText)
-  const monthNumber = Number(monthText)
-  if (!year || monthNumber < 1 || monthNumber > 12) return { start: `${todayIso().slice(0, 7)}-01`, end: todayIso() }
-  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
-  return {
-    start: `${yearText}-${monthText}-01`,
-    end: `${yearText}-${monthText}-${String(lastDay).padStart(2, '0')}`,
-  }
 }

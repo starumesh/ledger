@@ -6,7 +6,7 @@ import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Icon, kindIcon } from '../components/icons'
 import { accountMonth, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
-import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
+import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Widgets } from '../services/repository'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
@@ -587,7 +587,6 @@ function KindField({ value, flow, options, onChange }: { value: string; flow: Fl
           </ul>
         )}
       </Field>
-      <p className="hint">Your categories from Settings are listed first. You can also link an expense to a person or vendor.</p>
     </>
   )
 }
@@ -823,11 +822,6 @@ function stillToPay(line: Line): number {
 
 function pendingDues(lines: Line[]): number {
   return lines.reduce((sum, line) => sum + stillToPay(line), 0)
-}
-
-function greeting(): string {
-  const hour = new Date().getHours()
-  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 }
 
 function CreditCardFace({ card, figures, money, onEntries }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; onEntries: () => void }) {
