@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { ConfigScreen, AuthScreen } from './views/authViews'
 import { Ledger } from './views/ledger'
@@ -7,6 +7,7 @@ import { Settings } from './views/settings'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
+import { launchPeriod, type LaunchScreen } from './domain/launch'
 import { sessionAllowsApp } from './domain/authRules'
 import { isSupabaseConfigured } from './services/supabaseClient'
 import type { Profile } from './services/repository'
@@ -28,6 +29,11 @@ function readView(): View {
   return 'ledger'
 }
 
+/** True when the address names one of the screens, as a link or a reload does. */
+function namesView(): boolean {
+  return ['ledger', 'insights', 'analytics', 'settings'].includes(window.location.hash.replace('#/', ''))
+}
+
 export function App() {
   if (!isSupabaseConfigured()) return <ConfigScreen />
   return <SignedApp />
@@ -40,6 +46,10 @@ function SignedApp() {
   const [view, setView] = useState<View>(readView())
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState('')
+  const [launch, setLaunch] = useState<LaunchScreen>('ledger')
+  // Opening the app or signing in goes to the launch screen. A link or a reload keeps its own screen.
+  const launching = useRef(!namesView())
+  const signedIn = useRef(false)
   const [month, setMonth] = useState(currentMonthStart())
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
@@ -67,10 +77,26 @@ function SignedApp() {
 
   useEffect(() => {
     if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
+      if (signedIn.current) launching.current = true
+      signedIn.current = false
       setProfile(null)
       return
     }
-    api.getProfile().then(setProfile).catch((error: Error) => setProfileError(error.message))
+    signedIn.current = true
+    let active = true
+    Promise.all([api.getProfile(), api.getLaunchScreen().catch((): LaunchScreen => 'ledger')]).then(([nextProfile, nextLaunch]) => {
+      if (!active) return
+      setLaunch(nextLaunch)
+      if (launching.current) {
+        launching.current = false
+        const next: View = launchPeriod(nextLaunch) ? 'insights' : 'ledger'
+        window.history.replaceState(null, '', `#/${next}`)
+        setMonth(currentMonthStart())
+        setView(next)
+      }
+      setProfile(nextProfile)
+    }).catch((error: Error) => active && setProfileError(error.message))
+    return () => { active = false }
   }, [session])
 
   if (!ready) return <p className="config">Restoring your session…</p>
@@ -112,8 +138,8 @@ function SignedApp() {
       </header>
       <main className="main">
         {view === 'ledger' && <Ledger month={month} onMonth={setMonth} name={name} currency={profile.preferredCurrency} money={money} />}
-        {view === 'insights' && <Analytics money={money} amountsHidden={amountsHidden} />}
-        {view === 'settings' && <Settings profile={profile} money={money} onProfile={() => api.getProfile().then(setProfile)} />}
+        {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
+        {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>
     </div>
   )

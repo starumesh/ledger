@@ -8,7 +8,7 @@ import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type
 import { formatPaise, parsePaise } from '../domain/money'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
 import { StatementSheet } from './statementSheet'
-import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
+import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Widgets } from '../services/repository'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
@@ -68,7 +68,7 @@ function readColumns(): ColumnId[] {
 }
 
 const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'category', 'paymentMethod', 'tenure', 'rate', 'loanType'])
-const ENTRY_FIELD_ORDER: FieldKey[] = ['card', 'loan', 'account', 'person', 'receivable', 'amount', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
+const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'card', 'loan', 'account', 'person', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
 
 type Filter = 'all' | 'out' | 'in' | 'unpaid'
 
@@ -342,7 +342,8 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   }
 
   const fields = visibleFields(draft.type, draft.status, draft.flow)
-  const primaryFields = fields.filter((field) => field !== 'notes' && !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
+  const extraFields = fields.filter((field) => OPTIONAL.has(field))
+  const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
   const hasLinkedPeople = lines?.some((line) => line.person) ?? false
   const visible = TABLE_COLUMNS.filter((column) => columns.includes(column.id) && (column.id !== 'person' || hasLinkedPeople))
   const toggleColumn = (id: ColumnId) => {
@@ -552,17 +553,16 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                   </div>
                 ))}
               </div>
-              {editing ? (
+              {editing && extraFields.length > 0 && (
                 <details className="entry-details">
                   <summary>Additional details</summary>
                   <div className="entry-secondary-grid">
-                    {fields.filter((field) => field !== 'notes' && OPTIONAL.has(field)).map((field) => (
+                    {extraFields.map((field) => (
                       <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} currency={currency} editing={editing} onChange={syncDraft} />
                     ))}
-                    <Field label="Notes"><input value={draft.notes} onChange={(event) => syncDraft({ ...draft, notes: event.target.value })} /></Field>
                   </div>
                 </details>
-              ) : <Field label="Notes (optional)"><input value={draft.notes} onChange={(event) => syncDraft({ ...draft, notes: event.target.value })} /></Field>}
+              )}
               {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
               <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add entry'}</Button></div>
             </form>
@@ -613,7 +613,6 @@ function KindField({ value, flow, options, onChange }: { value: string; flow: Fl
           </ul>
         )}
       </Field>
-      <p className="hint">Your categories from Settings are listed first. You can also link an expense to a person or vendor.</p>
     </>
   )
 }
@@ -820,7 +819,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   if (field === 'lender') return <Field label="Lender"><input value={draft.lender} onChange={(event) => set({ lender: event.target.value })} /></Field>
   if (field === 'loanType') return <Field label="Loan type"><input value={draft.loanType} onChange={(event) => set({ loanType: event.target.value })} /></Field>
   if (field === 'bank') return <Field label="Bank"><input value={draft.bank} onChange={(event) => set({ bank: event.target.value })} /></Field>
-  if (field === 'notes') return <Field label="Notes"><input value={draft.notes} onChange={(event) => set({ notes: event.target.value })} /></Field>
+  if (field === 'notes') return <Field label="What’s this for? (optional)"><input value={draft.notes} onChange={(event) => set({ notes: event.target.value })} /></Field>
   if (field === 'statementRef') return <Field label="Statement reference"><input value={draft.statementRef} onChange={(event) => set({ statementRef: event.target.value })} /></Field>
   if (field === 'category') return <Field label="Category"><input value={draft.category} onChange={(event) => set({ category: event.target.value })} /></Field>
   if (field === 'paymentMethod') return <Field label="Payment method"><input value={draft.paymentMethod} onChange={(event) => set({ paymentMethod: event.target.value })} /></Field>
@@ -849,11 +848,6 @@ function stillToPay(line: Line): number {
 
 function pendingDues(lines: Line[]): number {
   return lines.reduce((sum, line) => sum + stillToPay(line), 0)
-}
-
-function greeting(): string {
-  const hour = new Date().getHours()
-  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 }
 
 function CreditCardFace({ card, figures, money, onEntries }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; onEntries: () => void }) {

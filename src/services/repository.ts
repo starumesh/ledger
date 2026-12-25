@@ -1,3 +1,4 @@
+import { readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { formatPaise, parsePaise } from '../domain/money'
 import { readLegacyBundle, legacyExpenseKey, planImport } from '../domain/importPlan'
@@ -25,7 +26,8 @@ export type Account = {
   openingOn: string
   enabled: boolean
 }
-export type Widgets = Record<string, boolean>
+/** Which parts of the screens show, plus the launch screen, which is kept with them. */
+export type Widgets = { [key: string]: boolean | string }
 
 export type ExpenseRow = {
   id: string
@@ -394,6 +396,19 @@ export async function getWidgets(): Promise<Widgets> {
   const { data, error } = await db().from('dashboard_preferences').select('widgets').single()
   if (error) throw mapSupabaseError(error)
   return data.widgets as Widgets
+}
+
+export async function getLaunchScreen(): Promise<LaunchScreen> {
+  return readLaunchScreen((await getWidgets()).launchScreen)
+}
+
+export function saveLaunchScreen(launchScreen: LaunchScreen): Promise<void> {
+  return saveInOrder(async () => {
+    const { data, error } = await db().from('dashboard_preferences').select('user_id, widgets').single()
+    if (error) throw mapSupabaseError(error)
+    const saved = await db().from('dashboard_preferences').update({ widgets: { ...data.widgets, launchScreen } }).eq('user_id', data.user_id)
+    if (saved.error) throw mapSupabaseError(saved.error)
+  })
 }
 
 let newestWidgets: Widgets | null = null

@@ -4,10 +4,11 @@ import { Icon, type IconName } from '../components/icons'
 import { formatDate, parseNonNegativeAmount, parsePositiveAmount } from '../lib/format'
 import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } from '../services/repository'
 import * as api from '../services/repository'
+import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
 
-export function Settings({ profile, money, onProfile }: { profile: Profile; money: (value: string) => string; onProfile: () => Promise<void> }) {
+export function Settings({ profile, launch, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardRow[]>([])
@@ -22,6 +23,7 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
   const [displayName, setDisplayName] = useState(profile.displayName)
   const [currency, setCurrency] = useState(profile.preferredCurrency)
   const [timezone, setTimezone] = useState(profile.timezone)
+  const [launchScreen, setLaunchScreen] = useState(launch)
   const [busy, setBusy] = useState(false)
   const [categoryName, setCategoryName] = useState('')
   const [categoryKind, setCategoryKind] = useState<'expense' | 'income'>('expense')
@@ -61,9 +63,10 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
     setDisplayName(profile.displayName)
     setCurrency(profile.preferredCurrency)
     setTimezone(profile.timezone)
+    setLaunchScreen(launch)
   }
-  useEffect(showProfile, [profile.username, profile.displayName, profile.preferredCurrency, profile.timezone])
-  const profileChanged = username !== profile.username || displayName !== profile.displayName || currency !== profile.preferredCurrency || timezone !== profile.timezone
+  useEffect(showProfile, [profile.username, profile.displayName, profile.preferredCurrency, profile.timezone, launch])
+  const profileChanged = username !== profile.username || displayName !== profile.displayName || currency !== profile.preferredCurrency || timezone !== profile.timezone || launchScreen !== launch
 
   /** Switches move at once and save on their own. A failed save puts back what is stored. */
   const toggleWidget = (key: string, shown: boolean) => {
@@ -120,7 +123,12 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
       </div>}
       <form className="panel settings-card settings-profile" id="settings-profile" onSubmit={onSubmit(async () => {
         await api.updateProfile({ username, displayName, preferredCurrency: currency, timezone })
+        if (launchScreen !== launch) {
+          latestWidgets.current = { ...latestWidgets.current, launchScreen }
+          await api.saveLaunchScreen(launchScreen)
+        }
         await onProfile()
+        onLaunch(launchScreen)
         setInfo('Profile saved.')
       }, setBusy, setError)}>
         <div className="settings-profile-heading"><h2>Profile</h2></div>
@@ -129,6 +137,12 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
           <Field label="Display name"><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></Field>
           <Field label="Currency"><input value={currency} onChange={(event) => setCurrency(event.target.value)} maxLength={3} /></Field>
           <Field label="Timezone"><input value={timezone} onChange={(event) => setTimezone(event.target.value)} /></Field>
+          <Field label="Open the app on">
+            <select value={launchScreen} onChange={(event) => setLaunchScreen(readLaunchScreen(event.target.value))}>
+              <option value="ledger">Ledger: current month</option>
+              {PERIODS.map((item) => <option key={item.mode} value={`insights:${item.mode}`}>Insights: {item.label}</option>)}
+            </select>
+          </Field>
         </div>
         <div className="settings-profile-actions">
           <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</Button>
