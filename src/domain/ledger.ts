@@ -69,8 +69,12 @@ export type FieldKey =
   | 'source'
   | 'actualDate'
 
+/** Whether a type stands for money in or money out. Empty when the type's own name settles it. */
+export type Flow = '' | 'income' | 'expense'
+
 export type EntryDraft = {
   type: string
+  flow: Flow
   description: string
   amount: string
   date: string
@@ -98,6 +102,7 @@ export type EntryDraft = {
 export function emptyDraft(type = 'Expense', date = ''): EntryDraft {
   return {
     type,
+    flow: '',
     description: '',
     amount: '',
     date,
@@ -150,16 +155,43 @@ export function canonicalType(value: string): LedgerType | 'custom' {
   return isLedgerType(trimmed) ? trimmed : 'custom'
 }
 
-export function defaultStatus(type: string): string {
+const INCOME_TYPES = new Set<string>(['Income', 'Investment Credit', 'Refund'])
+
+/** The type an entry is saved as. A category from Settings can have any name, so its flow decides. */
+export function resolveType(type: string, flow: Flow = ''): LedgerType | 'custom' {
   const kind = canonicalType(type)
+  if (flow === 'income' && (kind === 'custom' || kind === 'Expense')) return 'Income'
+  if (flow === 'expense' && (kind === 'custom' || INCOME_TYPES.has(kind))) return 'Expense'
+  return kind
+}
+
+export type EntryOption = { name: string; flow: Flow }
+
+/** The types to choose from: the person's own categories, then the built-in types, then the other starting categories. */
+export function entryOptions(categories: { name: string; kind: 'income' | 'expense'; enabled: boolean; isSystem: boolean }[]): EntryOption[] {
+  const same = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase()
+  const builtInFlow = (name: string): Flow => {
+    const kind = canonicalType(name)
+    return INCOME_TYPES.has(kind) ? 'income' : kind === 'Expense' ? 'expense' : ''
+  }
+  const builtIn = ENTRY_KINDS
+    .map((name) => ({ name, flow: builtInFlow(name) }))
+    .filter((option) => !categories.some((category) => !category.enabled && category.kind === option.flow && same(category.name, option.name)))
+  const extra = categories.filter((category) => category.enabled && !ENTRY_KINDS.some((name) => same(name, category.name) && ['', category.kind].includes(builtInFlow(name))))
+  const option = (category: { name: string; kind: 'income' | 'expense' }): EntryOption => ({ name: category.name, flow: category.kind })
+  return [...extra.filter((category) => !category.isSystem).map(option), ...builtIn, ...extra.filter((category) => category.isSystem).map(option)]
+}
+
+export function defaultStatus(type: string, flow: Flow = ''): string {
+  const kind = resolveType(type, flow)
   if (kind === 'Income' || kind === 'Investment Credit' || kind === 'Refund') return 'expected'
   if (kind === 'Loan EMI' || kind === 'Card Bill Payment') return 'pending'
   if (kind === 'Repayment Received') return 'received'
   return 'pending'
 }
 
-export function visibleFields(type: string, status: string): FieldKey[] {
-  const kind = canonicalType(type)
+export function visibleFields(type: string, status: string, flow: Flow = ''): FieldKey[] {
+  const kind = resolveType(type, flow)
   let fields: FieldKey[]
   switch (kind) {
     case 'Expense':
@@ -197,7 +229,7 @@ export function visibleFields(type: string, status: string): FieldKey[] {
 
 export function validateEntry(draft: EntryDraft): string[] {
   const errors: string[] = []
-  const kind = canonicalType(draft.type)
+  const kind = resolveType(draft.type, draft.flow)
   if (!draft.type.trim()) errors.push('Choose a kind.')
   if (!/^\d+(\.\d{1,2})?$/.test(draft.amount.trim()) || Number(draft.amount) <= 0) errors.push('Enter an amount.')
   if (kind === 'Loan EMI' && !draft.loan) errors.push('Choose a loan.')

@@ -323,7 +323,17 @@ export async function updateProfile(input: { username: string; displayName: stri
   if (error) throw mapSupabaseError(error)
 }
 
+let settingsSaves: Promise<unknown> = Promise.resolve()
+
+/** Runs Settings saves one after another, so the last change wins. Reads wait for them, so the next screen is up to date. */
+function saveInOrder<T>(save: () => Promise<T>): Promise<T> {
+  const run = settingsSaves.then(save)
+  settingsSaves = run.catch(() => undefined)
+  return run
+}
+
 export async function listCategories(): Promise<Category[]> {
+  await settingsSaves
   const { data, error } = await db().from('categories').select('id, name, kind, enabled, is_system').order('kind').order('name')
   if (error) throw mapSupabaseError(error)
   return (data ?? []).map((row) => ({
@@ -335,13 +345,14 @@ export async function listCategories(): Promise<Category[]> {
   }))
 }
 
-export async function saveCategory(input: { id?: string; name: string; kind: 'income' | 'expense'; enabled: boolean }): Promise<void> {
+export function saveCategory(input: { id?: string; name: string; kind: 'income' | 'expense'; enabled: boolean }): Promise<void> {
   const payload = { name: input.name.trim(), kind: input.kind, enabled: input.enabled }
-  const query = input.id
-    ? db().from('categories').update(payload).eq('id', input.id)
-    : db().from('categories').insert(payload)
-  const { error } = await query
-  if (error) throw mapSupabaseError(error)
+  return saveInOrder(async () => {
+    const { error } = input.id
+      ? await db().from('categories').update(payload).eq('id', input.id)
+      : await db().from('categories').insert(payload)
+    if (error) throw mapSupabaseError(error)
+  })
 }
 
 export async function listAccounts(): Promise<Account[]> {
@@ -378,15 +389,23 @@ export async function deleteAccount(id: string): Promise<void> {
 }
 
 export async function getWidgets(): Promise<Widgets> {
+  await settingsSaves
   const { data, error } = await db().from('dashboard_preferences').select('widgets').single()
   if (error) throw mapSupabaseError(error)
   return data.widgets as Widgets
 }
 
-export async function saveWidgets(widgets: Widgets): Promise<void> {
-  const profile = await getProfile()
-  const { error } = await db().from('dashboard_preferences').update({ widgets }).eq('user_id', profile.id)
-  if (error) throw mapSupabaseError(error)
+let newestWidgets: Widgets | null = null
+
+export function saveWidgets(widgets: Widgets): Promise<void> {
+  newestWidgets = widgets
+  return saveInOrder(async () => {
+    // Each save holds every switch, so one that has been overtaken is not needed.
+    if (widgets !== newestWidgets) return
+    const profile = await getProfile()
+    const { error } = await db().from('dashboard_preferences').update({ widgets }).eq('user_id', profile.id)
+    if (error) throw mapSupabaseError(error)
+  })
 }
 
 export async function monthReport(month: string): Promise<Report> {
@@ -498,6 +517,23 @@ export async function listExpensePayments(): Promise<{ expenseId: string; accoun
     amount: String(row.amount),
     paymentDate: row.payment_date,
   }))
+}
+
+export type RecordedPayment = { id: string; accountId: string; amount: string; paymentDate: string; notes: string }
+
+/** The payments saved against one expense, or the repayments saved against one receivable. */
+export async function listRecordedPayments(kind: 'expense' | 'receivable', id: string): Promise<RecordedPayment[]> {
+  const { data, error } = kind === 'expense'
+    ? await db().from('expense_payments').select('id, account_id, amount, payment_date').eq('expense_id', id)
+    : await db().from('receivable_repayments').select('id, account_id, amount, payment_date, notes').eq('receivable_id', id)
+  if (error) throw mapSupabaseError(error)
+  return (data ?? []).map((row) => ({ id: row.id, accountId: row.account_id, amount: String(row.amount), paymentDate: row.payment_date, notes: 'notes' in row ? String(row.notes ?? '') : '' }))
+}
+
+export async function deleteRecordedPayments(kind: 'expense' | 'receivable', ids: string[]): Promise<void> {
+  if (!ids.length) return
+  const { error } = await db().from(kind === 'expense' ? 'expense_payments' : 'receivable_repayments').delete().in('id', ids)
+  if (error) throw mapSupabaseError(error)
 }
 
 export async function listIncome(): Promise<IncomeRow[]> {

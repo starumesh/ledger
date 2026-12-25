@@ -1,31 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner, Button, Field, onSubmit } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { formatDate, parseNonNegativeAmount, parsePositiveAmount } from '../lib/format'
 import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } from '../services/repository'
 import * as api from '../services/repository'
+import { WIDGETS, widgetShown } from '../domain/widgets'
 
-const widgetLabels: { key: string; label: string }[] = [
-  { key: 'expectedIncome', label: 'Expected income' },
-  { key: 'expenses', label: 'Expenses paid' },
-  { key: 'upcomingDues', label: 'Upcoming and overdue' },
-  { key: 'outstandingDebt', label: 'Loan principal' },
-  { key: 'receivables', label: 'Receivables' },
-  { key: 'projected', label: 'Projected closing' },
-  { key: 'available', label: 'Available cash' },
-  { key: 'chart', label: 'Chart' },
-  { key: 'upcoming', label: 'Due list' },
-  { key: 'emi', label: 'EMI summary' },
-]
-
-export function Settings({ profile, money, onProfile }: { profile: Profile; money: (value: string) => string; onProfile: () => void }) {
+export function Settings({ profile, money, onProfile }: { profile: Profile; money: (value: string) => string; onProfile: () => Promise<void> }) {
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardRow[]>([])
   const [loans, setLoans] = useState<LoanRow[]>([])
   const [people, setPeople] = useState<Person[]>([])
   const [confirm, setConfirm] = useState('')
-  const [widgets, setWidgets] = useState<Widgets>({})
+  const [widgets, setWidgets] = useState<Widgets | null>(null)
+  const latestWidgets = useRef<Widgets>({})
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [username, setUsername] = useState(profile.username)
@@ -44,16 +33,20 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
   const [accountEnabled, setAccountEnabled] = useState(true)
 
   useEffect(() => {
+    let active = true
     Promise.all([api.listCategories(), api.listAccounts(), api.getWidgets(), api.listCards(), api.listLoans(), api.listPeople().catch(() => [] as Person[])])
       .then(([nextCategories, nextAccounts, nextWidgets, nextCards, nextLoans, nextPeople]) => {
+        if (!active) return
         setCategories(nextCategories)
         setAccounts(nextAccounts)
+        latestWidgets.current = nextWidgets
         setWidgets(nextWidgets)
         setCards(nextCards)
         setLoans(nextLoans)
         setPeople(nextPeople)
       })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => active && setError(err.message))
+    return () => { active = false }
   }, [profile.id])
 
   useEffect(() => {
@@ -62,7 +55,36 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
     return () => window.clearTimeout(timer)
   }, [info])
 
-  const visibleWidgetCount = widgetLabels.filter((item) => widgets[item.key] !== false).length
+  const showProfile = () => {
+    setUsername(profile.username)
+    setDisplayName(profile.displayName)
+    setCurrency(profile.preferredCurrency)
+    setTimezone(profile.timezone)
+  }
+  useEffect(showProfile, [profile.username, profile.displayName, profile.preferredCurrency, profile.timezone])
+  const profileChanged = username !== profile.username || displayName !== profile.displayName || currency !== profile.preferredCurrency || timezone !== profile.timezone
+
+  /** Switches move at once and save on their own. A failed save puts back what is stored. */
+  const toggleWidget = (key: string, shown: boolean) => {
+    const next = { ...latestWidgets.current, [key]: shown }
+    latestWidgets.current = next
+    setWidgets(next)
+    setError('')
+    api.saveWidgets(next).catch(async (err: Error) => {
+      setError(err.message)
+      const stored = await api.getWidgets()
+      latestWidgets.current = stored
+      setWidgets(stored)
+    }).catch(() => undefined)
+  }
+  const toggleCategory = (category: Category, enabled: boolean) => {
+    const show = (enabled: boolean) => setCategories((current) => current.map((item) => item.id === category.id ? { ...item, enabled } : item))
+    show(enabled)
+    setError('')
+    api.saveCategory({ id: category.id, name: category.name, kind: category.kind, enabled }).catch((err: Error) => { show(!enabled); setError(err.message) })
+  }
+
+  const visibleWidgetCount = WIDGETS.filter((item) => widgetShown(widgets ?? {}, item.key)).length
   const activeCategoryCount = categories.filter((category) => category.enabled).length
   const goToSection = (id: string) => {
     const section = document.getElementById(id)
@@ -96,15 +118,19 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
       </div>}
       <form className="panel settings-card settings-profile" id="settings-profile" onSubmit={onSubmit(async () => {
         await api.updateProfile({ username, displayName, preferredCurrency: currency, timezone })
-        onProfile()
+        await onProfile()
         setInfo('Profile saved.')
       }, setBusy, setError)}>
-        <div className="settings-profile-heading"><h2>Profile</h2><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</Button></div>
+        <div className="settings-profile-heading"><h2>Profile</h2></div>
         <div className="settings-profile-fields">
           <Field label="Username"><input value={username} onChange={(event) => setUsername(event.target.value)} /></Field>
           <Field label="Display name"><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></Field>
           <Field label="Currency"><input value={currency} onChange={(event) => setCurrency(event.target.value)} maxLength={3} /></Field>
           <Field label="Timezone"><input value={timezone} onChange={(event) => setTimezone(event.target.value)} /></Field>
+        </div>
+        <div className="settings-profile-actions">
+          <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</Button>
+          {profileChanged && !busy && <><Button type="button" tone="ghost" onClick={showProfile}>Cancel</Button><span>You have unsaved changes.</span></>}
         </div>
       </form>
       <div className="panel settings-card settings-preferences" id="settings-preferences">
@@ -120,17 +146,22 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
         </Field>
       </div>
       <details className="panel settings-card settings-disclosure" id="settings-widgets">
-        <summary><SectionIcon name="grid" /><span><strong>Dashboard widgets</strong><small>{visibleWidgetCount} of {widgetLabels.length} shown</small></span></summary>
+        <summary><SectionIcon name="grid" /><span><strong>Dashboard widgets</strong><small>{visibleWidgetCount} of {WIDGETS.length} shown</small></span></summary>
         <div className="settings-disclosure-content">
-          <div className="settings-options">
-            {widgetLabels.map((item) => (
-              <label key={item.key} className="settings-option">
-                <input type="checkbox" checked={widgets[item.key] !== false} onChange={(event) => setWidgets({ ...widgets, [item.key]: event.target.checked })} />
-                <span>{item.label}</span>
-              </label>
-            ))}
-          </div>
-          <Button onClick={() => api.saveWidgets(widgets).then(() => setInfo('Widgets saved.')).catch((err: Error) => setError(err.message))}>Save widgets</Button>
+          {(['Ledger', 'Insights'] as const).map((place) => (
+            <fieldset key={place} className="settings-widgets" disabled={widgets === null}>
+              <legend>{place} screen</legend>
+              <div className="settings-options">
+                {WIDGETS.filter((item) => item.place === place).map((item) => (
+                  <label key={item.key} className="settings-option">
+                    <input type="checkbox" checked={widgetShown(widgets ?? {}, item.key)} onChange={(event) => toggleWidget(item.key, event.target.checked)} />
+                    <span>{item.label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ))}
+          <p className="hint">Changes save as you make them.</p>
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-categories">
@@ -139,7 +170,7 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
         <div className="settings-list">
         {categories.map((category) => (
           <label key={category.id} className="settings-list-row">
-            <input type="checkbox" checked={category.enabled} onChange={(event) => api.saveCategory({ id: category.id, name: category.name, kind: category.kind, enabled: event.target.checked }).then(() => setCategories(categories.map((item) => item.id === category.id ? { ...item, enabled: event.target.checked } : item)))} />
+            <input type="checkbox" checked={category.enabled} onChange={(event) => toggleCategory(category, event.target.checked)} />
             <span className="settings-record-name">{category.name}</span><span className="settings-tag">{category.kind}</span>
           </label>
         ))}
