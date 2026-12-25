@@ -1,0 +1,168 @@
+import type { Account, CardRow, ExpenseRow, IncomeRow, InstallmentRow, ReceivableRow, RepaymentRow } from '../services/repository'
+import { cardPurchaseBalances, purchaseDateOf } from './cardPurchase'
+import { formatPaise, parsePaise } from './money'
+import { monthEnd } from './monthCards'
+
+export const EXPORT_COLUMNS = [
+  'Date', 'Type', 'Money', 'Amount', 'Amount settled', 'Settled on', 'Status', 'Category', 'Person / Vendor', 'Account', 'Card / Loan', 'Bill date', 'Due / expected date', 'Notes',
+] as const
+
+export type ExportRow = Record<(typeof EXPORT_COLUMNS)[number], string>
+
+export type ExportSource = {
+  expenses: ExpenseRow[]
+  income: IncomeRow[]
+  installments: InstallmentRow[]
+  receivables: ReceivableRow[]
+  repayments: RepaymentRow[]
+  statements: { id: string; cardId: string; statementDate: string; dueDate: string }[]
+  cardPayments: { statementId: string; accountId: string; amount: string; paymentDate: string }[]
+  accounts: Pick<Account, 'id' | 'name'>[]
+  cards: Pick<CardRow, 'id' | 'name'>[]
+}
+
+export type ExportPeriod = 'this-month' | 'last-month' | 'this-year' | 'last-year' | 'all' | 'custom'
+
+/** First and last day of a period. The financial year runs April to March. An empty date means no limit. */
+export function exportRange(period: Exclude<ExportPeriod, 'custom'>, today: string): { start: string; end: string } {
+  const year = Number(today.slice(0, 4))
+  const month = Number(today.slice(5, 7))
+  if (period === 'all') return { start: '', end: '' }
+  if (period === 'this-month') return { start: `${today.slice(0, 7)}-01`, end: monthEnd(today.slice(0, 7)) }
+  if (period === 'last-month') {
+    const key = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`
+    return { start: `${key}-01`, end: monthEnd(key) }
+  }
+  const first = (month >= 4 ? year : year - 1) - (period === 'last-year' ? 1 : 0)
+  return { start: `${first}-04-01`, end: `${first + 1}-03-31` }
+}
+
+/**
+ * One row for each saved entry in the period, oldest first.
+ * "Money" keeps card purchases apart from cash, because the card bill payment is the cash that leaves an account.
+ */
+export function exportRows(source: ExportSource, range: { start: string; end: string }, today: string): ExportRow[] {
+  const accountName = (id: string | null) => source.accounts.find((account) => account.id === id)?.name ?? ''
+  const cardName = (id: string | null | undefined) => source.cards.find((card) => card.id === id)?.name ?? ''
+  const row = (values: Partial<ExportRow>): ExportRow => ({ ...Object.fromEntries(EXPORT_COLUMNS.map((column) => [column, ''])) as ExportRow, ...values })
+  const statementOf = new Map(source.statements.map((statement) => [statement.id, statement]))
+  const balances = cardPurchaseBalances(source.expenses, source.cardPayments.flatMap((payment) => {
+    const cardId = statementOf.get(payment.statementId)?.cardId
+    return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
+  }))
+  const rows: ExportRow[] = []
+
+  for (const expense of source.expenses) {
+    const card = expense.paymentMethod === 'credit_card'
+    const owed = balances.get(expense.id)
+    rows.push(row({
+      Date: purchaseDateOf(expense),
+      Type: card ? 'Card expense' : expense.name,
+      Money: card ? 'On card' : 'Out',
+      Amount: expense.amount,
+      'Amount settled': owed === undefined ? expense.amountPaid : formatPaise(parsePaise(expense.amount) - owed),
+      'Settled on': expense.paymentDate ?? '',
+      Status: owed === 0n ? 'paid' : expense.status,
+      Category: expense.categoryName,
+      'Person / Vendor': expense.personName ?? '',
+      Account: card ? '' : accountName(expense.accountId),
+      'Card / Loan': card ? cardName(expense.cardId) : '',
+      'Bill date': card ? expense.billingDate : '',
+      'Due / expected date': expense.dueDate ?? '',
+      Notes: expense.notes ?? '',
+    }))
+  }
+  for (const entry of source.income) {
+    rows.push(row({
+      Date: entry.actualDate ?? entry.expectedDate,
+      Type: entry.source,
+      Money: 'In',
+      Amount: entry.actualAmount ?? entry.expectedAmount,
+      'Amount settled': entry.actualAmount ?? '',
+      'Settled on': entry.actualDate ?? '',
+      Status: entry.status,
+      Category: entry.categoryName,
+      Account: accountName(entry.accountId),
+      'Due / expected date': entry.expectedDate,
+      Notes: entry.notes || entry.description || '',
+    }))
+  }
+  for (const payment of source.cardPayments) {
+    const statement = statementOf.get(payment.statementId)
+    rows.push(row({
+      Date: payment.paymentDate,
+      Type: 'Card bill payment',
+      Money: 'Out',
+      Amount: payment.amount,
+      'Amount settled': payment.amount,
+      'Settled on': payment.paymentDate,
+      Status: 'paid',
+      Account: accountName(payment.accountId),
+      'Card / Loan': cardName(statement?.cardId),
+    }))
+  }
+  const thisMonthEnd = monthEnd(today.slice(0, 7))
+  for (const emi of source.installments) {
+    // The rest of a loan's schedule is not an entry yet.
+    if (emi.dueDate > thisMonthEnd && Number(emi.amountPaid) === 0) continue
+    rows.push(row({
+      Date: emi.dueDate,
+      Type: 'Loan EMI',
+      Money: 'Out',
+      Amount: emi.emiAmount,
+      'Amount settled': emi.amountPaid,
+      'Settled on': emi.paymentDate ?? '',
+      Status: emi.status,
+      'Card / Loan': emi.loanName,
+      'Due / expected date': emi.dueDate,
+      Notes: `EMI ${emi.installmentNumber}`,
+    }))
+  }
+  const receivableOf = new Map(source.receivables.map((receivable) => [receivable.id, receivable]))
+  for (const receivable of source.receivables) {
+    rows.push(row({
+      Date: receivable.dateLent,
+      Type: 'Receivable',
+      Money: 'Out',
+      Amount: receivable.amountLent,
+      'Amount settled': receivable.amountRepaid,
+      Status: receivable.status,
+      'Person / Vendor': receivable.personName,
+      Account: accountName(receivable.accountId),
+      'Due / expected date': receivable.expectedRepaymentDate ?? '',
+      Notes: receivable.notes ?? '',
+    }))
+  }
+  for (const repayment of source.repayments) {
+    const receivable = receivableOf.get(repayment.receivableId)
+    rows.push(row({
+      Date: repayment.paymentDate,
+      Type: 'Repayment received',
+      Money: 'In',
+      Amount: repayment.amount,
+      'Amount settled': repayment.amount,
+      'Settled on': repayment.paymentDate,
+      Status: 'received',
+      'Person / Vendor': receivable?.personName ?? '',
+      Account: accountName(receivable?.accountId ?? null),
+      Notes: repayment.notes ?? '',
+    }))
+  }
+  const twoDecimals = (value: string) => value && formatPaise(parsePaise(value))
+  return rows
+    .map((item) => ({ ...item, Amount: twoDecimals(item.Amount), 'Amount settled': twoDecimals(item['Amount settled']) }))
+    .filter((item) => (!range.start || item.Date >= range.start) && (!range.end || item.Date <= range.end))
+    .sort((left, right) => left.Date.localeCompare(right.Date))
+}
+
+function csvCell(value: string): string {
+  // A leading apostrophe stops a spreadsheet from running typed text as a formula.
+  const text = /^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value) ? `'${value}` : value
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+}
+
+/** The byte order mark lets Excel read names in any script. */
+export function toCsv(rows: ExportRow[]): string {
+  const lines = [EXPORT_COLUMNS.join(','), ...rows.map((item) => EXPORT_COLUMNS.map((column) => csvCell(item[column])).join(','))]
+  return `\uFEFF${lines.join('\r\n')}\r\n`
+}

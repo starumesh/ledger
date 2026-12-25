@@ -40,6 +40,7 @@ const PATHS = {
   receipt: <path d="M6 3.5h12v17l-2.4-1.5-1.8 1.5-1.8-1.5-1.8 1.5L8.4 19 6 20.5v-17ZM9 8.5h6m-6 4h6" />,
   tag: <path d="M4 4.5h7.5l8.5 8.5-7 7L4.5 11.5 4 4.5Zm4 4h.01" />,
   grid: <path d="M4.5 4.5h6v6h-6zm9 0h6v6h-6zm-9 9h6v6h-6zm9 0h6v6h-6z" />,
+  upload: <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 19.5h15" />,
   download: <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4.5 19.5h15" />,
 } satisfies Record<string, ReactNode>
 

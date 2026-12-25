@@ -6,6 +6,7 @@ import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } fr
 import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { WIDGETS, widgetShown } from '../domain/widgets'
+import { ExportPanel } from './exportPanel'
 
 export function Settings({ profile, launch, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -112,7 +113,8 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
           ['settings-categories', 'Categories'],
           ['settings-accounts', 'Accounts'],
           ['settings-directory', 'Cards, people / vendors & loans'],
-          ['settings-import', 'Data'],
+          ['settings-export', 'Export'],
+          ['settings-import', 'Import'],
         ].map(([id, label]) => <button key={id} type="button" onClick={() => goToSection(id)}>{label}</button>)}
       </nav>
       {(error || info) && <div className="settings-message">
@@ -275,8 +277,14 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
       />
         </div>
       </details>
+      <details className="panel settings-card settings-disclosure" id="settings-export">
+        <summary><SectionIcon name="download" /><span><strong>Export data</strong><small>Download your entries for Excel or Google Sheets</small></span></summary>
+        <div className="settings-disclosure-content">
+          <ExportPanel onError={setError} onInfo={setInfo} />
+        </div>
+      </details>
       <details className="panel settings-card settings-disclosure" id="settings-import">
-        <summary><SectionIcon name="download" /><span><strong>Import data</strong><small>Import an older Ledger export from this browser</small></span></summary>
+        <summary><SectionIcon name="upload" /><span><strong>Import data</strong><small>Import an older Ledger export from this browser</small></span></summary>
         <div className="settings-disclosure-content">
         <p>If this browser still has an older Ledger export under local storage, you can copy it into this account. Duplicate name, amount, and date rows are skipped. Nothing is invented when the key is empty.</p>
         <Button onClick={() => {
