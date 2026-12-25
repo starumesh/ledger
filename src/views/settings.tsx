@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Banner, Button, Field, onSubmit } from '../components/ui'
-import { parseNonNegativeAmount, parsePositiveAmount } from '../lib/format'
+import { Icon, type IconName } from '../components/icons'
+import { formatDate, parseNonNegativeAmount, parsePositiveAmount } from '../lib/format'
 import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } from '../services/repository'
 import * as api from '../services/repository'
 
@@ -17,7 +18,7 @@ const widgetLabels: { key: string; label: string }[] = [
   { key: 'emi', label: 'EMI summary' },
 ]
 
-export function Settings({ profile, onProfile }: { profile: Profile; onProfile: () => void }) {
+export function Settings({ profile, money, onProfile }: { profile: Profile; money: (value: string) => string; onProfile: () => void }) {
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardRow[]>([])
@@ -55,6 +56,12 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
       .catch((err: Error) => setError(err.message))
   }, [profile.id])
 
+  useEffect(() => {
+    if (!info) return
+    const timer = window.setTimeout(() => setInfo(''), 6000)
+    return () => window.clearTimeout(timer)
+  }, [info])
+
   const visibleWidgetCount = widgetLabels.filter((item) => widgets[item.key] !== false).length
   const activeCategoryCount = categories.filter((category) => category.enabled).length
   const goToSection = (id: string) => {
@@ -67,7 +74,6 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
     <section className="settings-page">
       <header className="settings-heading">
         <div>
-          <span className="settings-kicker">PERSONAL WORKSPACE</span>
           <h1>Settings</h1>
           <p>Profile, preferences, and saved financial details.</p>
         </div>
@@ -84,8 +90,10 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
           ['settings-import', 'Data'],
         ].map(([id, label]) => <button key={id} type="button" onClick={() => goToSection(id)}>{label}</button>)}
       </nav>
-      {error && <Banner tone="error">{error}</Banner>}
-      {info && <Banner tone="ok">{info}</Banner>}
+      {(error || info) && <div className="settings-message">
+        <div>{error && <Banner tone="error">{error}</Banner>}{info && <Banner tone="ok">{info}</Banner>}</div>
+        <button type="button" className="edit-icon" aria-label="Dismiss message" onClick={() => { setError(''); setInfo('') }}><Icon name="close" size={18} /></button>
+      </div>}
       <form className="panel settings-card settings-profile" id="settings-profile" onSubmit={onSubmit(async () => {
         await api.updateProfile({ username, displayName, preferredCurrency: currency, timezone })
         onProfile()
@@ -112,7 +120,7 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
         </Field>
       </div>
       <details className="panel settings-card settings-disclosure" id="settings-widgets">
-        <summary><span><strong>Dashboard widgets</strong><small>{visibleWidgetCount} of {widgetLabels.length} shown</small></span></summary>
+        <summary><SectionIcon name="grid" /><span><strong>Dashboard widgets</strong><small>{visibleWidgetCount} of {widgetLabels.length} shown</small></span></summary>
         <div className="settings-disclosure-content">
           <div className="settings-options">
             {widgetLabels.map((item) => (
@@ -126,7 +134,7 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-categories">
-        <summary><span><strong>Categories</strong><small>{activeCategoryCount} active · {categories.length} total</small></span></summary>
+        <summary><SectionIcon name="tag" /><span><strong>Categories</strong><small>{activeCategoryCount} active · {categories.length} total</small></span></summary>
         <div className="settings-disclosure-content">
         <div className="settings-list">
         {categories.map((category) => (
@@ -144,7 +152,7 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-accounts">
-        <summary><span><strong>Accounts & opening balances</strong><small>{accounts.length} accounts</small></span></summary>
+        <summary><SectionIcon name="bank" /><span><strong>Accounts & opening balances</strong><small>{count(accounts.length, 'account', 'accounts')}</small></span></summary>
         <div className="settings-disclosure-content">
         <div className="settings-record-grid">
           {accounts.map((account) => <article className={`settings-record${editingAccount === account.id ? ' is-editing' : ''}${account.enabled ? '' : ' is-archived'}`} key={account.id}>
@@ -164,9 +172,9 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
                 }}>Save account</Button></div>
               </div>
             ) : <>
-              <span className="settings-record-mark">{account.kind === 'bank' ? 'B' : account.kind === 'upi' ? 'U' : '₹'}</span>
-              <div><strong>{account.name}</strong><span>{account.kind} · opening {account.openingOn}{account.enabled ? '' : ' · disabled'}</span></div>
-              <b>{account.openingBalance}</b>
+              <span className="kind-icon"><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} size={18} /></span>
+              <div><strong>{account.name}</strong><span>{account.kind === 'upi' ? 'UPI' : account.kind === 'bank' ? 'Bank' : 'Cash'} · opening balance on {formatDate(account.openingOn)}{account.enabled ? '' : ' · disabled'}</span></div>
+              <b>{money(account.openingBalance)}</b>
               <Pencil label={`Edit ${account.name}`} onClick={() => { setEditingAccount(account.id); setAccountName(account.name); setAccountKind(account.kind); setOpening(account.openingBalance); setOpeningOn(account.openingOn); setAccountEnabled(account.enabled) }} />
               <Trash label={`Delete ${account.name}`} confirm={confirm === account.id} onAsk={() => setConfirm(account.id)} onConfirm={() => api.deleteAccount(account.id).then(async () => { setConfirm(''); setAccounts(await api.listAccounts()); setInfo('Account deleted.') }).catch(async (err: Error) => {
                 if (/foreign key|constraint/i.test(err.message)) {
@@ -201,13 +209,14 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
               }}>Save account</Button>
             </div>
           </div>
-        ) : <button type="button" className="add-circle" aria-label="Add account" onClick={() => { setEditingAccount(''); setAccountName(''); setAccountKind('bank'); setOpening('0'); setOpeningOn(''); setAddingAccount(true) }}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M1.5 7h11" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button>}
+        ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAccountName(''); setAccountKind('bank'); setOpening('0'); setOpeningOn(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-directory">
-        <summary><span><strong>Cards, people & loans</strong><small>{cards.length} cards · {people.length} receivables · {loans.length} loans</small></span></summary>
+        <summary><SectionIcon name="card" /><span><strong>Cards, people & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person', 'people')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
         <div className="settings-disclosure-content">
       <Directory
+        money={money}
         cards={cards}
         loans={loans}
         people={people}
@@ -222,7 +231,7 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-import">
-        <summary><span><strong>Import data</strong><small>Import an older Ledger export from this browser</small></span></summary>
+        <summary><SectionIcon name="download" /><span><strong>Import data</strong><small>Import an older Ledger export from this browser</small></span></summary>
         <div className="settings-disclosure-content">
         <p>If this browser still has an older Ledger export under local storage, you can copy it into this account. Duplicate name, amount, and date rows are skipped. Nothing is invented when the key is empty.</p>
         <Button onClick={() => {
@@ -241,6 +250,10 @@ export function Settings({ profile, onProfile }: { profile: Profile; onProfile: 
   )
 }
 
+function count(total: number, one: string, many: string): string {
+  return `${total} ${total === 1 ? one : many}`
+}
+
 function blockedDelete(err: unknown): string {
   const message = err instanceof Error ? err.message : 'Could not save.'
   if (message.includes('expenses_card_user_fk') || (message.includes('credit_cards') && message.includes('foreign key'))) {
@@ -251,27 +264,32 @@ function blockedDelete(err: unknown): string {
   return message
 }
 
+function SectionIcon({ name }: { name: IconName }) {
+  return <span className="kind-icon"><Icon name={name} size={18} /></span>
+}
+
 function Pencil({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" className="edit-icon" aria-label={label} onClick={onClick}>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 1.8l3 3L5.2 13.8 1.8 14.2 2.2 10.8 11.2 1.8z" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+      <Icon name="edit" size={18} />
     </button>
   )
 }
 
 function Trash({ label, confirm, onAsk, onConfirm }: { label: string; confirm: boolean; onAsk: () => void; onConfirm: () => void }) {
   return confirm ? (
-    <button type="button" className="edit-icon" aria-label={`Confirm ${label}`} onClick={onConfirm}>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+    <button type="button" className="delete-confirm" aria-label={`Confirm ${label}`} onClick={onConfirm}>
+      Delete
     </button>
   ) : (
     <button type="button" className="edit-icon" aria-label={label} onClick={onAsk}>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.2h4V4.5M4.5 4.5l.6 8.2h5.8l.6-8.2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+      <Icon name="trash" size={18} />
     </button>
   )
 }
 
-function Directory({ cards, loans, people, confirm, onConfirm, onError, onInfo, onCards, onLoans, onPeople }: {
+function Directory({ money, cards, loans, people, confirm, onConfirm, onError, onInfo, onCards, onLoans, onPeople }: {
+  money: (value: string) => string
   cards: CardRow[]
   loans: LoanRow[]
   people: Person[]
@@ -314,7 +332,7 @@ function Directory({ cards, loans, people, confirm, onConfirm, onError, onInfo, 
                 <td>
                   <div className="row-actions">
                     {editCard === card.id
-                      ? <button type="button" className="edit-icon" aria-label="Save card" onClick={() => api.saveCard({ id: card.id, name: cardName, bank: cardBank, creditLimit: card.creditLimit, billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: card.enabled }).then(async () => { setEditCard(''); onCards(await api.listCards()); onInfo('Card updated.') }).catch(fail)}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button>
+                      ? <button type="button" className="edit-icon" aria-label="Save card" onClick={() => api.saveCard({ id: card.id, name: cardName, bank: cardBank, creditLimit: card.creditLimit, billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: card.enabled }).then(async () => { setEditCard(''); onCards(await api.listCards()); onInfo('Card updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
                       : <Pencil label="Edit card" onClick={() => { setEditCard(card.id); setCardName(card.name); setCardBank(card.bank === card.name ? '' : card.bank); setCardBill(String(card.billingDay)); setCardDue(String(card.dueDay)) }} />}
                     <Trash label="Delete card" confirm={confirm === card.id} onAsk={() => onConfirm(card.id)} onConfirm={() => api.deleteCard(card.id).then(async () => { onConfirm(''); onCards(await api.listCards()); onInfo('Card deleted.') }).catch(fail)} />
                   </div>
@@ -329,13 +347,13 @@ function Directory({ cards, loans, people, confirm, onConfirm, onError, onInfo, 
                 <td><input className="inline-input" aria-label="Due day" inputMode="numeric" value={cardDue} onChange={(event) => setCardDue(event.target.value)} /></td>
                 <td>
                   <div className="row-actions">
-                    <button type="button" className="edit-icon" aria-label="Save card" onClick={() => api.saveCard({ name: cardName, bank: cardBank, creditLimit: '0.00', billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: true }).then(async () => { setAddingCard(false); setCardName(''); setCardBank(''); setCardBill('1'); setCardDue('1'); onCards(await api.listCards()); onInfo('Card added.') }).catch(fail)}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button>
-                    <button type="button" className="edit-icon" aria-label="Cancel" onClick={() => setAddingCard(false)}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button>
+                    <button type="button" className="edit-icon" aria-label="Save card" onClick={() => api.saveCard({ name: cardName, bank: cardBank, creditLimit: '0.00', billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: true }).then(async () => { setAddingCard(false); setCardName(''); setCardBank(''); setCardBill('1'); setCardDue('1'); onCards(await api.listCards()); onInfo('Card added.') }).catch(fail)}><Icon name="check" size={18} /></button>
+                    <button type="button" className="edit-icon" aria-label="Cancel" onClick={() => setAddingCard(false)}><Icon name="close" size={18} /></button>
                   </div>
                 </td>
               </tr>
             )}
-            <tr><td colSpan={5}><button type="button" className="add-circle" aria-label="Add card" onClick={() => { setAddingCard(true); setEditCard(''); setCardName(''); setCardBank(''); setCardBill('1'); setCardDue('1') }}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M1.5 7h11" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button></td></tr>
+            <tr><td colSpan={5}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setEditCard(''); setCardName(''); setCardBank(''); setCardBill('1'); setCardDue('1') }}><Icon name="plus" size={18} />Add card</button></td></tr>
           </tbody>
         </table>
       </div>
@@ -350,7 +368,7 @@ function Directory({ cards, loans, people, confirm, onConfirm, onError, onInfo, 
                 <td>
                   <div className="row-actions">
                     {editPerson === person.id
-                      ? <button type="button" className="edit-icon" aria-label="Save person" onClick={() => api.savePerson({ id: person.id, name: personName }).then(async () => { setEditPerson(''); onPeople(await api.listPeople()); onInfo('Person updated.') }).catch(fail)}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button>
+                      ? <button type="button" className="edit-icon" aria-label="Save person" onClick={() => api.savePerson({ id: person.id, name: personName }).then(async () => { setEditPerson(''); onPeople(await api.listPeople()); onInfo('Person updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
                       : <Pencil label="Edit person" onClick={() => { setEditPerson(person.id); setPersonName(person.name) }} />}
                     <Trash label="Delete person" confirm={confirm === person.id} onAsk={() => onConfirm(person.id)} onConfirm={() => api.deletePerson(person.id).then(async () => { onConfirm(''); onPeople(await api.listPeople()); onInfo('Person deleted.') }).catch(fail)} />
                   </div>
@@ -369,11 +387,11 @@ function Directory({ cards, loans, people, confirm, onConfirm, onError, onInfo, 
               <tr key={loan.id}>
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="Loan name" value={loanName} onChange={(event) => setLoanName(event.target.value)} /> : loan.name}</td>
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="Lender" value={lender} onChange={(event) => setLender(event.target.value)} /> : loan.lender}</td>
-                <td>{editLoan === loan.id ? <input className="inline-input" aria-label="EMI" value={emi} onChange={(event) => setEmi(event.target.value)} /> : loan.emiAmount}</td>
+                <td>{editLoan === loan.id ? <input className="inline-input" aria-label="EMI" value={emi} onChange={(event) => setEmi(event.target.value)} /> : money(loan.emiAmount)}</td>
                 <td>
                   <div className="row-actions">
                     {editLoan === loan.id
-                      ? <button type="button" className="edit-icon" aria-label="Save loan" onClick={() => api.updateLoan({ id: loan.id, name: loanName, lender, emi }).then(async () => { setEditLoan(''); onLoans(await api.listLoans()); onInfo('Loan updated.') }).catch(fail)}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button>
+                      ? <button type="button" className="edit-icon" aria-label="Save loan" onClick={() => api.updateLoan({ id: loan.id, name: loanName, lender, emi }).then(async () => { setEditLoan(''); onLoans(await api.listLoans()); onInfo('Loan updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
                       : <Pencil label="Edit loan" onClick={() => { setEditLoan(loan.id); setLoanName(loan.name); setLender(loan.lender); setEmi(loan.emiAmount) }} />}
                     <Trash label="Delete loan" confirm={confirm === loan.id} onAsk={() => onConfirm(loan.id)} onConfirm={() => api.deleteLoan(loan.id).then(async () => { onConfirm(''); onLoans(await api.listLoans()); onInfo('Loan deleted.') }).catch(fail)} />
                   </div>
@@ -406,7 +424,7 @@ function Directory({ cards, loans, people, confirm, onConfirm, onError, onInfo, 
                 </div>
               </td></tr>
             )}
-            <tr><td colSpan={4}><button type="button" className="add-circle" aria-label="Add loan" onClick={() => { setAddingLoan(true); setEditLoan(''); setLoanName(''); setLender(''); setPrincipal(''); setEmi('') }}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M1.5 7h11" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button></td></tr>
+            <tr><td colSpan={4}><button type="button" className="add-row" onClick={() => { setAddingLoan(true); setEditLoan(''); setLoanName(''); setLender(''); setPrincipal(''); setEmi('') }}><Icon name="plus" size={18} />Add loan</button></td></tr>
           </tbody>
         </table>
       </div>

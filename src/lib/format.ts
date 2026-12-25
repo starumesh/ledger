@@ -63,3 +63,30 @@ export function parseNonNegativeAmount(input: string): string | null {
   if (trimmed === '' || trimmed === '0' || trimmed === '0.0' || trimmed === '0.00') return '0.00'
   return parsePositiveAmount(trimmed)
 }
+
+/** "28 Dec", with the year added when it is not the current one. */
+export function formatDate(iso: string, today = todayIso()): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!match) return iso
+  const month = new Date(Number(match[1]), Number(match[2]) - 1, 1).toLocaleString('en-GB', { month: 'short' }).slice(0, 3)
+  return `${Number(match[3])} ${month}${match[1] === today.slice(0, 4) ? '' : ` ${match[1]}`}`
+}
+
+/** How far away a due date is, in words. */
+export function dueHint(iso: string, today = todayIso()): string {
+  const days = Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+  if (Number.isNaN(days)) return ''
+  if (days < 0) return days === -1 ? '1 day overdue' : `${-days} days overdue`
+  if (days === 0) return 'Due today'
+  if (days === 1) return 'Due tomorrow'
+  return days <= 30 ? `Due in ${days} days` : `Due ${formatDate(iso, today)}`
+}
+
+/** Short axis labels in Indian units, such as 50K, 1.5L and 2Cr. */
+export function compactAmount(value: number): string {
+  const short = (amount: number, unit: string) => `${Number(amount.toFixed(1))}${unit}`
+  if (value >= 10_000_000) return short(value / 10_000_000, 'Cr')
+  if (value >= 100_000) return short(value / 100_000, 'L')
+  if (value >= 1_000) return short(value / 1_000, 'K')
+  return String(value)
+}

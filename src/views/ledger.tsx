@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ENTRY_KINDS, canonicalType, defaultStatus, emptyDraft, validateEntry, visibleFields, type EntryDraft, type FieldKey } from '../domain/ledger'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf } from '../domain/cardPurchase'
-import { Banner, Button, Field, FormError } from '../components/ui'
-import { formatMoney, monthLabel, todayIso } from '../lib/format'
+import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
+import { Icon, kindIcon } from '../components/icons'
+import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
 import * as api from '../services/repository'
 
@@ -58,7 +59,18 @@ function readColumns(): ColumnId[] {
 const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'category', 'paymentMethod', 'tenure', 'rate', 'loanType'])
 const ENTRY_FIELD_ORDER: FieldKey[] = ['card', 'loan', 'account', 'person', 'receivable', 'amount', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
 
-export function Ledger({ month, currency }: { month: string; currency: string }) {
+type Filter = 'all' | 'out' | 'in' | 'unpaid'
+
+const FILTERS: { id: Filter; label: string; test: (line: Line) => boolean }[] = [
+  { id: 'all', label: 'All', test: () => true },
+  { id: 'out', label: 'Money out', test: (line) => !line.positive },
+  { id: 'in', label: 'Money in', test: (line) => line.positive },
+  { id: 'unpaid', label: 'Still to pay', test: (line) => stillToPay(line) > 0 },
+]
+
+const DUES_SHOWN = 3
+
+export function Ledger({ month, onMonth, name, currency, money }: { month: string; onMonth: (month: string) => void; name: string; currency: string; money: (value: string) => string }) {
   const [report, setReport] = useState<Report | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
   const [needsUpdate, setNeedsUpdate] = useState(false)
@@ -84,6 +96,8 @@ export function Ledger({ month, currency }: { month: string; currency: string })
   const [columns, setColumns] = useState<ColumnId[]>(readColumns)
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [search, setSearch] = useState('')
 
   const load = () => {
     setError('')
@@ -234,7 +248,6 @@ export function Ledger({ month, currency }: { month: string; currency: string })
 
   const fields = visibleFields(draft.type, draft.status)
   const primaryFields = fields.filter((field) => field !== 'notes' && !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
-  const money = (value: string) => formatMoney(value || '0', currency)
   const hasLinkedPeople = lines?.some((line) => line.person) ?? false
   const visible = TABLE_COLUMNS.filter((column) => columns.includes(column.id) && (column.id !== 'person' || hasLinkedPeople))
   const toggleColumn = (id: ColumnId) => {
@@ -245,19 +258,60 @@ export function Ledger({ month, currency }: { month: string; currency: string })
     })
   }
 
+  const query = search.trim().toLowerCase()
+  const activeFilter = FILTERS.find((item) => item.id === filter) ?? FILTERS[0]
+  const shown = (lines ?? []).filter((line) => activeFilter.test(line) && (!query || [line.type, line.description, line.person, line.who, line.amount].some((text) => text.toLowerCase().includes(query))))
+  const dues = (lines ?? []).filter((line) => stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
+  const tools = (line: Line) => <RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void removeLine(line)} />
+  const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
+
   return (
     <section className="ledger-home">
-      <div className="ledger-actions"><p>Review and manage this month’s financial activity.</p><Button onClick={startNew}>Add entry</Button></div>
+      <header className="page-head">
+        <div>
+          <h1>{greeting()}, {name}</h1>
+          <p>Here is how {monthLabel(month)} looks.</p>
+        </div>
+        <div className="page-head-actions">
+          {month !== currentMonthStart() && <button type="button" className="text-btn" onClick={() => onMonth(currentMonthStart())}>This month</button>}
+          <MonthNavigator monthStart={month} onMonthChange={onMonth} />
+          <button type="button" className="btn primary add-entry" onClick={startNew}><Icon name="plus" size={18} />Add entry</button>
+        </div>
+      </header>
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={load}>Retry</button></Banner>}
       {needsUpdate && <Banner tone="info">Your database needs an update. Until it is applied, card purchases show in the month of their bill and their purchase dates are not saved.</Banner>}
-      {!report || !lines ? <p>Loading the month…</p> : (
+      {!report || !lines ? (!error && <LedgerSkeleton />) : (
         <>
-          <div className="metrics">
-            <article className="metric"><div className="metric-label-row"><span>Opening{manualOpening !== null ? ' · Manual' : ''}</span><button type="button" className="metric-edit" onClick={() => { setOpeningDraft(manualOpening ?? report.projection.opening); setOpeningEnabled(manualOpening !== null); setOpeningEditor(true) }}>{manualOpening !== null ? 'Edit' : 'Set'}</button></div><strong>{money(report.openingBalance)}</strong></article>
-            <article className="metric out"><span>Outgoing</span><strong>{money(report.expensesPaid)}</strong></article>
-            <article className="metric in"><span>Expected in</span><strong>{money(report.expectedIncome)}</strong></article>
-            <article className="metric due"><span>Pending dues</span><strong>{money(pendingDues(lines).toFixed(2))}</strong></article>
-            <article className="metric closing"><span>Projected closing</span><strong>{money(report.projection.closing)}</strong></article>
+          <div className="overview">
+            <article className="balance">
+              <span className="balance-label">Projected closing</span>
+              <strong className="balance-figure">{money(report.projection.closing)}</strong>
+              <p>Expected at the end of {monthLabel(month)}, once expected income arrives and this month’s dues are paid.</p>
+              <dl className="balance-parts">
+                <div>
+                  <dt>Opening{manualOpening !== null ? ' · Manual' : ''} <button type="button" aria-label={manualOpening !== null ? 'Edit opening balance' : 'Set opening balance'} onClick={() => { setOpeningDraft(manualOpening ?? report.projection.opening); setOpeningEnabled(manualOpening !== null); setOpeningEditor(true) }}>{manualOpening !== null ? 'Edit' : 'Set'}</button></dt>
+                  <dd>{money(report.openingBalance)}</dd>
+                </div>
+                <div><dt>Expected in</dt><dd>{money(report.expectedIncome)}</dd></div>
+                <div><dt>Outgoing</dt><dd>{money(report.expensesPaid)}</dd></div>
+                <div><dt>Pending dues</dt><dd>{money(pendingDues(lines).toFixed(2))}</dd></div>
+              </dl>
+            </article>
+            <article className="dues">
+              <header><h2>Still to pay</h2>{dues.length > 0 && <span>{dues.length} {dues.length === 1 ? 'item' : 'items'}</span>}</header>
+              {dues.length === 0 ? <div className="dues-clear"><span className="kind-icon"><Icon name="check" size={18} /></span><p>Nothing left to pay for this month.</p></div> : (
+                <ul>
+                  {dues.slice(0, DUES_SHOWN).map((line) => (
+                    <li key={line.key}>
+                      <KindIcon type={line.type} />
+                      <div><strong>{line.who && !line.edit ? line.who : line.type}</strong><span className={line.due && line.due < todayIso() ? 'is-late' : ''}>{line.due ? dueHint(line.due) : 'No due date'}</span></div>
+                      <b>{money(stillToPay(line).toFixed(2))}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {dues.length > DUES_SHOWN && <button type="button" className="text-btn" onClick={() => { setFilter('unpaid'); setSearch(''); document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }}>See all {dues.length}</button>}
+            </article>
           </div>
           {openingEditor && <div className="manual-opening-panel">
             <div><strong>Opening balance for {monthLabel(month)}</strong><p>This month can start from a manual balance. Actual cash movements after this month starts continue into later months.</p></div>
@@ -265,47 +319,70 @@ export function Ledger({ month, currency }: { month: string; currency: string })
             {openingEnabled && <Field label="Opening balance"><input inputMode="decimal" value={openingDraft} onChange={(event) => setOpeningDraft(event.target.value)} /></Field>}
             <div className="row"><Button tone="ghost" onClick={() => setOpeningEditor(false)}>Cancel</Button><Button onClick={() => void saveOpening()} disabled={openingBusy}>{openingBusy ? 'Saving…' : 'Save'}</Button></div>
           </div>}
-          {lines.length === 0 && <div className="empty"><h3>No entries for this month</h3><p>Add the first one with the Add entry button, or press N.</p></div>}
-            <>
-              <div className="ledger-table">
-                <table>
-                  <thead>
-                    <tr>{visible.map((column) => <th key={column.id} className={`col-${column.id}${column.id === 'amount' ? ' num' : ''}`}>{column.label}</th>)}<th className="actions-head"><ColumnGear open={columnsOpen} columns={columns} onToggle={() => setColumnsOpen((open) => !open)} onColumn={toggleColumn} /></th></tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((line) => {
-                      const values: Record<ColumnId, ReactNode> = {
-                        type: line.type,
-                        description: line.description || '—',
-                        person: line.person || '—',
-                        party: line.who || '—',
-                        amount: money(line.amount),
-                        bill: line.bill || '—',
-                        due: line.due || '—',
-                        status: <LineStatus line={line} busy={statusBusyKey === line.key} onChange={updateIncomeStatus} />,
-                      }
-                      return <tr key={line.key}>
-                        {visible.map((column) => <td key={column.id} className={`col-${column.id}${column.id === 'amount' ? ` num ${line.positive ? 'amount-pos' : 'amount-neg'}` : ''}`}>{values[column.id]}</td>)}
-                        <td><RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onConfirm={() => void removeLine(line)} /></td>
-                      </tr>
-                    })}
-                  </tbody>
-                </table>
+          <section className="activity" id="activity" aria-label="Activity">
+            <header className="activity-head">
+              <h2>Activity</h2>
+              <div className="chips" role="group" aria-label="Filter entries">
+                {FILTERS.map((item) => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label} <span>{lines.filter(item.test).length}</span></button>)}
               </div>
-              <div className="cards-only">
-                {lines.map((line) => <article className="card ledger-mobile-row" key={line.key}>
-                  <div className="ledger-mobile-top"><strong>{line.description || line.type}</strong><b className={line.positive ? 'amount-pos' : 'amount-neg'}>{money(line.amount)}</b></div>
-                  <div className="ledger-mobile-meta"><span>{line.type}</span>{line.person && <span>Person · {line.person}</span>}{line.who && <span>{line.who}</span>}{line.due && <span>Due {line.due}</span>}</div>
-                  <div className="ledger-mobile-bottom"><LineStatus line={line} busy={statusBusyKey === line.key} onChange={updateIncomeStatus} /><RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onConfirm={() => void removeLine(line)} /></div>
-                </article>)}
+              <label className="search-box"><Icon name="search" size={18} /><input type="search" placeholder="Search entries" aria-label="Search entries" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+              <ColumnGear open={columnsOpen} columns={columns} onToggle={() => setColumnsOpen((open) => !open)} onColumn={toggleColumn} />
+            </header>
+            {shown.length === 0 ? (
+              <div className="empty">
+                <span className="kind-icon"><Icon name={lines.length === 0 ? 'receipt' : 'search'} /></span>
+                {lines.length === 0
+                  ? <><h3>No entries for {monthLabel(month)}</h3><p>Add your first one with Add entry, or press N.</p></>
+                  : <><h3>No matching entries</h3><p>Try another filter or search.</p><button type="button" className="text-btn" onClick={() => { setFilter('all'); setSearch('') }}>Show all entries</button></>}
               </div>
-            </>
+            ) : (
+              <>
+                <div className="ledger-table">
+                  <table>
+                    <thead>
+                      <tr>{visible.map((column) => <th key={column.id} className={`col-${column.id}${column.id === 'amount' ? ' num' : ''}`}>{column.label}</th>)}<th className="actions-head"><span className="sr-only">Actions</span></th></tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((line) => {
+                        const late = stillToPay(line) > 0 && line.due !== '' && line.due < todayIso()
+                        const values: Record<ColumnId, ReactNode> = {
+                          type: <span className="type-cell"><KindIcon type={line.type} />{line.type}</span>,
+                          description: line.description || '—',
+                          person: line.person || '—',
+                          party: line.who || '—',
+                          amount: signed(line),
+                          bill: line.bill ? formatDate(line.bill) : '—',
+                          due: line.due ? <span className={late ? 'is-late' : ''} title={late ? dueHint(line.due) : undefined}>{formatDate(line.due)}</span> : '—',
+                          status: <LineStatus line={line} busy={statusBusyKey === line.key} onChange={updateIncomeStatus} />,
+                        }
+                        return <tr key={line.key}>
+                          {visible.map((column) => <td key={column.id} className={`col-${column.id}${column.id === 'amount' ? ` num${line.positive ? ' amount-pos' : ''}` : ''}`}>{values[column.id]}</td>)}
+                          <td>{tools(line)}</td>
+                        </tr>
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <ul className="mobile-list">
+                  {shown.map((line) => <li key={line.key}>
+                    <KindIcon type={line.type} />
+                    <div className="mobile-main">
+                      <strong>{line.description || line.type}</strong>
+                      <span>{[line.description ? line.type : '', line.who, line.person].filter(Boolean).join(' · ')}</span>
+                    </div>
+                    <b className={line.positive ? 'amount-pos' : ''}>{signed(line)}</b>
+                    <div className="mobile-foot"><LineStatus line={line} busy={statusBusyKey === line.key} onChange={updateIncomeStatus} />{line.due && <span>{line.positive ? 'Expected' : 'Due'} {formatDate(line.due)}</span>}{tools(line)}</div>
+                  </li>)}
+                </ul>
+              </>
+            )}
+          </section>
         </>
       )}
       {open && (
         <div className="sheet-back" onClick={() => setOpen(false)}>
           <div className="sheet" role="dialog" aria-modal="true" aria-label={editing ? 'Edit entry' : 'Add entry'} onClick={(event) => event.stopPropagation()}>
-            <header className="entry-sheet-heading"><div><span className="settings-kicker">MONTHLY LEDGER</span><h2>{editing ? 'Edit entry' : 'Add entry'}</h2><p>{editing ? 'Update the linked record, amount, or dates.' : 'Choose a type to see the relevant fields.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={() => setOpen(false)}>×</button></header>
+            <header className="entry-sheet-heading"><div><h2>{editing ? 'Edit entry' : 'Add entry'}</h2><p>{editing ? 'Update the linked record, amount, or dates.' : 'Choose a type to see the relevant fields.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={() => setOpen(false)}><Icon name="close" /></button></header>
             <form className="entry-form" onSubmit={async (event) => {
               event.preventDefault()
               const errors = validateEntry(draft)
@@ -336,7 +413,7 @@ export function Ledger({ month, currency }: { month: string; currency: string })
               <div className="entry-primary-grid">
                 {primaryFields.map((field) => (
                   <div key={field} className={`entry-field entry-field-${field}`}>
-                    <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} editing={editing} onChange={syncDraft} />
+                    <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} currency={currency} editing={editing} onChange={syncDraft} />
                   </div>
                 ))}
               </div>
@@ -345,7 +422,7 @@ export function Ledger({ month, currency }: { month: string; currency: string })
                   <summary>Additional details</summary>
                   <div className="entry-secondary-grid">
                     {fields.filter((field) => field !== 'notes' && OPTIONAL.has(field)).map((field) => (
-                      <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} editing={editing} onChange={syncDraft} />
+                      <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} currency={currency} editing={editing} onChange={syncDraft} />
                     ))}
                     <Field label="Notes"><input value={draft.notes} onChange={(event) => syncDraft({ ...draft, notes: event.target.value })} /></Field>
                   </div>
@@ -383,7 +460,7 @@ function KindField({ value, onChange }: { value: string; onChange: (type: string
           <ul className="kind-menu" role="listbox">
             {shown.map((kind) => (
               <li key={kind}>
-                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(kind); setFiltering(false); setOpenList(false) }}>{kind}</button>
+                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(kind); setFiltering(false); setOpenList(false) }}><Icon name={kindIcon(kind)} size={18} />{kind}</button>
               </li>
             ))}
             {shown.length === 0 && <li className="hint">Use “{value.trim()}” as its own kind.</li>}
@@ -399,13 +476,19 @@ function canDelete(line: Line): boolean {
   return line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-')
 }
 
-function RowTools({ line, confirming, busy, onEdit, onAsk, onConfirm }: { line: Line; confirming: boolean; busy: boolean; onEdit: () => void; onAsk: () => void; onConfirm: () => void }) {
+function RowTools({ line, confirming, busy, onEdit, onAsk, onCancel, onConfirm }: { line: Line; confirming: boolean; busy: boolean; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
+  if (confirming) {
+    return (
+      <div className="row-actions">
+        <button type="button" className="delete-confirm" aria-label="Confirm delete" disabled={busy} onClick={onConfirm}>Delete</button>
+        <button type="button" className="edit-icon" aria-label="Keep entry" onClick={onCancel}><Icon name="close" size={18} /></button>
+      </div>
+    )
+  }
   return (
     <div className="row-actions">
-      {line.edit && <EditButton onClick={onEdit} />}
-      {canDelete(line) && (confirming
-        ? <button type="button" className="edit-icon" aria-label="Confirm delete" disabled={busy} onClick={onConfirm}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></button>
-        : <button type="button" className="edit-icon" aria-label="Delete" onClick={onAsk}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.2h4V4.5M4.5 4.5l.6 8.2h5.8l.6-8.2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>)}
+      {line.edit && <button type="button" className="edit-icon" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="edit" size={18} /></button>}
+      {canDelete(line) && <button type="button" className="edit-icon" aria-label="Delete" title="Delete" onClick={onAsk}><Icon name="trash" size={18} /></button>}
     </div>
   )
 }
@@ -432,9 +515,7 @@ function LineStatus({ line, busy, onChange }: { line: Line; busy: boolean; onCha
 function ColumnGear({ open, columns, onToggle, onColumn }: { open: boolean; columns: ColumnId[]; onToggle: () => void; onColumn: (id: ColumnId) => void }) {
   return (
     <div className="column-menu">
-      <button type="button" className="edit-icon" aria-label="Columns" onClick={onToggle}>
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.1 1.6 1.8.3-1.3 1.3.3 1.8L8 6.4 6.1 7.2l.3-1.8L5.1 4.1l1.8-.3L8 2.2zM3 9.2h2.2V14H3V9.2zm3.9 1.4h2.2V14H6.9v-3.4zM10.8 8h2.2V14h-2.2V8z" fill="currentColor" /></svg>
-      </button>
+      <button type="button" className="edit-icon" aria-label="Columns" aria-expanded={open} title="Choose columns" onClick={onToggle}><Icon name="columns" /></button>
       {open && (
         <div className="kind-menu" role="group" aria-label="Table columns">
           {TABLE_COLUMNS.map((column) => (
@@ -446,16 +527,6 @@ function ColumnGear({ open, columns, onToggle, onColumn }: { open: boolean; colu
         </div>
       )}
     </div>
-  )
-}
-
-function EditButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" className="edit-icon" aria-label="Edit" onClick={onClick}>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M11.2 1.8l3 3L5.2 13.8 1.8 14.2 2.2 10.8 11.2 1.8z" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
-    </button>
   )
 }
 
@@ -481,7 +552,7 @@ function CardField({ draft, cards, onChange }: {
   )
 }
 
-function DraftField({ field, draft, cards, loans, people, directoryPeople, accounts, editing, onChange }: {
+function DraftField({ field, draft, cards, loans, people, directoryPeople, accounts, currency, editing, onChange }: {
   field: FieldKey
   draft: EntryDraft
   cards: CardRow[]
@@ -489,12 +560,13 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   people: ReceivableRow[]
   directoryPeople: Person[]
   accounts: Account[]
+  currency: string
   editing: EditTarget | null
   onChange: (next: EntryDraft) => void
 }) {
   const set = (patch: Partial<EntryDraft>) => onChange({ ...draft, ...patch })
   if (field === 'description') return <Field label="Description"><input value={draft.description} onChange={(event) => set({ description: event.target.value })} /></Field>
-  if (field === 'amount') return <Field label="Amount"><input inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
+  if (field === 'amount') return <Field label="Amount"><div className="amount-input"><i aria-hidden="true">{currency === 'INR' ? '₹' : currency}</i><input inputMode="decimal" placeholder="0.00" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} /></div></Field>
   if (field === 'date') return <Field label="Date"><input type="date" value={draft.date} onChange={(event) => {
     const date = event.target.value
     const card = canonicalType(draft.type) === 'Card Expense' ? cards.find((item) => item.name.toLowerCase() === draft.card.trim().toLowerCase()) : undefined
@@ -505,7 +577,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   if (field === 'status') return (
     <Field label="Status">
       <select value={draft.status} onChange={(event) => set({ status: event.target.value })}>
-        {['pending', 'paid', 'partial', 'expected', 'received', 'overdue', 'delayed'].map((status) => <option key={status} value={status}>{status}</option>)}
+        {['pending', 'paid', 'partial', 'expected', 'received', 'overdue', 'delayed'].map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
       </select>
     </Field>
   )
@@ -548,14 +620,32 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   return null
 }
 
+const UNPAID = new Set(['pending', 'partial', 'overdue', 'upcoming'])
+
 /** Card purchases are left out here. They count through the card bill line in the month the bill is due. */
+function stillToPay(line: Line): number {
+  if (line.positive || line.type === 'Receivable' || line.type === 'Card expense' || !UNPAID.has(line.status)) return 0
+  const paid = line.edit && 'amountPaid' in line.edit ? Number(line.edit.amountPaid) : 0
+  return Math.max(0, Number(line.amount) - paid)
+}
+
 function pendingDues(lines: Line[]): number {
-  const open = new Set(['pending', 'partial', 'overdue', 'upcoming'])
-  return lines.reduce((sum, line) => {
-    if (line.positive || line.type === 'Receivable' || line.type === 'Card expense' || !open.has(line.status)) return sum
-    const paid = line.edit && 'amountPaid' in line.edit ? Number(line.edit.amountPaid) : 0
-    return sum + Math.max(0, Number(line.amount) - paid)
-  }, 0)
+  return lines.reduce((sum, line) => sum + stillToPay(line), 0)
+}
+
+function greeting(): string {
+  const hour = new Date().getHours()
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+}
+
+function LedgerSkeleton() {
+  return (
+    <div className="skeleton" role="status">
+      <span className="sr-only">Loading the month…</span>
+      <div className="overview"><i /><i /></div>
+      <i />
+    </div>
+  )
 }
 
 function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[]): Line[] {
@@ -571,7 +661,7 @@ function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], 
     lines.push({
       key: `card-due-${bill.cardId}-${bill.dueDate}`,
       type: 'Card bill due',
-      description: `Bill dated ${bill.billDate}`,
+      description: `Bill dated ${formatDate(bill.billDate)}`,
       person: '',
       who: cards.find((card) => card.id === bill.cardId)?.name ?? '',
       amount: bill.amount,

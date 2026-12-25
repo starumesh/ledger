@@ -1,9 +1,41 @@
 import { useEffect, useState } from 'react'
 import { validateRegistration, validateUsernameLogin } from '../domain/authRules'
-import { Banner, Button, Field, FormError, onSubmit } from '../components/ui'
+import { Banner, BrandMark, Button, Field, FormError, onSubmit } from '../components/ui'
+import { Icon, type IconName } from '../components/icons'
 import * as api from '../services/repository'
 
-export function AuthScreen({ mode, onMode }: { mode: 'login' | 'register'; onMode: (mode: 'login' | 'register') => void }) {
+const HIGHLIGHTS: { icon: IconName; text: string }[] = [
+  { icon: 'calendar', text: 'See every bill and EMI before it is due' },
+  { icon: 'card', text: 'Keep cards, loans and accounts in one place' },
+  { icon: 'insights', text: 'Know what you will have left at month end' },
+]
+
+export function AuthScreen(props: { mode: 'login' | 'register'; onMode: (mode: 'login' | 'register') => void }) {
+  return (
+    <div className="auth-wrap">
+      <aside className="auth-aside">
+        <div className="auth-brand"><BrandMark /><span>Ledger</span></div>
+        <div>
+          <p className="auth-tagline">Your month, clearly accounted for.</p>
+          <ul>{HIGHLIGHTS.map((item) => <li key={item.text}><Icon name={item.icon} />{item.text}</li>)}</ul>
+        </div>
+      </aside>
+      <main className="auth-main"><AuthForm {...props} /></main>
+    </div>
+  )
+}
+
+function PasswordInput({ value, onChange, autoComplete }: { value: string; onChange: (value: string) => void; autoComplete: string }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <span className="password-input">
+      <input type={shown ? 'text' : 'password'} value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete} required />
+      <button type="button" aria-pressed={shown} aria-label="Show password" onClick={() => setShown(!shown)}><Icon name={shown ? 'eyeOff' : 'eye'} /></button>
+    </span>
+  )
+}
+
+function AuthForm({ mode, onMode }: { mode: 'login' | 'register'; onMode: (mode: 'login' | 'register') => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [username, setUsername] = useState('')
@@ -18,7 +50,7 @@ export function AuthScreen({ mode, onMode }: { mode: 'login' | 'register'; onMod
 
   if (mode === 'register') {
     return (
-      <form className="panel auth-card" onSubmit={onSubmit(async () => {
+      <form className="auth-card" onSubmit={onSubmit(async () => {
         const errors = validateRegistration({ username, password, confirmPassword: confirm })
         setFormErrors(errors)
         if (errors.length) return
@@ -33,22 +65,22 @@ export function AuthScreen({ mode, onMode }: { mode: 'login' | 'register'; onMod
             <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required />
           </Field>
           <Field label="Password">
-            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required />
+            <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
           </Field>
           <Field label="Confirm password">
-            <input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" required />
+            <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" />
           </Field>
         </div>
         <div className="auth-actions">
           <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</Button>
-          <button type="button" className="text-btn" onClick={() => onMode('login')}>I have an account</button>
+          <button type="button" className="text-btn" onClick={() => onMode('login')}>I already have an account</button>
         </div>
       </form>
     )
   }
 
   return (
-    <form className="panel auth-card" onSubmit={onSubmit(async () => {
+    <form className="auth-card" onSubmit={onSubmit(async () => {
       const errors = validateUsernameLogin(username, password)
       setFormErrors(errors)
       if (errors.length) return
@@ -63,12 +95,12 @@ export function AuthScreen({ mode, onMode }: { mode: 'login' | 'register'; onMod
           <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required />
         </Field>
         <Field label="Password">
-          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
+          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
         </Field>
       </div>
       <div className="auth-actions">
         <Button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
-        <button type="button" className="text-btn" onClick={() => onMode('register')}>Create account</button>
+        <button type="button" className="text-btn" onClick={() => onMode('register')}>Create an account</button>
       </div>
     </form>
   )
