@@ -150,11 +150,6 @@ export function canonicalType(value: string): LedgerType | 'custom' {
   return isLedgerType(trimmed) ? trimmed : 'custom'
 }
 
-export function displayKind(value: string): string {
-  const match = ENTRY_KINDS.find((kind) => kind.toLowerCase() === value.trim().toLowerCase())
-  return match ?? value.trim()
-}
-
 export function defaultStatus(type: string): string {
   const kind = canonicalType(type)
   if (kind === 'Income' || kind === 'Investment Credit' || kind === 'Refund') return 'expected'

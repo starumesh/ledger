@@ -15,6 +15,11 @@ describe('entry kinds', () => {
     expect(validateEntry(missing)).toContain('Enter an amount.')
   })
 
+  it('shows only the fields that belong to card and loan entries', () => {
+    expect(visibleFields('Card expense', 'pending')).not.toContain('loan')
+    expect(visibleFields('Loan EMI', 'pending')).not.toContain('billDate')
+  })
+
   it('does not insert a ledger_kind column the applied schema does not have', () => {
     const source = readFileSync('src/services/repository.ts', 'utf8')
     expect(source).not.toContain('ledger_kind:')

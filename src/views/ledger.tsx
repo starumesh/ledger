@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ENTRY_KINDS, canonicalType, defaultStatus, displayKind, emptyDraft, validateEntry, visibleFields, type EntryDraft, type FieldKey } from '../domain/ledger'
-import { parseQuickAdd } from '../domain/quickAdd'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ENTRY_KINDS, canonicalType, defaultStatus, emptyDraft, validateEntry, visibleFields, type EntryDraft, type FieldKey } from '../domain/ledger'
+import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError } from '../components/ui'
 import { formatMoney, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
@@ -61,6 +61,7 @@ const ENTRY_FIELD_ORDER: FieldKey[] = ['card', 'loan', 'account', 'person', 'rec
 export function Ledger({ month, currency }: { month: string; currency: string }) {
   const [report, setReport] = useState<Report | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
+  const [needsUpdate, setNeedsUpdate] = useState(false)
   const [cards, setCards] = useState<CardRow[]>([])
   const [loans, setLoans] = useState<LoanRow[]>([])
   const [people, setPeople] = useState<ReceivableRow[]>([])
@@ -74,18 +75,15 @@ export function Ledger({ month, currency }: { month: string; currency: string })
   const [openingBusy, setOpeningBusy] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
-  const [quick, setQuick] = useState('')
   const [draft, setDraft] = useState<EntryDraft>(() => emptyDraft('Expense', todayIso()))
   const [formErrors, setFormErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<EditTarget | null>(null)
   const [inlineBusy, setInlineBusy] = useState(false)
   const [statusBusyKey, setStatusBusyKey] = useState('')
   const [columns, setColumns] = useState<ColumnId[]>(readColumns)
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
-  const quickRef = useRef<HTMLInputElement>(null)
 
   const load = () => {
     setError('')
@@ -114,6 +112,7 @@ export function Ledger({ month, currency }: { month: string; currency: string })
       setDirectoryPeople(savedPeople)
       setCategories(nextCategories)
       setAccounts(nextAccounts)
+      setNeedsUpdate(expenses.some((expense) => expense.paymentMethod === 'credit_card' && expense.purchaseDate === undefined))
       setLines(buildLines(month, expenses, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts))
     }).catch((err: Error) => setError(err.message))
   }
@@ -159,11 +158,9 @@ export function Ledger({ month, currency }: { month: string; currency: string })
       if (open || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
-        setQuick('')
         setDraft(emptyDraft('Expense', todayIso()))
         setEditing(null)
         setFormErrors([])
-        setNotice('')
         setOpen(true)
       }
     }
@@ -171,26 +168,18 @@ export function Ledger({ month, currency }: { month: string; currency: string })
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
-  useEffect(() => {
-    if (open && !editing) quickRef.current?.focus()
-  }, [open, editing])
-
   const beginInline = (line: Line) => {
     if (!line.edit) return
     setDraft({ ...line.draft })
     setEditing(line.edit)
-    setQuick('')
     setFormErrors([])
-    setNotice('')
     setOpen(true)
   }
 
   const startNew = () => {
     setDraft(emptyDraft('Expense', todayIso()))
     setEditing(null)
-    setQuick('')
     setFormErrors([])
-    setNotice('')
     setOpen(true)
   }
 
@@ -243,27 +232,6 @@ export function Ledger({ month, currency }: { month: string; currency: string })
     }
   }
 
-  const review = () => {
-    const next = parseQuickAdd(quick, {
-      ledgerMonth: month,
-      today: todayIso(),
-      cards: cards.map((card) => ({ name: card.name })),
-      loans: loans.map((loan) => ({ name: loan.name, lender: loan.lender })),
-      people: people.map((person) => person.personName),
-    })
-    if ((next.type === 'Expense' || next.type === 'Income') && next.description.trim()) {
-      const named = next.description.trim()
-      next.type = named
-      next.source = next.source || named
-      next.description = ''
-    }
-    next.type = displayKind(next.type)
-    if (!next.date && !next.dueDate) next.date = todayIso()
-    setDraft(next)
-    setFormErrors([])
-    setNotice('Review the suggestion, then add the entry.')
-  }
-
   const fields = visibleFields(draft.type, draft.status)
   const primaryFields = fields.filter((field) => field !== 'notes' && !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
   const money = (value: string) => formatMoney(value || '0', currency)
@@ -281,6 +249,7 @@ export function Ledger({ month, currency }: { month: string; currency: string })
     <section className="ledger-home">
       <div className="ledger-actions"><p>Review and manage this month’s financial activity.</p><Button onClick={startNew}>Add entry</Button></div>
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={load}>Retry</button></Banner>}
+      {needsUpdate && <Banner tone="info">Your database needs an update. Until it is applied, card purchases show in the month of their bill and their purchase dates are not saved.</Banner>}
       {!report || !lines ? <p>Loading the month…</p> : (
         <>
           <div className="metrics">
@@ -354,7 +323,6 @@ export function Ledger({ month, currency }: { month: string; currency: string })
                 await saveDraft(draft, categories, accounts, cards, loans, people, editing)
                 setOpen(false)
                 setEditing(null)
-                setNotice('')
                 load()
               } catch (err) {
                 const message = err instanceof Error ? err.message : 'Could not save the entry.'
@@ -363,15 +331,6 @@ export function Ledger({ month, currency }: { month: string; currency: string })
                 setBusy(false)
               }
             }}>
-              {!editing && <Field label="Quick add">
-                <input ref={quickRef} value={quick} placeholder="Electricity 1800 due 25 Dec" onChange={(event) => setQuick(event.target.value)} onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    review()
-                  }
-                }} />
-              </Field>}
-              {notice && <p className="hint">{notice}</p>}
               <FormError errors={formErrors} />
               <div className="entry-field entry-field-type"><KindField value={draft.type} onChange={(type) => syncDraft({ ...draft, type, status: canonicalType(type) === canonicalType(draft.type) ? draft.status : defaultStatus(type) })} /></div>
               <div className="entry-primary-grid">
@@ -589,27 +548,11 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   return null
 }
 
-function cardCycle(transactionDate: string, billingDay: number, dueDay: number): Pick<EntryDraft, 'billDate' | 'dueDate'> {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(transactionDate)
-  if (!match) return { billDate: '', dueDate: '' }
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const billOffset = day <= billingDay ? 0 : 1
-  const dueOffset = billOffset + (dueDay <= billingDay ? 1 : 0)
-  const dateAtDay = (offset: number, targetDay: number) => {
-    const targetMonth = new Date(year, month - 1 + offset, 1)
-    const lastDay = new Date(targetMonth.getFullYear(), targetMonth.getMonth() + 1, 0).getDate()
-    const clampedDay = Math.min(Math.max(targetDay, 1), lastDay)
-    return `${targetMonth.getFullYear()}-${String(targetMonth.getMonth() + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`
-  }
-  return { billDate: dateAtDay(billOffset, billingDay), dueDate: dateAtDay(dueOffset, dueDay) }
-}
-
+/** Card purchases are left out here. They count through the card bill line in the month the bill is due. */
 function pendingDues(lines: Line[]): number {
   const open = new Set(['pending', 'partial', 'overdue', 'upcoming'])
   return lines.reduce((sum, line) => {
-    if (line.positive || line.type === 'Receivable' || !open.has(line.status)) return sum
+    if (line.positive || line.type === 'Receivable' || line.type === 'Card expense' || !open.has(line.status)) return sum
     const paid = line.edit && 'amountPaid' in line.edit ? Number(line.edit.amountPaid) : 0
     return sum + Math.max(0, Number(line.amount) - paid)
   }, 0)
@@ -619,12 +562,36 @@ function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], 
   const monthKey = month.slice(0, 7)
   const within = (date: string | null) => Boolean(date && date.startsWith(monthKey))
   const lines: Line[] = []
+  const cardPayments = payments.flatMap((payment) => {
+    const cardId = statements.find((item) => item.id === payment.statementId)?.cardId
+    return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
+  })
+  const balances = cardPurchaseBalances(expenses, cardPayments)
+  for (const bill of cardBillsDue(expenses, cardPayments, monthKey)) {
+    lines.push({
+      key: `card-due-${bill.cardId}-${bill.dueDate}`,
+      type: 'Card bill due',
+      description: `Bill dated ${bill.billDate}`,
+      person: '',
+      who: cards.find((card) => card.id === bill.cardId)?.name ?? '',
+      amount: bill.amount,
+      bill: bill.billDate,
+      due: bill.dueDate,
+      status: bill.dueDate < todayIso() ? 'overdue' : bill.partial ? 'partial' : 'pending',
+      sortAt: '',
+      positive: false,
+      edit: null,
+      locked: 'This is the unpaid total of the card purchases on this bill.',
+      draft: emptyDraft('Card bill payment', bill.dueDate),
+    })
+  }
   for (const expense of expenses) {
-    if (!within(expense.billingDate) && !within(expense.dueDate)) continue
+    if (!expenseInMonth(expense, monthKey)) continue
     const card = expense.paymentMethod === 'credit_card'
     const cardName = cards.find((item) => item.id === expense.cardId)?.name ?? ''
     const accountName = accounts.find((account) => account.id === expense.accountId)?.name ?? ''
-    const expenseDraft = emptyDraft(card ? 'Card expense' : expense.name, expense.billingDate)
+    const expenseDraft = emptyDraft(card ? 'Card expense' : expense.name, card ? purchaseDateOf(expense) : expense.billingDate)
+    if (card) expenseDraft.billDate = expense.billingDate
     expenseDraft.amount = expense.amount
     expenseDraft.notes = distinctNote(expense.notes, expense.name)
     expenseDraft.dueDate = expense.dueDate ?? ''
@@ -643,7 +610,7 @@ function buildLines(month: string, expenses: ExpenseRow[], income: IncomeRow[], 
       amount: expense.amount,
       bill: card ? expense.billingDate : '',
       due: expense.dueDate ?? '',
-      status: expense.status,
+      status: card && balances.get(expense.id) === 0n ? 'paid' : expense.status,
       sortAt: expense.updatedAt,
       positive: false,
       edit: { table: 'expense', id: expense.id, amountPaid: expense.amountPaid },
@@ -824,7 +791,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     const card = cards.find((item) => item.name.toLowerCase() === draft.card.toLowerCase())
     if (!card) throw new Error('Choose an existing card. Add cards in Settings.')
     if (kind === 'Card Bill Payment') {
-      const statementId = await api.saveStatement({ cardId: card.id, statementDate: date, dueDate: draft.dueDate || date, totalDue: amount, minimumDue: '0', reference: draft.statementRef })
+      const statementId = await api.saveStatement({ cardId: card.id, statementDate: date, dueDate: date, totalDue: amount, minimumDue: '0', reference: draft.statementRef })
       const accountId = await ensureAccount(accounts, draft.account)
       await api.payStatement(statementId, amount, date, accountId)
       return
@@ -839,6 +806,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
       personName: draft.person || null,
       amount,
       paymentMethod: 'credit_card',
+      purchaseDate: date,
       billingDate: draft.billDate || date,
       dueDate: draft.dueDate,
       notes: draft.notes,
