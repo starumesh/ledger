@@ -88,7 +88,6 @@ create index if not exists income_investment_idx on public.income_entries (inves
 create or replace function public.add_investment_categories()
 returns trigger
 language plpgsql
-security definer
 set search_path = public
 as $fn$
 begin
