@@ -33,7 +33,7 @@ type Line = {
 const TABLE_COLUMNS = [
   { id: 'type', label: 'Type' },
   { id: 'description', label: 'Description' },
-  { id: 'person', label: 'Person' },
+  { id: 'person', label: 'Person / Vendor' },
   { id: 'party', label: 'Account / card / loan' },
   { id: 'amount', label: 'Amount' },
   { id: 'bill', label: 'Bill date' },
@@ -503,7 +503,7 @@ function KindField({ value, onChange }: { value: string; onChange: (type: string
           </ul>
         )}
       </Field>
-      <p className="hint">Choose an expense type to select an account or card. You can also link an expense to a person.</p>
+      <p className="hint">Choose an expense type to select an account or card. You can also link an expense to a person or vendor.</p>
     </>
   )
 }
@@ -623,7 +623,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   if (field === 'person') {
     const names = [...new Set([...directoryPeople.map((person) => person.name), ...people.map((person) => person.personName)])]
     const required = canonicalType(draft.type) === 'Receivable'
-    return <Field label={required ? 'Person' : 'Person (optional)'}><input list="entry-people" value={draft.person} placeholder={names.length ? 'Choose or type a name' : 'Type a name'} onChange={(event) => set({ person: event.target.value })} /><datalist id="entry-people">{names.map((name) => <option key={name} value={name} />)}</datalist><p className="hint">Choose an existing person or type a new name; new names are saved when you add the entry.</p></Field>
+    return <Field label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'}><input list="entry-people" value={draft.person} placeholder={names.length ? 'Choose or type a name' : 'Type a name'} onChange={(event) => set({ person: event.target.value })} /><datalist id="entry-people">{names.map((name) => <option key={name} value={name} />)}</datalist><p className="hint">Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.</p></Field>
   }
   if (field === 'receivable') return (
     <Field label="Receivable">
@@ -969,7 +969,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     return
   }
   if (kind === 'Receivable') {
-    if (!draft.person.trim()) throw new Error('Enter a person for this receivable.')
+    if (!draft.person.trim()) throw new Error('Enter a person or vendor for this receivable.')
     const accountId = await ensureAccount(accounts, draft.account)
     const receivableEdit = editing?.table === 'receivable' ? people.find((person) => person.id === editing.id) : undefined
     if (receivableEdit && Number(amount) < Number(receivableEdit.amountRepaid)) throw new Error('Amount lent cannot be less than repayments already received.')

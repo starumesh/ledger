@@ -202,7 +202,7 @@ export function validateEntry(draft: EntryDraft): string[] {
   if (!/^\d+(\.\d{1,2})?$/.test(draft.amount.trim()) || Number(draft.amount) <= 0) errors.push('Enter an amount.')
   if (kind === 'Loan EMI' && !draft.loan) errors.push('Choose a loan.')
   if ((kind === 'Card Expense' || kind === 'Card Bill Payment') && !draft.card.trim()) errors.push('Enter a card name.')
-  if (kind === 'Receivable' && !draft.person.trim()) errors.push('Enter a person.')
+  if (kind === 'Receivable' && !draft.person.trim()) errors.push('Enter a person or vendor.')
   if (kind === 'Repayment Received') {
     if (!draft.receivable) errors.push('Choose the receivable this repayment settles.')
   }

@@ -86,7 +86,7 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
           ['settings-widgets', 'Dashboard'],
           ['settings-categories', 'Categories'],
           ['settings-accounts', 'Accounts'],
-          ['settings-directory', 'Cards, people & loans'],
+          ['settings-directory', 'Cards, people / vendors & loans'],
           ['settings-import', 'Data'],
         ].map(([id, label]) => <button key={id} type="button" onClick={() => goToSection(id)}>{label}</button>)}
       </nav>
@@ -213,7 +213,7 @@ export function Settings({ profile, money, onProfile }: { profile: Profile; mone
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-directory">
-        <summary><SectionIcon name="card" /><span><strong>Cards, people & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person', 'people')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
+        <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
         <div className="settings-disclosure-content">
       <Directory
         money={money}
@@ -357,20 +357,20 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
           </tbody>
         </table>
       </div>
-      <h3>People <span>{people.length}</span></h3>
+      <h3>People / Vendors <span>{people.length}</span></h3>
       <div className="ledger-table">
         <table>
           <thead><tr><th>Name</th><th className="actions-head"></th></tr></thead>
           <tbody>
             {people.map((person) => (
               <tr key={person.id}>
-                <td>{editPerson === person.id ? <input className="inline-input" aria-label="Person name" value={personName} onChange={(event) => setPersonName(event.target.value)} /> : person.name}</td>
+                <td>{editPerson === person.id ? <input className="inline-input" aria-label="Person or vendor name" value={personName} onChange={(event) => setPersonName(event.target.value)} /> : person.name}</td>
                 <td>
                   <div className="row-actions">
                     {editPerson === person.id
-                      ? <button type="button" className="edit-icon" aria-label="Save person" onClick={() => api.savePerson({ id: person.id, name: personName }).then(async () => { setEditPerson(''); onPeople(await api.listPeople()); onInfo('Person updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
-                      : <Pencil label="Edit person" onClick={() => { setEditPerson(person.id); setPersonName(person.name) }} />}
-                    <Trash label="Delete person" confirm={confirm === person.id} onAsk={() => onConfirm(person.id)} onConfirm={() => api.deletePerson(person.id).then(async () => { onConfirm(''); onPeople(await api.listPeople()); onInfo('Person deleted.') }).catch(fail)} />
+                      ? <button type="button" className="edit-icon" aria-label="Save person or vendor" onClick={() => api.savePerson({ id: person.id, name: personName }).then(async () => { setEditPerson(''); onPeople(await api.listPeople()); onInfo('Person / vendor updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
+                      : <Pencil label="Edit person or vendor" onClick={() => { setEditPerson(person.id); setPersonName(person.name) }} />}
+                    <Trash label="Delete person or vendor" confirm={confirm === person.id} onAsk={() => onConfirm(person.id)} onConfirm={() => api.deletePerson(person.id).then(async () => { onConfirm(''); onPeople(await api.listPeople()); onInfo('Person / vendor deleted.') }).catch(fail)} />
                   </div>
                 </td>
               </tr>
