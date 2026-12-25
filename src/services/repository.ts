@@ -500,6 +500,23 @@ export async function listExpensePayments(): Promise<{ expenseId: string; accoun
   }))
 }
 
+export type RecordedPayment = { id: string; accountId: string; amount: string; paymentDate: string; notes: string }
+
+/** The payments saved against one expense, or the repayments saved against one receivable. */
+export async function listRecordedPayments(kind: 'expense' | 'receivable', id: string): Promise<RecordedPayment[]> {
+  const { data, error } = kind === 'expense'
+    ? await db().from('expense_payments').select('id, account_id, amount, payment_date').eq('expense_id', id)
+    : await db().from('receivable_repayments').select('id, account_id, amount, payment_date, notes').eq('receivable_id', id)
+  if (error) throw mapSupabaseError(error)
+  return (data ?? []).map((row) => ({ id: row.id, accountId: row.account_id, amount: String(row.amount), paymentDate: row.payment_date, notes: 'notes' in row ? String(row.notes ?? '') : '' }))
+}
+
+export async function deleteRecordedPayments(kind: 'expense' | 'receivable', ids: string[]): Promise<void> {
+  if (!ids.length) return
+  const { error } = await db().from(kind === 'expense' ? 'expense_payments' : 'receivable_repayments').delete().in('id', ids)
+  if (error) throw mapSupabaseError(error)
+}
+
 export async function listIncome(): Promise<IncomeRow[]> {
   const { data, error } = await db().from('income_v').select('*').order('expected_date', { ascending: false })
   if (error) throw mapSupabaseError(error)

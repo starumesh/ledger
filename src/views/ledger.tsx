@@ -107,10 +107,11 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
+  const [notice, setNotice] = useState<{ text: string; undo: () => Promise<void> } | null>(null)
 
   const load = () => {
     setError('')
-    Promise.all([
+    return Promise.all([
       api.monthReport(month),
       api.listExpenses(),
       api.listIncome(),
@@ -154,7 +155,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     localStorage.setItem('ledger-columns-v2', JSON.stringify(columns))
   }, [columns])
 
-  useEffect(load, [month])
+  useEffect(() => { void load() }, [month])
 
   const saveOpening = async () => {
     const amount = openingDraft.trim()
@@ -220,13 +221,30 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
     setDraft(next)
   }
 
-  const updateIncomeStatus = async (line: Line, status: 'expected' | 'received' | 'delayed') => {
+  /** Runs a status change from the list, then offers to undo it. */
+  const changeStatus = async (key: string, change: () => Promise<{ text: string; undo: () => Promise<void> } | null>) => {
+    if (statusBusyKey) return
+    setStatusBusyKey(key)
+    setError('')
+    const previous = notice
+    setNotice(null)
+    let failure = ''
+    try {
+      setNotice(await change())
+    } catch (err) {
+      failure = err instanceof Error ? err.message : 'Could not update the status.'
+      // A failed undo can be tried again.
+      if (key === 'undo') setNotice(previous)
+    }
+    await load()
+    if (failure) setError(failure)
+    setStatusBusyKey('')
+  }
+
+  const updateIncomeStatus = (line: Line, status: 'expected' | 'received' | 'delayed') => {
     const income = line.incomeRecord
     if (!income) return
-    setStatusBusyKey(line.key)
-    setError('')
-    try {
-      await api.saveIncome({
+    const write = (status: 'expected' | 'received' | 'delayed') => api.saveIncome({
         id: income.id,
         source: income.source,
         description: income.description ?? '',
@@ -240,17 +258,48 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
         actualDate: status === 'received' ? (income.actualDate || todayIso()) : null,
         ledgerKind: income.ledgerKind,
       })
-      load()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the status.')
-    } finally {
-      setStatusBusyKey('')
-    }
+    // Income past its expected date reads as delayed even when it was saved as expected.
+    const before = income.status === 'delayed' && income.expectedDate < todayIso() ? 'expected' : income.status as 'expected' | 'received' | 'delayed'
+    void changeStatus(line.key, async () => {
+      await write(status)
+      return { text: `${line.type} marked ${status}.`, undo: () => write(before) }
+    })
+  }
+
+  /** Settles what is left on an expense or receivable today, or takes its payments back. */
+  const stepStatus = (line: Line) => {
+    const step = statusStep(line)
+    const edit = line.edit
+    if (!step) return
+    if (step.kind === 'income') return updateIncomeStatus(line, 'received')
+    if (!edit || !('amountPaid' in edit)) return
+    const kind = step.kind
+    const record = (payment: { amount: string; paymentDate: string; accountId: string; notes: string }) => kind === 'expense'
+      ? api.payExpense(edit.id, payment.amount, payment.paymentDate, payment.accountId)
+      : api.repayReceivable(edit.id, payment.amount, payment.paymentDate, payment.accountId, payment.notes)
+    void changeStatus(line.key, async () => {
+      const before = await api.listRecordedPayments(kind, edit.id)
+      if (!step.forward) {
+        await api.deleteRecordedPayments(kind, before.map((payment) => payment.id))
+        return { text: `${line.type} is no longer marked ${line.status}.`, undo: async () => { for (const payment of before) await record(payment) } }
+      }
+      const left = parsePaise(line.amount) - before.reduce((sum, payment) => sum + parsePaise(payment.amount), 0n)
+      if (left <= 0n) return null
+      const accountId = await ensureAccount(accounts, line.draft.account)
+      await record({ amount: formatPaise(left), paymentDate: todayIso(), accountId, notes: '' })
+      const added = (await api.listRecordedPayments(kind, edit.id)).filter((payment) => !before.some((item) => item.id === payment.id)).map((payment) => payment.id)
+      const accountName = accounts.find((account) => account.id === accountId)?.name ?? 'your account'
+      return {
+        text: `${line.type} marked ${kind === 'expense' ? 'paid from' : 'repaid to'} ${accountName}, dated today.`,
+        undo: () => api.deleteRecordedPayments(kind, added),
+      }
+    })
   }
 
   const removeLine = async (line: Line) => {
     const id = line.key.startsWith('card-pay-') ? line.key.slice('card-pay-'.length) : line.key.slice(line.key.indexOf('-') + 1)
     setInlineBusy(true)
+    setNotice(null)
     try {
       if (line.key.startsWith('expense-')) await api.deleteExpense(id)
       else if (line.key.startsWith('income-')) await api.deleteIncome(id)
@@ -307,7 +356,6 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
         <div className="page-head-actions">
           {month !== currentMonthStart() && <button type="button" className="text-btn" onClick={() => onMonth(currentMonthStart())}>This month</button>}
           <MonthNavigator monthStart={month} onMonthChange={onMonth} />
-          <button type="button" className="btn primary add-entry" onClick={startNew}><Icon name="plus" size={18} />Add entry</button>
         </div>
       </header>
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={load}>Retry</button></Banner>}
@@ -368,7 +416,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
               <div className="empty">
                 <span className="kind-icon"><Icon name={lines.length === 0 ? 'receipt' : 'search'} /></span>
                 {lines.length === 0
-                  ? <><h3>No entries for {monthLabel(month)}</h3><p>Add your first one with Add entry, or press N.</p></>
+                  ? <><h3>No entries for {monthLabel(month)}</h3><p>Add your first one with the + button, or press N.</p></>
                   : <><h3>No matching entries</h3><p>Try another filter or search.</p><button type="button" className="text-btn" onClick={() => { setFilter('all'); setSearch('') }}>Show all entries</button></>}
               </div>
             ) : (
@@ -389,7 +437,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                           amount: signed(line),
                           bill: line.bill ? formatDate(line.bill) : '—',
                           due: line.due ? <span className={late ? 'is-late' : ''} title={late ? dueHint(line.due) : undefined}>{formatDate(line.due)}</span> : '—',
-                          status: <LineStatus line={line} busy={statusBusyKey === line.key} onChange={updateIncomeStatus} />,
+                          status: <LineStatus line={line} busy={statusBusyKey !== ''} onChange={updateIncomeStatus} onStep={stepStatus} />,
                         }
                         return <tr key={line.key}>
                           {visible.map((column) => <td key={column.id} className={`col-${column.id}${column.id === 'amount' ? ` num${line.positive ? ' amount-pos' : ''}` : ''}`}>{values[column.id]}</td>)}
@@ -407,13 +455,20 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                       <span>{[line.description ? line.type : '', line.who, line.person].filter(Boolean).join(' · ')}</span>
                     </div>
                     <b className={line.positive ? 'amount-pos' : ''}>{signed(line)}</b>
-                    <div className="mobile-foot"><LineStatus line={line} busy={statusBusyKey === line.key} onChange={updateIncomeStatus} />{line.due && <span>{line.positive ? 'Expected' : 'Due'} {formatDate(line.due)}</span>}{tools(line)}</div>
+                    <div className="mobile-foot"><LineStatus line={line} busy={statusBusyKey !== ''} onChange={updateIncomeStatus} onStep={stepStatus} />{line.due && <span>{!line.positive ? 'Due' : line.status === 'received' ? 'Expected' : 'By'} {formatDate(line.due)}</span>}{tools(line)}</div>
                   </li>)}
                 </ul>
               </>
             )}
           </section>
         </>
+      )}
+      <button type="button" className="add-entry" aria-label="Add entry" title="Add entry (N)" onClick={startNew}><Icon name="plus" size={26} /></button>
+      {notice && (
+        <div className="settings-message" role="status">
+          <Banner tone="ok">{notice.text} <button type="button" className="text-btn" onClick={() => void changeStatus('undo', async () => { await notice.undo(); return null })}>Undo</button></Banner>
+          <button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice(null)}><Icon name="close" size={18} /></button>
+        </div>
       )}
       {open && (
         <div className="sheet-back" onClick={() => setOpen(false)}>
@@ -434,6 +489,7 @@ export function Ledger({ month, onMonth, name, currency, money }: { month: strin
                   setDirectoryPeople(await api.listPeople())
                 }
                 await saveDraft(draft, categories, accounts, cards, loans, people, editing)
+                setNotice(null)
                 setOpen(false)
                 setEditing(null)
                 load()
@@ -519,6 +575,54 @@ function KindField({ value, onChange }: { value: string; onChange: (type: string
   )
 }
 
+function PersonField({ label, value, names, onChange }: { label: string; value: string; names: string[]; onChange: (name: string) => void }) {
+  const [openList, setOpenList] = useState(false)
+  // Every name shows until something is typed, even when the field already holds one.
+  const [typed, setTyped] = useState(false)
+  const [active, setActive] = useState(-1)
+  const query = typed ? value.trim().toLowerCase() : ''
+  const shown = names.filter((name) => name.toLowerCase().includes(query)).sort((left, right) => left.localeCompare(right))
+  const begin = () => { if (!openList) { setTyped(false); setActive(-1); setOpenList(true) } }
+  const choose = (name: string) => { onChange(name); setOpenList(false) }
+  return (
+    <Field label={label}>
+      <input
+        role="combobox"
+        aria-expanded={openList}
+        aria-controls="person-options"
+        aria-autocomplete="list"
+        aria-activedescendant={openList && shown[active] ? `person-option-${active}` : undefined}
+        autoComplete="off"
+        value={value}
+        placeholder={names.length ? 'Choose or type a name' : 'Type a name'}
+        onFocus={begin}
+        onClick={begin}
+        onChange={(event) => { onChange(event.target.value); setTyped(true); setActive(-1); setOpenList(true) }}
+        onBlur={() => setOpenList(false)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            if (!openList) return begin()
+            if (shown.length) setActive((current) => event.key === 'ArrowDown' ? (current + 1) % shown.length : (current <= 0 ? shown.length : current) - 1)
+          } else if (event.key === 'Enter' && openList && shown[active]) {
+            event.preventDefault()
+            choose(shown[active])
+          }
+        }}
+      />
+      {openList && (
+        <ul className="kind-menu" role="listbox" id="person-options" onMouseDown={(event) => event.preventDefault()}>
+          {shown.map((name, index) => (
+            <li key={name}><button type="button" role="option" id={`person-option-${index}`} aria-selected={index === active} tabIndex={-1} ref={(node) => { if (index === active) node?.scrollIntoView({ block: 'nearest' }) }} onClick={() => choose(name)}><Icon name="person" size={18} />{name}</button></li>
+          ))}
+          {shown.length === 0 && <li className="hint">{names.length === 0 && !value.trim() ? 'No saved names yet. Type one to save it with this entry.' : `“${value.trim()}” will be saved as a new name.`}</li>}
+        </ul>
+      )}
+      <p className="hint">Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.</p>
+    </Field>
+  )
+}
+
 function canDelete(line: Line): boolean {
   return line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-')
 }
@@ -540,7 +644,31 @@ function RowTools({ line, confirming, busy, onEdit, onAsk, onCancel, onConfirm }
   )
 }
 
-function LineStatus({ line, busy, onChange }: { line: Line; busy: boolean; onChange: (line: Line, status: 'expected' | 'received' | 'delayed') => void }) {
+type StatusStep = { kind: 'expense' | 'income' | 'receivable'; forward: boolean; label: string }
+
+/** The status an entry can move to from the list. Card and loan entries follow their own payments, so they have none. */
+function statusStep(line: Line): StatusStep | null {
+  if (line.incomeRecord) return line.status === 'received' ? null : { kind: 'income', forward: true, label: 'Mark as received' }
+  if (line.edit?.table === 'expense' && line.draft.paymentMethod !== 'credit_card') {
+    return line.status === 'paid' ? { kind: 'expense', forward: false, label: 'Mark as not paid' } : { kind: 'expense', forward: true, label: 'Mark as paid' }
+  }
+  if (line.edit?.table === 'receivable') {
+    return line.status === 'repaid' ? { kind: 'receivable', forward: false, label: 'Mark as not repaid' } : { kind: 'receivable', forward: true, label: 'Mark as repaid' }
+  }
+  return null
+}
+
+function LineStatus({ line, busy, onChange, onStep }: { line: Line; busy: boolean; onChange: (line: Line, status: 'expected' | 'received' | 'delayed') => void; onStep: (line: Line) => void }) {
+  const step = statusStep(line)
+  return (
+    <span className="status-cell">
+      <StatusValue line={line} busy={busy} onChange={onChange} />
+      {step && <button type="button" className={`edit-icon status-step${step.forward ? '' : ' is-back'}`} aria-label={`${step.label}: ${line.description || line.type}`} title={step.label} disabled={busy} onClick={() => onStep(line)}><Icon name={step.forward ? 'arrow' : 'undo'} size={17} /></button>}
+    </span>
+  )
+}
+
+function StatusValue({ line, busy, onChange }: { line: Line; busy: boolean; onChange: (line: Line, status: 'expected' | 'received' | 'delayed') => void }) {
   if (line.incomeRecord) {
     return (
       <select
@@ -634,7 +762,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   if (field === 'person') {
     const names = [...new Set([...directoryPeople.map((person) => person.name), ...people.map((person) => person.personName)])]
     const required = canonicalType(draft.type) === 'Receivable'
-    return <Field label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'}><input list="entry-people" value={draft.person} placeholder={names.length ? 'Choose or type a name' : 'Type a name'} onChange={(event) => set({ person: event.target.value })} /><datalist id="entry-people">{names.map((name) => <option key={name} value={name} />)}</datalist><p className="hint">Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.</p></Field>
+    return <PersonField label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'} value={draft.person} names={names} onChange={(person) => set({ person })} />
   }
   if (field === 'receivable') return (
     <Field label="Receivable">
