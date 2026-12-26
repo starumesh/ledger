@@ -144,7 +144,7 @@ Each screen makes one request for its entries, from `src/services/screens.ts`. T
 - Until `20261231180000_lighter_loading.sql` has been run, the app reads every entry as before.
 - The Ledger keeps the months already looked at until something changes, so that going back to one shows it at once. It then checks for newer entries.
 
-A request returns at most 1,000 rows. Lists that keep growing are read with `everyRow` in `src/services/repository.ts`, which asks until it has them all.
+A request returns at most 1,000 rows. Lists that keep growing are read with `everyRow` in `src/services/data/client.ts`, which asks until it has them all.
 
 ## Analytics
 

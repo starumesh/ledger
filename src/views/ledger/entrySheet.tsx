@@ -1,0 +1,162 @@
+import { useState } from 'react'
+import { AppError, plainError } from '../../services/errors'
+import { NEW_INVESTMENT, defaultStatus, entryOptions, investmentEntry, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
+import { Button, Field, FormError } from '../../components/ui'
+import { Icon } from '../../components/icons'
+import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
+import { canRepeat, loanAlreadyRepeating, everyLabel, whereToManage, type Cadence } from '../../domain/recurring'
+import { RepeatsField } from '../scheduleFields'
+import { todayIso } from '../../lib/format'
+import * as api from '../../services/repository'
+import type { LedgerData } from '../../services/screens'
+import type { EditTarget, Line } from './lines'
+import { createHolding, holdingsFor } from './holdings'
+import { leftToPay, saveDraft } from './saveEntry'
+import { DraftField, ENTRY_FIELD_ORDER, KindField, OPTIONAL } from './entryFields'
+
+export type Notice = { text: string; undo?: () => Promise<void> }
+
+/** What the form opens with. `editing` is null for a new entry. */
+export type EntryStart = { draft: EntryDraft; editing: EditTarget | null }
+
+/** The form for adding or editing an entry. It starts from `start` once, so it needs a new key to start over. */
+export function EntrySheet({ start, data, editedLine, canChoose, currency, money, onStart, onSaved, onClose }: {
+  start: EntryStart
+  data: Pick<LedgerData, 'categories' | 'accounts' | 'cards' | 'loans' | 'receivables' | 'people' | 'receivableNames' | 'investments' | 'marks'>
+  editedLine: Line | undefined
+  canChoose: boolean
+  currency: string
+  money: (value: string) => string
+  /** A save has begun. */
+  onStart: () => void
+  onSaved: (notice: Notice | null) => void
+  onClose: () => void
+}) {
+  const { categories, accounts, cards, loans, marks, receivables: people } = data
+  const { editing } = start
+  const [draft, setDraft] = useState(start.draft)
+  const [formErrors, setFormErrors] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [repeat, setRepeat] = useState(false)
+  const [repeatUntil, setRepeatUntil] = useState('')
+  const [repeatEvery, setRepeatEvery] = useState<Cadence>('monthly')
+  /** The id a new entry will be saved under. It stays the same when a failed save is tried again. */
+  const [newId] = useState(() => crypto.randomUUID())
+  /** What a save added before it failed, so that trying again does not add it twice. */
+  const [addedNames, setAddedNames] = useState<string[]>([])
+  const [newerInvestments, setNewerInvestments] = useState<Investment[] | null>(null)
+  /** Null while the database cannot store investments yet. */
+  const investments = newerInvestments ?? data.investments
+  /** Everyone an entry has been saved with, for choosing from. */
+  const peopleNames = [...data.people.map((person) => person.name), ...data.receivableNames, ...addedNames]
+
+  const options = entryOptions(categories)
+  /** A type picked from the list brings its flow. A typed one takes the flow of the option it names, if any. */
+  const chooseType = (type: string, picked?: Flow) => {
+    const flow = picked ?? options.find((option) => option.name.toLowerCase() === type.trim().toLowerCase())?.flow ?? (editing ? draft.flow : '')
+    const sameKind = resolveType(type, flow) === resolveType(draft.type, draft.flow)
+    // An entry can carry a category that differs from its type. Picking another type replaces it.
+    const category = picked !== undefined && type !== draft.type ? '' : draft.category
+    // The holding is kept only while the entry is still about the same kind of investment.
+    const keepsHolding = type === draft.type || (investmentEntry(type, flow) !== null && investmentEntry(type, flow) === investmentEntry(draft.type, draft.flow) && investmentKindOf(type) === investmentKindOf(draft.type))
+    const own = holdingsFor(investments ?? [], type).own
+    const holding = keepsHolding ? draft.investment : !editing && investmentEntry(type, flow) === 'paid-in' && own.length === 1 ? own[0].id : ''
+    setDraft({ ...draft, type, flow, category, investment: holding, investmentName: keepsHolding ? draft.investmentName : '', investmentIncluded: keepsHolding ? draft.investmentIncluded : '', status: sameKind ? draft.status : defaultStatus(type, flow) })
+  }
+
+  const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => (field !== 'investment' || investments !== null) && (field !== 'actualDate' || draft.status !== 'paid' || leftToPay(draft, editing) > 0n))
+  const repeatable = marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
+  const repeatingLoan = repeat && repeatEvery === 'monthly' ? loanAlreadyRepeating(loans, draft) : undefined
+  const extraFields = fields.filter((field) => OPTIONAL.has(field))
+  const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
+
+  return (
+    <div className="sheet-back" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={editing ? 'Edit entry' : 'Add entry'} onClick={(event) => event.stopPropagation()}>
+        <header className="entry-sheet-heading"><div><h2>{editing ? 'Edit entry' : 'Add entry'}</h2><p>{editing ? 'Update the linked record, amount, or dates.' : 'Choose a type to see the relevant fields.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
+        <form className="entry-form" onSubmit={async (event) => {
+          event.preventDefault()
+          const errors = validateEntry(draft)
+          if (draft.status === 'paid' && fields.includes('actualDate') && draft.actualDate > todayIso()) errors.push('The paid date cannot be in the future.')
+          const repeats = repeat && repeatable
+          if (repeats && fields.includes('account') && !draft.account && accounts.filter((account) => account.enabled).length > 1) errors.push('Choose the account, so that it can repeat.')
+          if (repeats && repeatUntil && repeatUntil < (draft.dueDate || draft.date)) errors.push('Choose an end date after the date of this entry.')
+          setFormErrors(errors)
+          if (errors.length || busy) return
+          setBusy(true)
+          onStart()
+          try {
+            const personName = draft.person.trim()
+            const personExists = peopleNames.some((name) => name.toLowerCase() === personName.toLowerCase())
+            if (personName && !personExists) {
+              await api.savePerson({ name: personName })
+              setAddedNames([...addedNames, personName])
+            }
+            let saved = draft
+            if (draft.investment === NEW_INVESTMENT) {
+              const same = sameHolding(investments ?? [], investmentKindOf(draft.type) ?? 'other', draft.investmentName)
+              if (same) throw new AppError(`You already have ${same.name} in Investments. Choose it from the list instead of adding it again.`)
+              const id = await createHolding(draft)
+              // A retry after a failed save must use this holding, not add another.
+              saved = { ...draft, investment: id, investmentName: '' }
+              setDraft(saved)
+              setNewerInvestments(await api.listInvestments())
+            }
+            api.takeSaveNote()
+            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId)
+            let note = api.takeSaveNote()
+            if (repeats && entry && 'table' in entry) {
+              // The entry is already saved, so a failure here must not send the person back to save it twice.
+              try {
+                await api.repeatEntry(entry.table, entry.id, repeatEvery, repeatUntil)
+                note ||= `${saved.notes.trim() || saved.type.trim()} will be added ${everyLabel(repeatEvery).toLowerCase()} for you to confirm.`
+              } catch (err) {
+                console.error('Repeating an entry failed', err)
+                note = 'The entry was saved, but it was not set to repeat. Edit it to try again.'
+              }
+            }
+            onSaved(entry && 'undo' in entry ? entry : note ? { text: note } : null)
+          } catch (err) {
+            const message = plainError(err, 'Could not save the entry.')
+            setFormErrors([message])
+          } finally {
+            setBusy(false)
+          }
+        }}>
+          <FormError errors={formErrors} />
+          <div className="entry-field entry-field-type"><KindField value={draft.type} flow={draft.flow} options={options} onChange={chooseType} /></div>
+          <div className="entry-primary-grid">
+            {primaryFields.map((field) => (
+              <div key={field} className={`entry-field entry-field-${field}`}>
+                <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={setDraft} />
+              </div>
+            ))}
+          </div>
+          {editing && extraFields.length > 0 && (
+            <details className="entry-details">
+              <summary>Additional details</summary>
+              <div className="entry-secondary-grid">
+                {extraFields.map((field) => (
+                  <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={setDraft} />
+                ))}
+              </div>
+            </details>
+          )}
+          {repeatable && <div className="entry-repeat">
+            <label className="manual-opening-toggle"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} />Repeat this entry</label>
+            {repeat && <div className="form-grid">
+              {canChoose && <RepeatsField value={repeatEvery} onChange={setRepeatEvery} />}
+              <Field label="End date (optional)"><input type="date" value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></Field>
+            </div>}
+            {repeat && <p className="hint">{repeatingLoan
+              ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
+              : `A new entry is added ${everyLabel(repeatEvery).toLowerCase()} from its date for you to confirm, up to the end date if you set one.`}</p>}
+          </div>}
+          {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
+          {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
+          <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add entry'}</Button></div>
+        </form>
+      </div>
+    </div>
+  )
+}

@@ -9,7 +9,8 @@ import { accountTotals, billedInMonth, withCardStatements } from '../src/domain/
 import { todayIso } from '../src/lib/format'
 import { loadPotData } from '../src/services/potData'
 import { loadInsights, loadInvestmentActivity, loadLedger } from '../src/services/screens'
-import { buildDeck, buildLines } from '../src/views/ledger'
+import { buildDeck } from '../src/views/ledger/deck'
+import { buildLines } from '../src/views/ledger/lines'
 import { loadReminders } from '../src/views/reminders'
 
 /** Every screen is loaded twice from the same random entries: in one request, and by reading everything. Both must show the same. */

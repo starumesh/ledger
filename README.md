@@ -71,8 +71,8 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 
 ## Layout
 
-- `src/views` screens
-- `src/services` Supabase client, errors, and repository
+- `src/views` screens. The Ledger screen is a folder: `index.tsx` holds it together, and its parts are the entry form, the activity list, the cards at the top, and how a month's lines are worked out
+- `src/services` Supabase client, errors, and `repository.ts`, which gathers what is read and written. The code is in `src/services/data`, a file for each feature
 - `src/domain` rounding and date bounds used by tests and by the analytics date picker
 - `supabase/migrations` schema, functions, and RLS
 - `supabase/functions/username-signup` and `username-login` server-side username accounts

@@ -1,0 +1,276 @@
+import { emptyDraft, type EntryDraft } from '../../domain/ledger'
+import { cardBillsDue, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPurchase } from '../../domain/cardPurchase'
+import { formatPaise, parsePaise } from '../../domain/money'
+import { formatDate, todayIso } from '../../lib/format'
+import type { IncomeRow } from '../../services/repository'
+import type { LedgerData } from '../../services/screens'
+
+export type EditTarget = { table: 'expense' | 'income' | 'receivable'; id: string; amountPaid: string } | { table: 'card-payment'; id: string }
+
+export type Line = {
+  key: string
+  type: string
+  description: string
+  person: string
+  who: string
+  amount: string
+  bill: string
+  due: string
+  status: string
+  sortAt: string
+  positive: boolean
+  edit: EditTarget | null
+  locked: string | null
+  draft: EntryDraft
+  incomeRecord?: IncomeRow
+  /** The card whose bill this line is. */
+  billCard?: string
+  /** Set on an entry that repeats every month. 'waiting' until the person confirms it. */
+  recurring?: 'waiting' | 'repeats'
+  /** The uploaded statement this line comes from. */
+  upload?: string
+  /** Amounts shown with the description, kept apart so that they can be hidden. */
+  figures?: { label: string; amount: string }[]
+}
+
+const UNPAID = new Set(['pending', 'partial', 'overdue', 'upcoming'])
+
+/** Card purchases are left out here. They count through the card bill line in the month the bill is due. */
+export function stillToPay(line: Line): number {
+  if (line.positive || line.type === 'Receivable' || line.type === 'Card expense' || !UNPAID.has(line.status)) return 0
+  const paid = line.edit && 'amountPaid' in line.edit ? Number(line.edit.amountPaid) : 0
+  return Math.max(0, Number(line.amount) - paid)
+}
+
+export function pendingDues(lines: Line[]): number {
+  return lines.reduce((sum, line) => sum + stillToPay(line), 0)
+}
+
+/** `billed` has the card purchases together with what uploaded statements add to them. */
+export function buildLines(month: string, { expenses, income, emis, receivables, cards, loans, accounts, cardPayments, billPayments, links, marks, addedBy, ...data }: LedgerData, billed: CardPurchase[]): Line[] {
+  const uploads = data.uploads ?? []
+  const monthKey = month.slice(0, 7)
+  const within = (date: string | null) => Boolean(date && date.startsWith(monthKey))
+  const lines: Line[] = []
+  const recurring = (mark: boolean | undefined, open: boolean) => mark === undefined ? undefined : mark && open ? 'waiting' as const : 'repeats' as const
+  const balances = cardPurchaseBalances(billed, cardPayments)
+  const monthUploads = uploads.filter((upload) => upload.month === month)
+  const billUpload = (cardId: string) => monthUploads.find((upload) => upload.kind === 'card' && upload.cardId === cardId)
+  const unpaidBills = cardBillsDue(billed, cardPayments, monthKey)
+  // A paid bill has no line of its own, but its statement stays listed so that it can be removed.
+  const paidBills = monthUploads.flatMap((upload) => upload.kind === 'card' && !unpaidBills.some((bill) => bill.cardId === upload.cardId)
+    ? [{ cardId: upload.cardId, billDate: upload.statementDate, dueDate: upload.dueDate, amount: upload.amountDue, partial: false, paid: true }]
+    : [])
+  for (const bill of [...unpaidBills.map((bill) => ({ ...bill, paid: false })), ...paidBills]) {
+    const upload = billUpload(bill.cardId)
+    lines.push({
+      key: `card-due-${bill.cardId}-${bill.dueDate}`,
+      type: 'Card bill due',
+      description: upload ? `From statement dated ${formatDate(upload.kind === 'card' ? upload.statementDate : bill.billDate)}` : `Bill dated ${formatDate(bill.billDate)}`,
+      person: '',
+      who: cards.find((card) => card.id === bill.cardId)?.name ?? '',
+      amount: bill.amount,
+      bill: bill.billDate,
+      due: bill.dueDate,
+      status: bill.paid ? 'paid' : bill.dueDate < todayIso() ? 'overdue' : bill.partial ? 'partial' : 'pending',
+      sortAt: upload?.updatedAt ?? '',
+      positive: false,
+      edit: null,
+      locked: 'This is the unpaid total of the card purchases on this bill.',
+      draft: emptyDraft('Card bill payment', bill.dueDate),
+      billCard: bill.cardId,
+      upload: upload?.id,
+      figures: upload?.kind === 'card' && upload.outstanding ? [{ label: 'Outstanding', amount: upload.outstanding }] : undefined,
+    })
+  }
+  for (const upload of monthUploads) {
+    if (upload.kind !== 'account') continue
+    const net = parsePaise(upload.received) - parsePaise(upload.spent)
+    lines.push({
+      key: `statement-${upload.id}`,
+      type: 'Account statement',
+      description: '',
+      person: '',
+      who: accounts.find((account) => account.id === upload.accountId)?.name ?? '',
+      amount: formatPaise(net < 0n ? -net : net),
+      bill: '',
+      due: '',
+      status: 'recorded',
+      sortAt: upload.updatedAt,
+      positive: net >= 0n,
+      edit: null,
+      locked: 'These totals come from an uploaded statement.',
+      draft: emptyDraft(),
+      upload: upload.id,
+      figures: [{ label: 'Spent', amount: upload.spent }, { label: 'Received', amount: upload.received }],
+    })
+  }
+  for (const expense of expenses) {
+    if (!expenseInMonth(expense, monthKey)) continue
+    const card = expense.paymentMethod === 'credit_card'
+    const cardName = cards.find((item) => item.id === expense.cardId)?.name ?? ''
+    const accountName = accounts.find((account) => account.id === expense.accountId)?.name ?? ''
+    const expenseDraft = emptyDraft(card ? 'Card expense' : expense.name, card ? purchaseDateOf(expense) : expense.billingDate)
+    if (card) expenseDraft.billDate = expense.billingDate
+    expenseDraft.flow = card ? '' : 'expense'
+    expenseDraft.amount = expense.amount
+    expenseDraft.notes = distinctNote(expense.notes, expense.name)
+    expenseDraft.dueDate = expense.dueDate ?? ''
+    expenseDraft.status = expense.status
+    expenseDraft.paymentMethod = expense.paymentMethod
+    expenseDraft.account = expense.accountId ?? ''
+    expenseDraft.card = cardName
+    expenseDraft.person = expense.personName ?? ''
+    const expenseLink = links?.expenses.get(expense.id)
+    expenseDraft.investment = expenseLink?.investmentId ?? ''
+    expenseDraft.investmentIncluded = !expenseLink ? '' : expenseLink.included ? 'yes' : 'no'
+    expenseDraft.category = expense.categoryName === expense.name ? '' : expense.categoryName
+    lines.push({
+      key: `expense-${expense.id}`,
+      type: card ? 'Card expense' : expense.name,
+      description: expenseDraft.notes,
+      person: expense.personName ?? '',
+      who: card ? cardName : accountName,
+      amount: expense.amount,
+      bill: card ? expense.billingDate : '',
+      due: expense.dueDate ?? '',
+      status: card && balances.get(expense.id) === 0n ? 'paid' : expense.status,
+      sortAt: expense.updatedAt,
+      positive: false,
+      edit: { table: 'expense', id: expense.id, amountPaid: expense.amountPaid },
+      locked: null,
+      recurring: recurring(marks?.expenses.get(expense.id), Number(expense.amountPaid) === 0),
+      draft: expenseDraft,
+    })
+  }
+  for (const entry of income) {
+    if (!within(entry.expectedDate) && !within(entry.actualDate)) continue
+    const incomeDraft = emptyDraft(entry.source, entry.expectedDate)
+    incomeDraft.flow = 'income'
+    incomeDraft.amount = entry.actualAmount ?? entry.expectedAmount
+    incomeDraft.source = ''
+    incomeDraft.notes = distinctNote(entry.notes || entry.description, entry.source)
+    incomeDraft.status = entry.status === 'received' ? 'paid' : entry.status
+    incomeDraft.actualDate = entry.actualDate ?? ''
+    incomeDraft.account = entry.accountId ?? ''
+    const incomeLink = links?.income.get(entry.id)
+    incomeDraft.investment = incomeLink?.investmentId ?? ''
+    incomeDraft.investmentIncluded = !incomeLink ? '' : incomeLink.included ? 'yes' : 'no'
+    const incomeAccount = accounts.find((account) => account.id === entry.accountId)?.name ?? ''
+    lines.push({
+      key: `income-${entry.id}`,
+      type: entry.source,
+      description: incomeDraft.notes,
+      person: '',
+      who: incomeAccount,
+      amount: incomeDraft.amount,
+      bill: '',
+      due: entry.expectedDate,
+      status: entry.status,
+      sortAt: entry.updatedAt,
+      positive: true,
+      edit: { table: 'income', id: entry.id, amountPaid: '0' },
+      locked: null,
+      recurring: recurring(marks?.income.get(entry.id), entry.status !== 'received'),
+      draft: incomeDraft,
+      incomeRecord: entry,
+    })
+  }
+  for (const emi of emis) {
+    lines.push({
+      key: `emi-${emi.id}`,
+      type: 'Loan EMI',
+      description: emi.lender === emi.loanName ? '' : emi.lender,
+      person: '',
+      who: emi.loanName,
+      amount: emi.emiAmount,
+      bill: '',
+      due: emi.dueDate,
+      status: emi.status,
+      sortAt: '',
+      positive: false,
+      edit: null,
+      locked: 'This EMI comes from the loan schedule.',
+      draft: emptyDraft('Loan EMI', emi.dueDate),
+    })
+  }
+  for (const receivable of receivables) {
+    if (!within(receivable.dateLent) && !within(receivable.expectedRepaymentDate)) continue
+    const receivableDraft = emptyDraft('Receivable', receivable.dateLent)
+    receivableDraft.amount = receivable.amountLent
+    receivableDraft.person = receivable.personName
+    receivableDraft.account = receivable.accountId
+    receivableDraft.dueDate = receivable.expectedRepaymentDate ?? ''
+    receivableDraft.notes = receivable.notes ?? ''
+    receivableDraft.status = receivable.status
+    lines.push({
+      key: `receivable-${receivable.id}`,
+      type: 'Receivable',
+      description: distinctNote(receivable.notes, receivable.personName),
+      person: receivable.personName,
+      who: accounts.find((account) => account.id === receivable.accountId)?.name ?? '',
+      amount: receivable.amountLent,
+      bill: '',
+      due: receivable.expectedRepaymentDate ?? '',
+      status: receivable.status,
+      sortAt: receivable.updatedAt,
+      positive: false,
+      edit: { table: 'receivable', id: receivable.id, amountPaid: receivable.amountRepaid },
+      locked: null,
+      draft: receivableDraft,
+    })
+  }
+  for (const loan of loans) {
+    if (lines.some((line) => line.who === loan.name && line.type === 'Loan EMI')) continue
+    if (!loan.emiStartDate.startsWith(monthKey)) continue
+    lines.push({
+      key: `loan-${loan.id}`,
+      type: 'Loan EMI',
+      description: loan.lender === loan.name ? '' : loan.lender,
+      person: '',
+      who: loan.name,
+      amount: loan.emiAmount,
+      bill: '',
+      due: loan.emiStartDate,
+      status: loan.status,
+      sortAt: '',
+      positive: false,
+      edit: null,
+      locked: 'This EMI comes from the loan schedule.',
+      draft: emptyDraft('Loan EMI', loan.emiStartDate),
+    })
+  }
+  for (const payment of billPayments) {
+    const cardName = cards.find((card) => card.id === payment.cardId)?.name ?? ''
+    const paymentDraft = emptyDraft('Card bill payment', payment.paymentDate)
+    paymentDraft.amount = payment.amount
+    paymentDraft.card = cardName
+    paymentDraft.account = payment.accountId
+    paymentDraft.status = 'paid'
+    lines.push({
+      key: `card-pay-${payment.id}`,
+      type: 'Card bill payment',
+      description: '',
+      person: '',
+      who: cardName,
+      amount: payment.amount,
+      bill: payment.statementDate,
+      due: payment.dueDate,
+      status: 'paid',
+      sortAt: payment.updatedAt,
+      positive: false,
+      edit: { table: 'card-payment', id: payment.id },
+      locked: null,
+      draft: paymentDraft,
+    })
+  }
+  return lines
+    .map((line) => addedBy.has(line.key) ? { ...line, description: [line.description, `Added by ${addedBy.get(line.key)}`].filter(Boolean).join(' · ') } : line)
+    .sort((left, right) => right.sortAt.localeCompare(left.sortAt))
+}
+
+function distinctNote(note: string | null, kind: string): string {
+  const text = (note ?? '').trim()
+  if (!text || text.toLowerCase() === kind.trim().toLowerCase()) return ''
+  return text
+}

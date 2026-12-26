@@ -1,0 +1,297 @@
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { plainError } from '../../services/errors'
+import { emptyDraft } from '../../domain/ledger'
+import { closingShown, nextClosing, type Closing } from '../../domain/closing'
+import type { CardPurchase } from '../../domain/cardPurchase'
+import { Banner, MonthNavigator } from '../../components/ui'
+import { CardDeck, type DeckCard } from '../../components/cardDeck'
+import { Icon } from '../../components/icons'
+import { balanceDate } from '../../domain/monthCards'
+import { formatPaise } from '../../domain/money'
+import { cardHealth } from '../../domain/cardHealth'
+import { withCardStatements } from '../../domain/statements'
+import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
+import { ConfirmList } from '../confirmList'
+import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/reminders'
+import { EmiPaymentSheet, useNewDay, type Reminders } from '../reminders'
+import { CardHealthSheet } from '../cardHealth'
+import { StatementSheet } from '../statementSheet'
+import { currentMonthStart, monthLabel, todayIso, greeting } from '../../lib/format'
+import { widgetShown } from '../../domain/widgets'
+import * as api from '../../services/repository'
+import { loadLedger, type LedgerData } from '../../services/screens'
+import { buildLines, stillToPay, type Line } from './lines'
+import { buildDeck, CreditCardFace, LoanFace, AccountFace, type DeckItem } from './deck'
+import { Activity, type Filter } from './activity'
+import { EntrySheet, type EntryStart, type Notice } from './entrySheet'
+import { BalanceCard, LedgerSkeleton, OpeningBalanceForm, OtherBills } from './overview'
+import { useStatusChanges } from './statusChanges'
+
+/** What is on screen: one month's figures, and what is worked out from them. */
+type Shown = {
+  month: string
+  data: LedgerData
+  /** Card purchases, with what uploaded statements add to them. */
+  billed: CardPurchase[]
+  lines: Line[]
+  deck: DeckItem[]
+  waiting: WaitingEntry[]
+}
+
+function workOut(month: string, data: LedgerData): Shown {
+  const billed = withCardStatements(data.purchases, data.uploads ?? [])
+  return {
+    month, data, billed,
+    lines: buildLines(month, data, billed),
+    deck: buildDeck(month, data, billed),
+    waiting: data.marks ? waitingEntries(data.expenses, data.income, data.marks, data.links, month, todayIso()) : [],
+  }
+}
+
+const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
+
+export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, currency, money }: { paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
+  /** Null until the first month has loaded. */
+  const [shown, setShown] = useState<Shown | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [search, setSearch] = useState('')
+  const [canChoose, setCanChoose] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  // What is open on top of the screen.
+  const [entry, setEntry] = useState<(EntryStart & { key: number }) | null>(null)
+  const [openingEditor, setOpeningEditor] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
+  /** The card whose health is open. */
+  const [healthOf, setHealthOf] = useState<string | null>(null)
+  /** The day this month's recurring entries were last added, so that it is done once a day and not on every load. */
+  const recurringDay = useRef('')
+  const newestLoad = useRef(0)
+  /** The months already looked at since the last change, so that going back to one shows it at once. */
+  const seen = useRef(new Map<string, LedgerData>())
+  const timesOpened = useRef(0)
+
+  /** The ledger still opens if they cannot be added. They are then tried again on the next load. */
+  const addRecurring = async () => {
+    const today = todayIso()
+    if (recurringDay.current === today) return
+    try {
+      await api.addRecurringEntries()
+      recurringDay.current = today
+    } catch (err) {
+      console.error('Adding recurring entries failed', err)
+    }
+  }
+
+  const show = (data: LedgerData) => {
+    const next = workOut(month, data)
+    setShown(next)
+    onReminders(widgetShown(data.widgets, 'reminders') ? dueReminders({ purchases: next.billed, cardPayments: data.cardPayments, cards: data.cards, emis: data.unpaidEmis, today: todayIso() }) : 'off')
+  }
+
+  /**
+   * `asked` is true when the person taps Calculate. Any other load can only blank the projected closing.
+   * `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date.
+   */
+  const load = (asked = false, revisit = false) => {
+    const turn = ++newestLoad.current
+    setError('')
+    if (!revisit) seen.current.clear()
+    return addRecurring().then(() => loadLedger(month)).then((data) => {
+      // A slower, older load must not replace the month or the figures now on screen.
+      if (turn !== newestLoad.current) return
+      seen.current.set(month, data)
+      onClosing((current) => nextClosing(current, month, data.report, asked))
+      show(data)
+    }).catch((err) => {
+      if (turn !== newestLoad.current) return
+      onClosing((current) => current === 'launch' ? current : null)
+      setError(plainError(err))
+    })
+  }
+
+  useEffect(() => { void api.canChooseFrequency().then(setCanChoose) }, [])
+
+  // A month seen before shows at once, and is then checked for changes made on another device.
+  useEffect(() => {
+    const before = seen.current.get(month)
+    if (before) show(before)
+    void load(false, true)
+  }, [month])
+  useNewDay(() => void load())
+
+  const accounts = shown?.data.accounts ?? []
+  const cards = shown?.data.cards ?? []
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo } = useStatusChanges({ accounts, cards, notice, setNotice, setError, load })
+
+  /** Each opening gets a key of its own, so that the form never keeps anything from the time before. */
+  const openEntry = (start: EntryStart) => setEntry({ ...start, key: timesOpened.current += 1 })
+  const edit = (line: Line) => { if (line.edit) openEntry({ draft: { ...line.draft }, editing: line.edit }) }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable))
+      if (event.key === 'Escape') {
+        if (document.getElementById('party-menu')) return
+        setEntry(null)
+        setUploading(false)
+        return
+      }
+      if (!shown || entry || uploading || payingEmi || healthOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.key.toLowerCase() === 'n') {
+        event.preventDefault()
+        openEntry(NEW_ENTRY())
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shown, entry, uploading, payingEmi, healthOf])
+
+  /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
+  const payReminder = (reminder: Reminder) => {
+    setEntry(null)
+    setPayingEmi(null)
+    setHealthOf(null)
+    setUploading(false)
+    if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
+    const card = cards.find((item) => item.id === reminder.cardId)
+    openEntry({ draft: { ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.name ?? '', bank: card?.bank ?? '', account: accounts.find((account) => account.enabled)?.id ?? '' }, editing: null })
+  }
+  // A reminder picked under the bell on another screen waits here until the cards and accounts are in.
+  useEffect(() => {
+    if (!paying || !shown) return
+    payReminder(paying)
+    onPaying()
+  }, [paying, shown])
+
+  const editWaiting = (waiting: WaitingEntry) => {
+    const line = shown?.lines.find((item) => item.key === `${waiting.table}-${waiting.id}`)
+    if (line) edit(line)
+    // An entry left from an earlier month is edited in that month.
+    else onMonth(`${waiting.date.slice(0, 7)}-01`)
+  }
+
+  const removeLine = async (line: Line) => {
+    const id = line.key.startsWith('card-pay-') ? line.key.slice('card-pay-'.length) : line.key.slice(line.key.indexOf('-') + 1)
+    setDeleting(true)
+    setNotice(null)
+    try {
+      if (line.upload) await api.deleteStatementUpload(line.upload)
+      else if (line.key.startsWith('expense-')) await api.deleteExpense(id)
+      else if (line.key.startsWith('income-')) await api.deleteIncome(id)
+      else if (line.key.startsWith('receivable-')) await api.deleteReceivable(id)
+      else if (line.key.startsWith('card-pay-')) await api.deleteCardPayment(id)
+      void load()
+    } catch (err) {
+      setError(plainError(err, 'Could not delete the entry.'))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const showActivity = (nextFilter: Filter, nextSearch: string) => {
+    setFilter(nextFilter)
+    setSearch(nextSearch)
+    document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
+  const content = () => {
+    if (!shown) return !error && <LedgerSkeleton />
+    const { data, lines, deck, waiting } = shown
+    const shows = (key: string) => widgetShown(data.widgets, key)
+    const paise = (value: bigint) => money(formatPaise(value))
+    const deckShows = { card: shows('cards'), loan: shows('emi'), account: shows('accounts') }
+    const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
+      const entries = () => showActivity('all', item.source.name)
+      if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} /> }
+      if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
+      return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
+    })
+    const hasDueCards = deck.some((item) => item.kind !== 'account' && item.month.due > 0n)
+    const bills = lines.filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && line.recurring !== 'waiting' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
+    return (
+      <>
+        <div className={`overview${shows('projected') && (deckCards.length > 0 || deck.length === 0) ? '' : ' is-single'}`}>
+          {shows('projected') && <BalanceCard report={data.report} manualOpening={data.opening} lines={lines} month={month} closed={closingShown(closing, month)} shows={shows} money={money} onCalculate={() => load(true)} onEditOpening={() => setOpeningEditor(true)} />}
+          {deckCards.length > 0
+            ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
+            : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
+        </div>
+        <ConfirmList entries={waiting} accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting} />
+        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && waiting.length === 0)) && <OtherBills bills={bills} hasDueCards={hasDueCards} money={money} onSeeAll={() => showActivity('unpaid', '')} />}
+        {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
+        <Activity
+          lines={lines} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
+          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={setHealthOf}
+        />
+      </>
+    )
+  }
+  const healthCard = cards.find((card) => card.id === healthOf)
+
+  return (
+    <section className="ledger-home">
+      <header className="page-head">
+        <div>
+          <h1>{greeting()}, {name}</h1>
+          <p>Here is how {monthLabel(month)} looks.</p>
+        </div>
+        <div className="page-head-actions">
+          {month !== currentMonthStart() && <button type="button" className="text-btn" onClick={() => onMonth(currentMonthStart())}>This month</button>}
+          <MonthNavigator monthStart={month} onMonthChange={onMonth} />
+        </div>
+      </header>
+      {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
+      {content()}
+      <button type="button" className="add-entry add-statement" aria-label="Upload statement" title="Upload statement" disabled={!shown} onClick={() => setUploading(true)}><Icon name="statement" size={23} /></button>
+      <button type="button" className="add-entry" aria-label="Add entry" title="Add entry (N)" disabled={!shown} onClick={() => openEntry(NEW_ENTRY())}><Icon name="plus" size={26} /></button>
+      {notice && (
+        <div className="settings-message" role="status">
+          <Banner tone="ok">{notice.text} {notice.undo && <button type="button" className="text-btn" onClick={() => undo(notice)}>Undo</button>}</Banner>
+          <button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice(null)}><Icon name="close" size={18} /></button>
+        </div>
+      )}
+      {uploading && shown && (
+        <StatementSheet
+          cards={cards} loans={shown.data.loans} accounts={accounts} uploads={shown.data.uploads} entered={shown.data} currency={currency} money={money}
+          onClose={() => setUploading(false)}
+          onSaved={(saved) => {
+            setUploading(false)
+            setNotice({ text: saved.text, undo: saved.undo })
+            if (saved.month === month) void load()
+            else onMonth(saved.month)
+          }}
+        />
+      )}
+      {healthCard && shown && (
+        <CardHealthSheet
+          name={healthCard.name} month={month} money={money} onClose={() => setHealthOf(null)}
+          health={cardHealth({ card: healthCard, purchases: shown.billed, payments: shown.data.cardPayments, uploads: shown.data.uploads ?? [], monthKey: month.slice(0, 7), today: todayIso() })}
+        />
+      )}
+      {payingEmi && (
+        <EmiPaymentSheet
+          emi={payingEmi.emi} name={payingEmi.name} accounts={accounts} currency={currency}
+          onClose={() => setPayingEmi(null)}
+          onSaved={(saved) => {
+            setPayingEmi(null)
+            setNotice(saved)
+            void load()
+          }}
+        />
+      )}
+      {entry && shown && (
+        <EntrySheet
+          key={entry.key} start={entry} data={shown.data} editedLine={entry.editing ? shown.lines.find((line) => line.edit === entry.editing) : undefined}
+          canChoose={canChoose} currency={currency} money={money}
+          onStart={() => setError('')}
+          onSaved={(saved) => { setNotice(saved); setEntry(null); void load() }}
+          onClose={() => setEntry(null)}
+        />
+      )}
+    </section>
+  )
+}

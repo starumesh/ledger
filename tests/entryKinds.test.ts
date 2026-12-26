@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { ENTRY_KINDS, defaultStatus, emptyDraft, entryOptions, resolveType, validateEntry, visibleFields } from '../src/domain/ledger'
 
@@ -21,7 +21,7 @@ describe('entry kinds', () => {
   })
 
   it('does not insert a ledger_kind column the applied schema does not have', () => {
-    const source = readFileSync('src/services/repository.ts', 'utf8')
+    const source = readdirSync('src/services/data').map((file) => readFileSync(`src/services/data/${file}`, 'utf8')).join('\n')
     expect(source).not.toContain('ledger_kind:')
     expect(source).not.toContain('total_due, reference')
   })
