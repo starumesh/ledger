@@ -1,12 +1,16 @@
+import type { RecurringMarks, RecurringRule } from '../domain/recurring'
 import { readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { owedEmis, type UnpaidEmi } from '../domain/reminders'
 import { formatPaise, parsePaise } from '../domain/money'
 import { readLegacyBundle, legacyExpenseKey, planImport } from '../domain/importPlan'
 import type { EntryLinks, Investment } from '../domain/investments'
+import type { Balances, InvestmentHistory, InvestmentValue } from '../domain/netWorth'
 import type { StatementUpload } from '../domain/statements'
 import { normalizeUsername } from '../domain/authIdentity'
 import { classifyAuthFailure, signupSessionDecision, type AuthFunctionBody } from '../domain/authRules'
 import { AppError, lacksPurchaseDate, mapSupabaseError } from './errors'
+import { currentMonthStart, todayIso } from '../lib/format'
 import { getSupabase } from './supabaseClient'
 
 export type Profile = {
@@ -613,7 +617,7 @@ export async function saveIncome(input: {
   investmentId?: string | null
   /** True when the holding's figures already include this money. */
   investmentIncluded?: boolean
-}): Promise<void> {
+}): Promise<string> {
   const payload = {
     source: input.source.trim(),
     description: input.description.trim() || null,
@@ -627,9 +631,11 @@ export async function saveIncome(input: {
     actual_date: input.status === 'received' ? input.actualDate : null,
     ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId, investment_included: Boolean(input.investmentId && input.investmentIncluded) }),
   }
-  const query = input.id ? db().from('income_entries').update(payload).eq('id', input.id) : db().from('income_entries').insert(payload)
-  const { error } = await query
-  if (error) throw mapSupabaseError(error)
+  const { data, error } = input.id
+    ? await db().from('income_entries').update(payload).eq('id', input.id).select('id').single()
+    : await db().from('income_entries').insert(payload).select('id').single()
+  if (error || !data) throw mapSupabaseError(error ?? {})
+  return data.id as string
 }
 
 export async function deleteIncome(id: string): Promise<void> {
@@ -741,8 +747,8 @@ export async function createLoan(input: {
   tenure: number
   emi: string
   firstDue: string
-}): Promise<void> {
-  await call(db().rpc('create_loan', {
+}): Promise<string> {
+  return call<string>(db().rpc('create_loan', {
     p_name: input.name.trim(),
     p_lender: input.lender.trim(),
     p_loan_account: input.loanAccount.trim(),
@@ -786,6 +792,45 @@ export async function payInstallment(id: string, amount: string, date: string, a
     p_kind: 'partial',
     p_account_id: accountId,
   }))
+}
+
+/** Unpaid EMIs due up to a date, across every loan. */
+export async function listUnpaidEmis(through: string): Promise<UnpaidEmi[]> {
+  const [emis, loans] = await Promise.all([
+    db().from('loan_installments_v').select('id, loan_id, loan_name, due_date, emi_amount, amount_paid, payment_date').lte('due_date', through).not('derived_status', 'in', '(paid,foreclosed)').order('due_date'),
+    // Every column, because the statement date is missing until its migration has been applied.
+    db().from('loans').select('*'),
+  ])
+  if (emis.error) throw mapSupabaseError(emis.error)
+  if (loans.error) throw mapSupabaseError(loans.error)
+  return owedEmis(
+    (emis.data ?? []).map((row) => ({ id: row.id, loanId: row.loan_id, loanName: row.loan_name, dueDate: row.due_date, emiAmount: String(row.emi_amount), amountPaid: String(row.amount_paid), paymentDate: row.payment_date })),
+    (loans.data ?? []).map((row) => ({ id: row.id, status: row.status, statementDue: row.statement_due ?? null })),
+  )
+}
+
+/** Records an EMI payment and returns how to take it back. */
+export async function recordEmiPayment(emi: UnpaidEmi, amount: string, date: string, accountId: string): Promise<() => Promise<void>> {
+  const paymentIds = async () => {
+    const { data, error } = await db().from('loan_installment_payments').select('id').eq('installment_id', emi.id)
+    if (error) throw mapSupabaseError(error)
+    return (data ?? []).map((row) => row.id as string)
+  }
+  const before = await paymentIds()
+  await payInstallment(emi.id, amount, date, accountId)
+  return async () => {
+    const added = (await paymentIds()).filter((id) => !before.includes(id))
+    if (added.length) {
+      const removed = await db().from('loan_installment_payments').delete().in('id', added)
+      if (removed.error) throw mapSupabaseError(removed.error)
+    }
+    // The database updates an EMI when a payment is added, not when one is removed.
+    const restored = await db().from('loan_installments').update({ amount_paid: emi.amountPaid, payment_date: emi.paymentDate, status: parsePaise(emi.amountPaid) > 0n ? 'partial' : 'upcoming' }).eq('id', emi.id)
+    if (restored.error) throw mapSupabaseError(restored.error)
+    // Paying the last EMI completes the loan.
+    const reopened = await db().from('loans').update({ status: 'active' }).eq('id', emi.loanId).eq('status', 'completed')
+    if (reopened.error) throw mapSupabaseError(reopened.error)
+  }
 }
 
 export async function prepayLoan(id: string, amount: string, date: string, accountId: string): Promise<void> {
@@ -899,10 +944,7 @@ export async function saveRecurring(input: {
     notes: input.notes.trim() || null,
   })
   if (error) throw mapSupabaseError(error)
-  const through = new Date()
-  through.setMonth(through.getMonth() + 6)
-  const iso = `${through.getFullYear()}-${String(through.getMonth() + 1).padStart(2, '0')}-${String(through.getDate()).padStart(2, '0')}`
-  await call(db().rpc('materialize_recurring', { p_through: iso }))
+  await addRecurringEntries()
 }
 
 export async function importLegacyPayload(raw: unknown): Promise<{ inserted: number; skipped: number; message: string }> {
@@ -950,20 +992,123 @@ export async function importLegacyPayload(raw: unknown): Promise<{ inserted: num
   return { inserted, skipped, message: `Imported ${inserted} rows. Skipped ${skipped} duplicates or incomplete rows.` }
 }
 
-export async function listRecurring(): Promise<{ id: string; kind: string; cadence: string; startDate: string; endDate: string | null; name: string; amount: string; notes: string | null; enabled: boolean }[]> {
-  const { data, error } = await db().from('recurring_rules').select('id, kind, cadence, start_date, end_date, name, amount, notes, enabled')
+/** True for a failure that only means recurring entries cannot be stored yet. */
+function lacksRecurring(error: { code?: string }): boolean {
+  return ['42703', '42883', 'PGRST202', 'PGRST204'].includes(error.code ?? '')
+}
+
+/** Adds the entries that are due to appear, through the end of next month. Safe to call at any time. */
+export async function addRecurringEntries(): Promise<void> {
+  await call(db().rpc('add_recurring_entries', { p_today: todayIso() }))
+}
+
+/** Null while recurring entries cannot be stored yet. */
+export async function listRecurring(): Promise<RecurringRule[] | null> {
+  const { data, error } = await db().from('recurring_rules').select('id, kind, cadence, start_date, end_date, day_of_month, name, amount, notes, account_id, card_id, investment_id, enabled').order('name')
+  if (error && lacksRecurring(error)) {
+    console.warn('Recurring entries cannot be stored:', error)
+    return null
+  }
   if (error) throw mapSupabaseError(error)
-  return (data ?? []).map((row) => ({
+  return (data ?? []).map((row): RecurringRule => ({
     id: row.id,
     kind: row.kind,
     cadence: row.cadence,
     startDate: row.start_date,
     endDate: row.end_date,
+    dayOfMonth: row.day_of_month,
     name: row.name,
     amount: String(row.amount),
     notes: row.notes,
+    accountId: row.account_id,
+    cardId: row.card_id,
+    investmentId: row.investment_id,
     enabled: row.enabled,
   }))
+}
+
+/** Null while recurring entries cannot be stored yet. */
+export async function listRecurringMarks(): Promise<RecurringMarks | null> {
+  const [expenses, income] = await Promise.all((['expenses', 'income_entries'] as const).map((table) => db().from(table).select('id, to_confirm').not('recurring_rule_id', 'is', null)))
+  const error = expenses.error ?? income.error
+  if (error && lacksRecurring(error)) {
+    console.warn('Recurring entries cannot be stored:', error)
+    return null
+  }
+  if (error) throw mapSupabaseError(error)
+  const marks = (rows: { id: string; to_confirm: boolean }[] | null) => new Map((rows ?? []).map((row) => [row.id, row.to_confirm]))
+  return { expenses: marks(expenses.data), income: marks(income.data) }
+}
+
+/** Makes a saved entry repeat every month from its own date, up to the end date if there is one. */
+export async function repeatEntry(table: 'expense' | 'income', id: string, endDate: string): Promise<void> {
+  await call(db().rpc('repeat_entry', { p_kind: table, p_id: id, p_end: endDate || null, p_today: todayIso() }))
+}
+
+/** Adds a payment that repeats. Its entries start from its first payment, or from this month when that is further back. */
+export async function addRepeating(input: { type: string; notes: string; investmentId?: string; amount: string; cadence: 'monthly' | 'yearly'; firstPayment: string; dayOfMonth?: number; endDate: string; accountId: string | null; cardId: string | null }): Promise<void> {
+  const wanted = input.type.toLowerCase()
+  // Everyone starts with a category called Subscriptions, while the entry type is Subscription.
+  const category = (await listCategories()).find((item) => item.kind === 'expense' && [wanted, `${wanted}s`].includes(item.name.trim().toLowerCase()))
+  const from = input.firstPayment > currentMonthStart() ? input.firstPayment : currentMonthStart()
+  const { error } = await db().from('recurring_rules').insert({
+    kind: 'expense',
+    cadence: input.cadence,
+    start_date: input.firstPayment,
+    end_date: input.endDate || null,
+    day_of_month: input.dayOfMonth ?? Number(input.firstPayment.slice(8, 10)),
+    added_through: new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10),
+    name: input.type,
+    amount: input.amount,
+    category_id: category?.id ?? null,
+    account_id: input.cardId ? null : input.accountId,
+    card_id: input.cardId,
+    payment_method: input.cardId ? 'credit_card' : 'bank',
+    notes: input.notes.trim() || null,
+    investment_id: input.investmentId ?? null,
+  })
+  if (error) throw mapSupabaseError(error)
+  await addRecurringEntries()
+}
+
+/** Changes a recurring entry, and what it has added from today on that is not confirmed yet. */
+export async function changeRecurring(rule: Pick<RecurringRule, 'id' | 'amount' | 'dayOfMonth' | 'notes' | 'accountId' | 'cardId' | 'investmentId' | 'endDate' | 'enabled'>): Promise<void> {
+  // Saved first, so that the entries added again below belong to the right investment.
+  const { error } = await db().from('recurring_rules').update({ investment_id: rule.investmentId }).eq('id', rule.id)
+  if (error) throw mapSupabaseError(error)
+  await call(db().rpc('change_recurring', {
+    p_rule_id: rule.id, p_amount: rule.amount, p_day: rule.dayOfMonth, p_notes: rule.notes ?? '', p_account_id: rule.accountId, p_card_id: rule.cardId,
+    p_end: rule.endDate, p_enabled: rule.enabled, p_today: todayIso(),
+  }))
+}
+
+export async function removeRecurring(id: string): Promise<void> {
+  await call(db().rpc('remove_recurring', { p_rule_id: id, p_today: todayIso() }))
+}
+
+/** A card purchase has no payment of its own, so confirming it is only a mark. */
+export async function markCardPurchaseConfirmed(id: string, confirmed: boolean): Promise<void> {
+  const { error } = await db().from('expenses').update({ to_confirm: !confirmed }).eq('id', id)
+  if (error) throw mapSupabaseError(error)
+}
+
+/** Marks expected income as received, or as expected again when `received` is null. */
+export async function settleIncome(id: string, accountId: string | null, received: { amount: string; date: string } | null): Promise<void> {
+  const { error } = await db().from('income_entries').update({ status: received ? 'received' : 'expected', actual_amount: received?.amount ?? null, actual_date: received?.date ?? null, account_id: accountId }).eq('id', id)
+  if (error) throw mapSupabaseError(error)
+}
+
+/** Deletes an entry and gives back a way to restore it exactly as it was. */
+export async function skipEntry(table: 'expense' | 'income', id: string): Promise<() => Promise<void>> {
+  const name = table === 'expense' ? 'expenses' : 'income_entries'
+  const { data, error } = await db().from(name).select('*').eq('id', id).single()
+  if (error) throw mapSupabaseError(error)
+  const removed = await db().from(name).delete().eq('id', id)
+  if (removed.error) throw mapSupabaseError(removed.error)
+  return async () => {
+    const restored = await db().from(name).insert(data)
+    if (restored.error) throw mapSupabaseError(restored.error)
+  }
 }
 
 export async function listStatementRows(): Promise<{ id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string; reference: string | null }[]> {
@@ -1014,6 +1159,11 @@ export async function updateLoan(input: { id: string; name: string; lender: stri
     emi_amount: input.emi,
   }).eq('id', input.id)
   if (error) throw mapSupabaseError(error)
+}
+
+/** Stops a loan's EMIs after a day, or carries them on up to it. */
+export async function setLoanEnd(id: string, endDate: string): Promise<void> {
+  await call(db().rpc('set_loan_end', { p_loan_id: id, p_end: endDate, p_today: todayIso() }))
 }
 
 export async function deleteLoan(id: string): Promise<void> {
@@ -1148,12 +1298,18 @@ export async function deleteInvestment(id: string): Promise<void> {
 
 /** Which holding each linked entry belongs to. Read only once listInvestments has found the table. */
 export async function listInvestmentLinks(): Promise<EntryLinks> {
-  const expenses = await db().from('expenses').select('id, investment_id, investment_included, created_at').not('investment_id', 'is', null)
+  const read = (columns: string) => db().from('expenses').select(columns).not('investment_id', 'is', null)
+    .returns<{ id: string; investment_id: string; investment_included: boolean; created_at: string; to_confirm?: boolean }[]>()
+  let expenses = await read('id, investment_id, investment_included, created_at, to_confirm')
+  if (expenses.error && lacksRecurring(expenses.error)) expenses = await read('id, investment_id, investment_included, created_at')
   if (expenses.error) throw mapSupabaseError(expenses.error)
   const income = await db().from('income_entries').select('id, investment_id, investment_included').not('investment_id', 'is', null)
   if (income.error) throw mapSupabaseError(income.error)
   return {
-    expenses: new Map((expenses.data ?? []).map((row) => [row.id as string, { investmentId: row.investment_id as string, enteredAt: row.created_at as string, included: row.investment_included as boolean }])),
+    expenses: new Map((expenses.data ?? []).map((row): [string, { investmentId: string; enteredAt: string; included: boolean }] => {
+      // An entry that added itself says nothing about whether the money had moved by then.
+      return [row.id, { investmentId: row.investment_id, enteredAt: row.to_confirm ? '' : row.created_at, included: row.investment_included }]
+    })),
     income: new Map((income.data ?? []).map((row) => [row.id as string, { investmentId: row.investment_id as string, included: row.investment_included as boolean }])),
   }
 }
@@ -1161,4 +1317,27 @@ export async function listInvestmentLinks(): Promise<EntryLinks> {
 export async function linkEntry(table: 'expense' | 'income', id: string, investmentId: string | null, included: boolean): Promise<void> {
   const { error } = await db().from(table === 'expense' ? 'expenses' : 'income_entries').update({ investment_id: investmentId, investment_included: investmentId !== null && included }).eq('id', id)
   if (error) throw mapSupabaseError(error)
+}
+
+/** The values kept for each holding over time. Null while the database cannot keep them yet. */
+export async function listInvestmentHistory(): Promise<InvestmentHistory | null> {
+  const kept = await db().from('investment_values').select('investment_id, invested, current_value, valued_on, valued_at').order('valued_on')
+  if (kept.error && ['PGRST205', '42P01'].includes((kept.error as { code?: string }).code ?? '')) {
+    console.warn('Past investment values cannot be stored:', kept.error)
+    return null
+  }
+  if (kept.error) throw mapSupabaseError(kept.error)
+  const closed = await db().from('investments').select('id, closed_on').not('closed_on', 'is', null)
+  if (closed.error) throw mapSupabaseError(closed.error)
+  const values = new Map<string, InvestmentValue[]>()
+  for (const row of kept.data ?? []) {
+    const value = { invested: String(row.invested), currentValue: row.current_value === null ? null : String(row.current_value), valuedOn: row.valued_on, valuedAt: row.valued_at }
+    values.set(row.investment_id, [...(values.get(row.investment_id) ?? []), value])
+  }
+  return { values, closedOn: new Map((closed.data ?? []).map((row) => [row.id as string, row.closed_on as string])) }
+}
+
+/** Account, card and loan balances at each month end since `from`, and today. */
+export async function netWorthBalances(from: string, today: string): Promise<Balances[]> {
+  return call<Balances[]>(db().rpc('net_worth_balances', { p_from: from, p_today: today }))
 }

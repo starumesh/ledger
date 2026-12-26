@@ -20,7 +20,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
 | `receivables` / `receivable_repayments` | Money lent and each amount paid back. |
 | `investments` | One row for each holding: its kind, the amount invested and value as on a date, and its terms. `expenses.investment_id` and `income_entries.investment_id` link ledger entries to it. |
-| `recurring_rules` | Weekly, monthly, or yearly templates. `materialize_recurring` creates future rows and skips ones that already exist. |
+| `recurring_rules` | Weekly, monthly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. |
 | `dashboard_preferences` | Which dashboard widgets are visible. |
 
 `card_statements`, `card_statement_payments`, and `expense_payments` are extra tables. Statement settlement and partial or late payments cannot be stored honestly without them.
@@ -60,6 +60,19 @@ Projected closing is:
 
 Actual available cash is the cash position on `as_of` (today, or the window end when that is earlier).
 
+## Recurring entries
+
+The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule adds its entries through the end of next month, and never after its `end_date`.
+
+- An added entry has `to_confirm` set. It is an ordinary unpaid expense or expected income, so it counts once in projected closing before and after it is confirmed.
+- Confirming a cash entry records its payment, and confirming income marks it received. A card purchase has no payment of its own, so confirming it only clears `to_confirm`.
+- `added_through` remembers how far a rule has got. An entry that is deleted, or skipped, is not added again.
+- An entry already typed in for the same thing in the same month becomes the rule's own instead of a second one being added. A looser match is pointed out on the screen.
+- `change_recurring` replaces unconfirmed entries from today on. Confirmed ones stay.
+- Subscriptions in Settings are rules named `Subscription`, with the service in `notes`.
+- Rules that belong to an investment, or have an investment type, are set up in the investment itself on the Investments screen. A closed or deleted investment stops adding entries.
+- Loan EMIs come from `loan_installments`, not from rules. `set_loan_end` trims the unpaid schedule or carries it on to a new end date.
+
 ## Investments
 
 Wealth is the sum of the active holdings. It leaves out account balances, loans, and card dues. `src/domain/investments.ts` works it out:
@@ -71,6 +84,15 @@ Wealth is the sum of the active holdings. It leaves out account balances, loans,
 - A dividend or interest entry is a return. It is cash in an account, not part of a holding's value.
 
 An investment entry is still cash out in the monthly report. Insights takes it out of expenses on screen and shows it as Invested, by payment date; balances and closing figures do not change.
+
+## Net worth
+
+Net worth is accounts plus investments, minus card dues and loan principal. Money lent to people is left out. It has a point for each month end, and one for today.
+
+- `net_worth_balances(p_from, p_today)` works out past account, card, and loan balances from the dated entries. Account balances are `cash_position`, the same figure as available cash.
+- `loan_owed` is the outstanding principal. A loan saved without its amount counts at the EMIs still to be paid.
+- `investment_values` keeps the figures typed in for each holding, one row for each day, through a trigger on `investments`. Linked entries are added on top in `src/domain/netWorth.ts`, as for Wealth. `investments.closed_on` keeps a sold holding in the months before.
+- Values from before this table existed were not saved, so they are never guessed. The line starts at the first saved value, or the first account opening date if that is later. A holding or account added after that is named on the point where it is first counted.
 
 ## Analytics
 

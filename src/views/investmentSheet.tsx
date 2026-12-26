@@ -3,9 +3,11 @@ import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
 import { INVESTMENT_KINDS, sameHolding, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentField, type InvestmentKind } from '../domain/investments'
 import { formatPaise } from '../domain/money'
+import { nextOnDay, type RecurringRule } from '../domain/recurring'
 import { formatDate, parseNonNegativeAmount, todayIso } from '../lib/format'
-import type { Account } from '../services/repository'
+import type { Account, CardRow } from '../services/repository'
 import * as api from '../services/repository'
+import { PaymentFields, monthlyAmountOf, paymentErrors, savePayments, startPayments } from './investmentPayments'
 
 const FIELD_ORDER: InvestmentField[] = ['institution', 'monthlyAmount', 'units', 'annualRate', 'startedOn', 'maturesOn', 'maturityAmount']
 const FIELD_INPUT: Record<InvestmentField, 'text' | 'amount' | 'number' | 'date'> = { institution: 'text', monthlyAmount: 'amount', units: 'number', annualRate: 'number', startedOn: 'date', maturesOn: 'date', maturityAmount: 'amount' }
@@ -70,20 +72,24 @@ async function saveSource(id: string, input: { kind: InvestmentKind; name: strin
   await api.payExpense(expense, pay.amount, pay.date, pay.account)
 }
 
-export function InvestmentSheet({ kind, editing, linkedCount, entries, holdings, accounts, money, onClose, onSaved }: {
+export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, holdings, accounts, cards, money, onClose, onSaved }: {
   kind: InvestmentKind
   editing: { investment: Investment; figures: HoldingFigures } | null
   linkedCount: number
+  /** What repeats for this investment. Null when repeating payments are not available. */
+  rules: RecurringRule[] | null
   /** Paid ledger entries that are not linked to an investment yet. */
   entries: InvestmentEntry[]
   holdings: Investment[]
   accounts: Account[]
+  cards: CardRow[]
   money: (value: string) => string
   onClose: () => void
-  /** `problem` is true when the investment was saved but its ledger entry was not. */
+  /** `problem` is true when the investment was saved but its ledger entry or monthly payment was not. */
   onSaved: (message: string, problem?: boolean) => void
 }) {
   const [draft, setDraft] = useState(() => startDraft(kind, editing))
+  const [payments, setPayments] = useState(() => startPayments(rules ?? [], editing?.investment.monthlyAmount ?? '', accounts))
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -99,6 +105,10 @@ export function InvestmentSheet({ kind, editing, linkedCount, entries, holdings,
   const exact = invested > 0 ? matching.filter((entry) => Number(entry.amount) === invested) : []
   const source: Source = answer === 'entered' && !matching.length ? 'held' : answer || (exact.length === 1 ? 'entered' : 'held')
   const picked = (ticked ?? (exact.length === 1 ? [exact[0].id] : [])).filter((id) => matching.some((entry) => entry.id === id))
+  // A payment recorded with a new investment is this month's, so the monthly one starts after it.
+  const paidOn = source === 'pay' ? pay.date : source === 'entered' ? matching.filter((entry) => picked.includes(entry.id)).map((entry) => entry.date).sort().at(-1) ?? '' : ''
+  const thisMonth = todayIso().slice(0, 7)
+  const payFrom = [todayIso(), draft.startedOn, paidOn.slice(0, 7) === thisMonth ? nextOnDay(1, `${thisMonth}-02`) : ''].sort().at(-1)!
   const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }))
   const setFigure = (patch: Partial<Draft>) => {
     // A figure typed now is as on today, unless a date has been chosen for it.
@@ -126,6 +136,33 @@ export function InvestmentSheet({ kind, editing, linkedCount, entries, holdings,
     }
   }
 
+  const update = async (input: Parameters<typeof api.saveInvestment>[0], failure: string) => {
+    setBusy(true)
+    setErrors([])
+    const name = draft.name.trim()
+    let id: string
+    try {
+      id = await api.saveInvestment(input)
+    } catch (err) {
+      console.error(failure, err)
+      setErrors([failure])
+      return setBusy(false)
+    }
+    try {
+      if (rules) await savePayments({ ...input, id }, payments, payFrom)
+      onSaved(`${name} updated.`)
+    } catch (err) {
+      console.error('Saving the payments of an investment failed', err)
+      onSaved(`${name} was updated, but its monthly payment was not fully saved. Open it again to check.`, true)
+    }
+  }
+
+  /** Its payments stop first, so that nothing keeps being added for an investment that is gone. */
+  const remove = async (id: string) => {
+    for (const rule of rules ?? []) await api.removeRecurring(rule.id)
+    await api.deleteInvestment(id)
+  }
+
   const add = async (input: Parameters<typeof api.saveInvestment>[0], payment: typeof pay, failure: string) => {
     setBusy(true)
     setErrors([])
@@ -141,10 +178,16 @@ export function InvestmentSheet({ kind, editing, linkedCount, entries, holdings,
     // The investment is saved by now, so trying the whole form again would add it twice.
     try {
       await saveSource(id, input, source, picked, payment)
-      onSaved(source === 'pay' ? `${name} added, and its payment is in your ledger.` : `${name} added.`)
     } catch (err) {
       console.error('Saving the ledger side of an investment failed', err)
-      onSaved(source === 'pay' ? `${name} was added, but its payment was not fully saved. Check it in the Ledger.` : `${name} was added, but its ledger entries were not all linked. Link them under From your ledger.`, true)
+      return onSaved(source === 'pay' ? `${name} was added, but its payment was not fully saved. Check it in the Ledger.` : `${name} was added, but its ledger entries were not all linked. Link them under From your ledger.`, true)
+    }
+    try {
+      if (rules) await savePayments({ ...input, id }, payments, payFrom)
+      onSaved(source === 'pay' ? `${name} added, and its payment is in your ledger.` : `${name} added.`)
+    } catch (err) {
+      console.error('Saving the payments of an investment failed', err)
+      onSaved(`${name} was added, but its monthly payment was not fully saved. Open it again to check.`, true)
     }
   }
 
@@ -156,9 +199,12 @@ export function InvestmentSheet({ kind, editing, linkedCount, entries, holdings,
           event.preventDefault()
           if (busy) return
           const read = readDraft(draft, editing?.investment ?? null, touched.figures)
-          if ('errors' in read) return setErrors(read.errors)
+          const paymentProblems = rules && draft.enabled ? paymentErrors(payments, draft.maturesOn, payFrom) : []
+          if ('errors' in read) return setErrors([...read.errors, ...paymentProblems])
+          if (paymentProblems.length) return setErrors(paymentProblems)
+          if (rules) read.input.monthlyAmount = monthlyAmountOf(payments)
           const failure = 'This investment could not be saved. Check your connection and try again.'
-          if (editing) return void run(() => api.saveInvestment(read.input), `${draft.name.trim()} updated.`, failure)
+          if (editing) return void update(read.input, failure)
           const paid = parseNonNegativeAmount(tidy(pay.amount || draft.invested))
           const problems = [
             sameHolding(holdings, draft.kind, draft.name) && `You already have ${draft.name.trim()} in this section. Edit that one, or use a different name.`,
@@ -202,20 +248,21 @@ export function InvestmentSheet({ kind, editing, linkedCount, entries, holdings,
               : source === 'pay' ? 'The payment is added to your ledger as paid, so it leaves your account. Your Wealth counts it once.'
               : 'The entries you tick are linked to this investment and are not added to its value again.'}</p>
           </fieldset>}
+          {rules && draft.enabled && <PaymentFields drafts={payments} maturesOn={draft.maturesOn} from={payFrom} accounts={accounts} cards={cards} onChange={setPayments} />}
           <h3 className="invest-details-title">Details <span>All optional</span></h3>
           <div className="entry-secondary-grid invest-details">
-            {FIELD_ORDER.map((field) => chosen.fields[field] && (
+            {FIELD_ORDER.map((field) => chosen.fields[field] && !(rules && field === 'monthlyAmount') && (
               <Field key={field} label={chosen.fields[field]!}>
                 <input type={FIELD_INPUT[field] === 'date' ? 'date' : 'text'} inputMode={['amount', 'number'].includes(FIELD_INPUT[field]) ? 'decimal' : undefined} value={draft[field]} onChange={(event) => set({ [field]: event.target.value })} />
               </Field>
             ))}
           </div>
           <Field label="Notes"><input value={draft.notes} onChange={(event) => set({ notes: event.target.value })} /></Field>
-          {editing && <label className="invest-held"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} /><span>I still hold this<small>Turn off once it has matured or been sold. It then leaves your Wealth and stays listed under Closed.</small></span></label>}
-          {asking && <p className="invest-delete-note" role="status">Delete {editing?.investment.name}? This cannot be undone.{linkedCount > 0 ? ` Its ${linkedCount} linked ${linkedCount === 1 ? 'entry stays' : 'entries stay'} in the ledger.` : ''}</p>}
+          {editing && <label className="invest-held"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} /><span>I still hold this<small>Turn off once it has matured or been sold. It then leaves your Wealth and stays listed under Closed.{rules?.length ? ' Its payments stop being added too.' : ''}</small></span></label>}
+          {asking && <p className="invest-delete-note" role="status">Delete {editing?.investment.name}? This cannot be undone.{linkedCount > 0 ? ` Its ${linkedCount} linked ${linkedCount === 1 ? 'entry stays' : 'entries stay'} in the ledger.` : ''}{rules?.length ? ' Its payments stop repeating.' : ''}</p>}
           <div className="entry-sheet-actions">
             {editing && <div className="invest-delete">{asking
-              ? <button type="button" className="delete-confirm" disabled={busy} onClick={() => void run(() => api.deleteInvestment(editing.investment.id), `${editing.investment.name} deleted.`, 'This investment could not be deleted. Check your connection and try again.')}>Yes, delete</button>
+              ? <button type="button" className="delete-confirm" disabled={busy} onClick={() => void run(() => remove(editing.investment.id), `${editing.investment.name} deleted.`, 'This investment could not be deleted. Check your connection and try again.')}>Yes, delete</button>
               : <button type="button" className="edit-icon" aria-label="Delete investment" title="Delete" onClick={() => setAsking(true)}><Icon name="trash" size={18} /></button>}</div>}
             <Button type="button" tone="ghost" onClick={asking ? () => setAsking(false) : onClose}>{asking ? 'Keep it' : 'Cancel'}</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add investment'}</Button>
