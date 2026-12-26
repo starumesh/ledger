@@ -64,6 +64,7 @@ function SignedApp() {
   const [closing, setClosing] = useState<Closing>('launch')
   /** Works like the projected closing: shown when the app opens, then blank after a change until someone taps Calculate. */
   const [wealth, setWealth] = useState<Closing>('launch')
+  const [netWorth, setNetWorth] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
   const [reminders, setReminders] = useState<Reminders | null>(null)
   /** The reminder whose payment is being recorded. The Ledger has the forms for it. */
@@ -98,6 +99,7 @@ function SignedApp() {
       signedIn.current = false
       setClosing('launch')
       setWealth('launch')
+      setNetWorth('launch')
       setProfile(null)
       setReminders(null)
       setPaying(null)
@@ -172,7 +174,7 @@ function SignedApp() {
       </header>
       <main className="main">
         {view === 'ledger' && <Ledger paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
-        {view === 'investments' && <Investments money={money} wealth={wealth} onWealth={setWealth} />}
+        {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
         {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>

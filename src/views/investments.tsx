@@ -7,6 +7,7 @@ import { closingShown, nextClosing, type Closing } from '../domain/closing'
 import { INVESTMENT_KINDS, holdingFigures, investmentEntries, likelyIncluded, movedSince, periodTotals, sectionLabel, type EntryLinks, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentKind, type InvestmentMovement } from '../domain/investments'
 import { currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
 import { formatPaise, parsePaise } from '../domain/money'
+import { netWorthPoints, netWorthStart, type NetWorthPoint } from '../domain/netWorth'
 import { formatDate, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow } from '../services/repository'
 import * as api from '../services/repository'
@@ -15,6 +16,7 @@ import { PotsPanel } from './pots'
 import { RuleCards } from './recurringPanel'
 import { BreakdownPanel } from './analytics'
 import { InvestmentSheet } from './investmentSheet'
+import { NetWorth } from './netWorth'
 
 /** Financial and calendar quarters cover the same months, so one choice is enough here. */
 const FILTERS: { mode: PeriodMode; label: string }[] = [
@@ -25,15 +27,28 @@ const FILTERS: { mode: PeriodMode; label: string }[] = [
 ]
 
 type Holding = { investment: Investment; figures: HoldingFigures }
-type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[] }
+type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[]; netWorth: NetWorthPoint[] | null }
 type Sheet = { kind: InvestmentKind; editing: Holding | null }
 
 const NO_LINKS: EntryLinks = { expenses: new Map(), income: new Map() }
 
+/** Null when it cannot be worked out, which must not keep the investments themselves off the screen. */
+async function loadNetWorth(investments: Investment[], movements: InvestmentMovement[], accounts: Account[]): Promise<NetWorthPoint[] | null> {
+  try {
+    const history = await api.listInvestmentHistory()
+    if (!history) return null
+    return netWorthPoints(await api.netWorthBalances(netWorthStart(investments, history), todayIso()), investments, history, movements, accounts)
+  } catch (err) {
+    console.error('Working out net worth failed', err)
+    return null
+  }
+}
+
 async function loadAll(): Promise<Loaded> {
   const [investments, expenses, income, payments, accounts] = await Promise.all([api.listInvestments(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listAccounts()])
   const { entries, movements } = investmentEntries(expenses, income, payments, investments ? await api.listInvestmentLinks() : NO_LINKS)
-  return { stored: investments !== null, entries, movements, accounts: accounts.filter((account) => account.enabled), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
+  const open = accounts.filter((account) => account.enabled)
+  return { stored: investments !== null, entries, movements, accounts: open, netWorth: investments && await loadNetWorth(investments, movements, open), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
 }
 
 /** Pots that cannot be read must not keep the investments themselves off the screen. */
@@ -58,7 +73,10 @@ function percent(part: bigint, whole: bigint): string {
 const WEALTH = 'wealth'
 const wealthBasis = (loaded: Loaded) => loaded.holdings.filter((holding) => holding.investment.enabled).map((holding) => [holding.investment.id, formatPaise(holding.figures.value), formatPaise(holding.figures.invested)])
 
-export function Investments({ money, wealth: shown, onWealth }: { money: (value: string) => string; wealth: Closing; onWealth: Dispatch<SetStateAction<Closing>> }) {
+const NET_WORTH = 'net-worth'
+const netWorthBasis = (points: NetWorthPoint[]) => points.map((point) => [point.cash, point.investments, point.cards, point.loans].map(formatPaise))
+
+export function Investments({ money, amountsHidden, wealth: shown, onWealth, netWorth, onNetWorth }: { money: (value: string) => string; amountsHidden: boolean; wealth: Closing; onWealth: Dispatch<SetStateAction<Closing>>; netWorth: Closing; onNetWorth: Dispatch<SetStateAction<Closing>> }) {
   const today = todayIso()
   const [data, setData] = useState<Loaded | null>(null)
   /** Null while loading, or while recurring entries cannot be stored yet. */
@@ -77,7 +95,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
   const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
 
-  /** `asked` is true when the person taps Calculate. Any other load can only blank the Wealth figure. */
+  /** `asked` is true when the person taps Calculate. Any other load can only blank the Wealth and net worth figures. */
   const load = useCallback(async (asked = false) => {
     const turn = ++newestLoad.current
     try {
@@ -88,12 +106,14 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
       setPotData(nextPots)
       setRules(repeating && repeating.filter(isInvestmentRule))
       onWealth((current) => nextClosing(current, WEALTH, wealthBasis(next), asked))
+      const points = next.netWorth
+      if (points) onNetWorth((current) => nextClosing(current, NET_WORTH, netWorthBasis(points), asked))
       setError('')
     } catch (err) {
       console.error('Loading investments failed', err)
       if (turn === newestLoad.current) setError('Your investments could not be loaded. Check your connection and try again.')
     }
-  }, [onWealth])
+  }, [onWealth, onNetWorth])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
     if (!notice) return
@@ -201,6 +221,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
             </article>
             {sections.length > 0 && <BreakdownPanel title="Where it is" empty="" rows={sections.map((section) => ({ name: section.label, amount: formatPaise(section.value) }))} money={money} />}
           </div>}
+          {data.stored && <NetWorth points={data.netWorth} shown={closingShown(netWorth, NET_WORTH)} calculating={calculating} amountsHidden={amountsHidden} money={money} onCalculate={() => void calculate()} />}
           {data.stored && held.length === 0 && (
             <div className="panel invest-start">
               <h2>Which of these do you hold?</h2>
