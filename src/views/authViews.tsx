@@ -12,7 +12,7 @@ const HIGHLIGHTS: { icon: IconName; text: string }[] = [
 
 /** Each point must stay true of the app. tests/dataSafety.test.ts checks the ones that code can check. */
 const SAFETY: { icon: IconName; title: string; text: string }[] = [
-  { icon: 'lock', title: 'Separate for each account', text: 'Other Ledger accounts cannot see your entries.' },
+  { icon: 'lock', title: 'Private unless you share', text: 'No other Ledger account can see your entries, unless you choose to share some with one person. You can stop at any time.' },
   { icon: 'bank', title: 'No bank login needed', text: 'Ledger never asks for one, and it cannot move your money.' },
   { icon: 'receipt', title: 'Statement files stay with you', text: 'PDFs and their passwords are read on your device. Only the details you confirm are saved.' },
   { icon: 'shield', title: 'Encrypted connection', text: 'Your password and entries are encrypted on their way to and from Ledger.' },

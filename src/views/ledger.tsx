@@ -22,6 +22,7 @@ import { widgetShown } from '../domain/widgets'
 import type { Widgets } from '../services/repository'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
 import * as api from '../services/repository'
+import { listAddedBy } from '../services/family'
 
 type EditTarget = { table: 'expense' | 'income' | 'receivable'; id: string; amountPaid: string } | { table: 'card-payment'; id: string }
 
@@ -186,7 +187,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       loadInvestments(),
       api.listRecurringMarks(),
       api.listUnpaidEmis(addDays(todayIso(), REMINDER_DAYS)),
-    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks, unpaidEmis]) => {
+      listAddedBy(),
+    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks, unpaidEmis, addedBy]) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
       onClosing((current) => nextClosing(current, month, nextReport, asked))
@@ -205,7 +207,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       setDirectoryPeople(savedPeople)
       setCategories(nextCategories)
       setAccounts(nextAccounts)
-      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links, nextMarks))
+      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links, nextMarks)
+        .map((line) => addedBy.has(line.key) ? { ...line, description: [line.description, `Added by ${addedBy.get(line.key)}`].filter(Boolean).join(' · ') } : line))
       setMarks(nextMarks)
       setWaiting(nextMarks ? waitingEntries(expenses, income, nextMarks, held?.links, month, todayIso()) : [])
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
