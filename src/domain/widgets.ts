@@ -2,6 +2,7 @@ export type WidgetPlace = 'Ledger' | 'Insights'
 
 /** The parts of each screen that can be turned off in Settings. The keys are what the database stores. */
 export const WIDGETS: { key: string; label: string; place: WidgetPlace }[] = [
+  { key: 'reminders', label: 'Due date reminders', place: 'Ledger' },
   { key: 'projected', label: 'Projected closing', place: 'Ledger' },
   { key: 'expectedIncome', label: 'Expected in', place: 'Ledger' },
   { key: 'expenses', label: 'Outgoing', place: 'Ledger' },

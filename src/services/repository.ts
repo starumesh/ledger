@@ -1,5 +1,6 @@
 import { readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { owedEmis, type UnpaidEmi } from '../domain/reminders'
 import { formatPaise, parsePaise } from '../domain/money'
 import { readLegacyBundle, legacyExpenseKey, planImport } from '../domain/importPlan'
 import type { EntryLinks, Investment } from '../domain/investments'
@@ -786,6 +787,45 @@ export async function payInstallment(id: string, amount: string, date: string, a
     p_kind: 'partial',
     p_account_id: accountId,
   }))
+}
+
+/** Unpaid EMIs due up to a date, across every loan. */
+export async function listUnpaidEmis(through: string): Promise<UnpaidEmi[]> {
+  const [emis, loans] = await Promise.all([
+    db().from('loan_installments_v').select('id, loan_id, loan_name, due_date, emi_amount, amount_paid, payment_date').lte('due_date', through).not('derived_status', 'in', '(paid,foreclosed)').order('due_date'),
+    // Every column, because the statement date is missing until its migration has been applied.
+    db().from('loans').select('*'),
+  ])
+  if (emis.error) throw mapSupabaseError(emis.error)
+  if (loans.error) throw mapSupabaseError(loans.error)
+  return owedEmis(
+    (emis.data ?? []).map((row) => ({ id: row.id, loanId: row.loan_id, loanName: row.loan_name, dueDate: row.due_date, emiAmount: String(row.emi_amount), amountPaid: String(row.amount_paid), paymentDate: row.payment_date })),
+    (loans.data ?? []).map((row) => ({ id: row.id, status: row.status, statementDue: row.statement_due ?? null })),
+  )
+}
+
+/** Records an EMI payment and returns how to take it back. */
+export async function recordEmiPayment(emi: UnpaidEmi, amount: string, date: string, accountId: string): Promise<() => Promise<void>> {
+  const paymentIds = async () => {
+    const { data, error } = await db().from('loan_installment_payments').select('id').eq('installment_id', emi.id)
+    if (error) throw mapSupabaseError(error)
+    return (data ?? []).map((row) => row.id as string)
+  }
+  const before = await paymentIds()
+  await payInstallment(emi.id, amount, date, accountId)
+  return async () => {
+    const added = (await paymentIds()).filter((id) => !before.includes(id))
+    if (added.length) {
+      const removed = await db().from('loan_installment_payments').delete().in('id', added)
+      if (removed.error) throw mapSupabaseError(removed.error)
+    }
+    // The database updates an EMI when a payment is added, not when one is removed.
+    const restored = await db().from('loan_installments').update({ amount_paid: emi.amountPaid, payment_date: emi.paymentDate, status: parsePaise(emi.amountPaid) > 0n ? 'partial' : 'upcoming' }).eq('id', emi.id)
+    if (restored.error) throw mapSupabaseError(restored.error)
+    // Paying the last EMI completes the loan.
+    const reopened = await db().from('loans').update({ status: 'active' }).eq('id', emi.loanId).eq('status', 'completed')
+    if (reopened.error) throw mapSupabaseError(reopened.error)
+  }
 }
 
 export async function prepayLoan(id: string, amount: string, date: string, accountId: string): Promise<void> {

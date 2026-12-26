@@ -202,6 +202,25 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .config { max-width: 720px; margin: 8vh auto; padding: 24px; }
 code { font-size: 13px; }
 
+/* Payments due soon */
+.reminders { margin-bottom: 18px; padding: 10px 20px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+.reminders header { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.reminders h2 { margin: 0; font-size: 17px; }
+.reminders ul { margin: 0; padding: 0; list-style: none; }
+.reminders li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 14px; padding: 10px 0; }
+.reminders li + li { border-top: 1px solid var(--line); }
+.reminders li div { display: grid; min-width: 0; }
+.reminders li strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.reminders li div span { color: var(--muted); font-size: 13.5px; }
+.reminders li div span.is-late, .reminder-notice .is-late { color: var(--negative); font-weight: 600; }
+.reminders li b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.reminder-pay { min-height: 36px; padding: 0 13px; color: var(--accent); background: var(--tint); border: 0; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.reminder-pay:hover { color: var(--accent-ink); background: var(--accent); }
+.reminder-notice { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; padding: 6px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.reminder-notice > .icon { color: var(--copper); }
+.reminder-notice p { flex: 1; min-width: 0; margin: 0; }
+.reminder-notice strong { color: var(--ink); }
+
 /* Month overview */
 .overview { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 18px; }
 .balance { display: flex; flex-direction: column; padding: 26px 28px 22px; color: #fff; background: var(--hero); border-radius: 18px; }
@@ -616,6 +635,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .grid, .split, .form-grid { grid-template-columns: 1fr; }
   .overview { gap: 14px; }
   .balance { padding: 20px 20px 18px; }
+  .reminders { margin-bottom: 14px; padding: 6px 16px; }
+  .reminders li { grid-template-columns: 34px minmax(0, 1fr) auto; }
+  .reminder-pay { grid-column: 2 / -1; justify-self: start; min-height: 40px; }
   .balance > p { margin-bottom: 18px; }
   .balance-parts { grid-template-columns: 1fr 1fr; justify-content: stretch; }
   .bills { margin-top: 14px; padding: 12px 16px 14px; }

@@ -5,6 +5,7 @@ import { ConfigScreen, AuthScreen } from './views/authViews'
 import { Ledger } from './views/ledger'
 import { Analytics } from './views/analytics'
 import { Investments } from './views/investments'
+import { ReminderNotice } from './views/reminders'
 import { Settings } from './views/settings'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
@@ -152,6 +153,7 @@ function SignedApp() {
       <main className="main">
         {view === 'ledger' && <Ledger month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
         {view === 'investments' && <Investments money={money} wealth={wealth} onWealth={setWealth} />}
+        {view === 'insights' && <ReminderNotice money={money} onOpen={() => { setMonth(currentMonthStart()); go('ledger') }} />}
         {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>
