@@ -16,7 +16,8 @@ beforeAll(async () => {
     $$;
   `)
   for (const file of readdirSync('supabase/migrations').sort()) {
-    if (file !== added) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+    // The last file reads purchase dates, so it is left out as well.
+    if (file !== added && file !== '20261231180000_lighter_loading.sql') await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   await db.exec(`
     grant usage on schema auth to authenticated;

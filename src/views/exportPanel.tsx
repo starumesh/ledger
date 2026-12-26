@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AppError, plainError } from '../services/errors'
+import { plainError } from '../services/errors'
 import { Button, Field } from '../components/ui'
 import { exportRange, exportRows, toCsv, type ExportPeriod } from '../domain/exportData'
 import { accountMovements } from '../domain/monthCards'
@@ -14,9 +14,6 @@ const PERIODS: { id: ExportPeriod; label: string }[] = [
   { id: 'all', label: 'All entries' },
   { id: 'custom', label: 'Choose dates' },
 ]
-
-/** Supabase returns at most this many rows for one request unless the project is set up differently. */
-const ROW_LIMIT = 1000
 
 export function ExportPanel({ onError, onInfo }: { onError: (message: string) => void; onInfo: (message: string) => void }) {
   const [period, setPeriod] = useState<ExportPeriod>('this-year')
@@ -41,9 +38,6 @@ export function ExportPanel({ onError, onInfo }: { onError: (message: string) =>
         Promise.all(loans.map((loan) => api.listInstallments(loan.id))),
         Promise.all(receivables.filter((item) => Number(item.amountRepaid) > 0).map((item) => api.listRepayments(item.id))),
       ])
-      if ([expenses, income, receivables, statements, cardPayments, expensePayments, loanPayments, accountRepayments].some((list) => list.length >= ROW_LIMIT)) {
-        throw new AppError(`There are more than ${ROW_LIMIT} saved records of one kind, so the file could miss some. Nothing was downloaded.`)
-      }
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments: accountRepayments })
       const rows = exportRows({ uploads: uploads ?? [], movements, expenses, income, receivables, statements, cardPayments, accounts, cards, installments: installments.flat(), repayments: repayments.flat() }, range, todayIso())
       if (!rows.length) {

@@ -60,6 +60,10 @@ export function isInvestmentReturn(type: string): boolean {
   return RETURNS.has(plain(type))
 }
 
+/** Every name, in small letters, that investmentKindOf and isInvestmentReturn accept. The database looks for these. */
+export const INVESTED_NAMES = [...INVESTMENT_ENTRY_KINDS.map(plain), ...Object.keys(ENTRY_ALIASES)]
+export const RETURN_NAMES = [...RETURNS]
+
 export type Investment = {
   id: string
   kind: InvestmentKind

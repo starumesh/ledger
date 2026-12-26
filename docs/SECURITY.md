@@ -29,7 +29,7 @@ The unique index on `lower(username)` still rejects a second profile with the sa
 
 ## Authorization
 
-Row level security is enabled and forced. Policies allow `authenticated` users to read and write rows where `user_id = auth.uid()` (or `profiles.id = auth.uid()`). Inserts overwrite `user_id` with `auth.uid()` when a session exists. Composite foreign keys reject a category, account, card, loan, or receivable owned by someone else.
+Row level security is enabled and forced. Policies allow `authenticated` users to read and write rows where `user_id = auth.uid()` (or `profiles.id = auth.uid()`). The policies ask for it as `(select auth.uid())`. Written without the `select`, a table that also has `approved_accounts_only` cannot use its indexes, and every request reads the rows of all accounts. `tests/dataSafety.test.ts` fails for a new policy without it. Inserts overwrite `user_id` with `auth.uid()` when a session exists. Composite foreign keys reject a category, account, card, loan, or receivable owned by someone else.
 
 A new account can use nothing until it is approved. `account_approvals` has a row for each account, `approved` is false until the project owner changes it in the Table Editor, and no client can read or change that table.
 

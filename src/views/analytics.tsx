@@ -1,21 +1,17 @@
 import { useEffect, useState } from 'react'
 import { plainError } from '../services/errors'
 import { PERIODS, currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
-import { investedPayments, splitInvested, type EntryLinks, type InvestedPayment } from '../domain/investments'
-import { formatPaise, parsePaise } from '../domain/money'
+import { splitInvested, type InvestedPayment } from '../domain/investments'
 import { PeriodFields } from '../components/periodFields'
 import { Banner } from '../components/ui'
-import { purchaseDateOf } from '../domain/cardPurchase'
 import { compactAmount, currentMonthStart, formatDate, monthLabel, todayIso } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Report, Widgets } from '../services/repository'
 import * as api from '../services/repository'
+import { loadInsights, type InsightsData } from '../services/screens'
 
 type Mode = PeriodMode | 'custom'
-type Breakdown = Record<'cards' | 'accounts' | 'people' | 'invested', { name: string; amount: string }[]>
 type Month = Report & { invested: string; spent: string }
-
-const NO_LINKS: EntryLinks = { expenses: new Map(), income: new Map() }
 
 export function Analytics({ name, period, money, amountsHidden }: { name: string; period: PeriodMode; money: (value: string) => string; amountsHidden: boolean }) {
   const today = todayIso()
@@ -32,7 +28,7 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
   const [report, setReport] = useState<Report | null>(null)
   const [series, setSeries] = useState<Report[]>([])
   const [invested, setInvested] = useState<InvestedPayment[]>([])
-  const [breakdown, setBreakdown] = useState<Breakdown | null>(null)
+  const [breakdown, setBreakdown] = useState<InsightsData['breakdown'] | null>(null)
   const [widgets, setWidgets] = useState<Widgets | null>(null)
   const [error, setError] = useState('')
 
@@ -48,44 +44,13 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
   useEffect(() => {
     let active = true
     setError('')
-    Promise.all([api.periodReport(start, end), api.periodSeries(start, end), api.listExpenses(), api.listAccounts(), api.listCards(), api.listExpensePayments(), api.listInvestments().then(async (investments) => ({ investments: investments ?? [], links: investments ? await api.listInvestmentLinks() : NO_LINKS }))])
-      .then(([nextReport, nextSeries, expenses, accounts, cards, payments, { investments, links }]) => {
+    Promise.all([api.periodReport(start, end), api.periodSeries(start, end), loadInsights(start, end)])
+      .then(([nextReport, nextSeries, insights]) => {
         if (!active) return
         setReport(nextReport)
         setSeries(nextSeries)
-        const nextInvested = investedPayments(expenses, payments, links, investments)
-        setInvested(nextInvested)
-        const inRange = (date: string) => date >= start && date <= end
-        const investedIds = new Set(nextInvested.map((payment) => payment.expenseId))
-        const typeTotals = new Map<string, bigint>()
-        for (const payment of nextInvested) {
-          if (inRange(payment.day)) typeTotals.set(payment.type, (typeTotals.get(payment.type) ?? 0n) + payment.amount)
-        }
-        const cardTotals = new Map<string, bigint>()
-        for (const expense of expenses) {
-          if (expense.paymentMethod !== 'credit_card' || !expense.cardId || !inRange(purchaseDateOf(expense))) continue
-          cardTotals.set(expense.cardId, (cardTotals.get(expense.cardId) ?? 0n) + parsePaise(expense.amount))
-        }
-        const accountTotals = new Map<string, bigint>()
-        for (const payment of payments) {
-          if (!inRange(payment.paymentDate) || investedIds.has(payment.expenseId)) continue
-          accountTotals.set(payment.accountId, (accountTotals.get(payment.accountId) ?? 0n) + parsePaise(payment.amount))
-        }
-        const personTotals = new Map<string, bigint>()
-        for (const expense of expenses) {
-          const person = expense.personName?.trim()
-          if (!person || investedIds.has(expense.id) || !inRange(purchaseDateOf(expense))) continue
-          personTotals.set(person, (personTotals.get(person) ?? 0n) + parsePaise(expense.amount))
-        }
-        const ranked = (totals: Map<string, bigint>, names: Map<string, string>) => [...totals.entries()]
-          .map(([id, value]) => ({ name: names.get(id) ?? id, amount: formatPaise(value) }))
-          .sort((a, b) => parsePaise(b.amount) > parsePaise(a.amount) ? 1 : parsePaise(b.amount) < parsePaise(a.amount) ? -1 : a.name.localeCompare(b.name))
-        setBreakdown({
-          cards: ranked(cardTotals, new Map(cards.map((card) => [card.id, card.name]))),
-          accounts: ranked(accountTotals, new Map(accounts.map((account) => [account.id, account.name]))),
-          invested: ranked(typeTotals, new Map()),
-          people: [...personTotals.entries()].map(([name, value]) => ({ name, amount: formatPaise(value) })).sort((a, b) => parsePaise(b.amount) > parsePaise(a.amount) ? 1 : parsePaise(b.amount) < parsePaise(a.amount) ? -1 : a.name.localeCompare(b.name)),
-        })
+        setInvested(insights.invested)
+        setBreakdown(insights.breakdown)
       })
       .catch((err) => active && setError(plainError(err)))
     return () => { active = false }

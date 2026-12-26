@@ -2,28 +2,28 @@ import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetSta
 import { AppError, plainError } from '../services/errors'
 import { NEW_INVESTMENT, canonicalType, defaultStatus, emptyDraft, entryOptions, investmentEntry, resolveType, paidOn, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
 import { closingShown, nextClosing, type Closing } from '../domain/closing'
-import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, paymentsByCard, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
+import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPurchase } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
 import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Icon, kindIcon } from '../components/icons'
-import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
+import { accountMonth, balanceDate, cardMonth, loanMonth, type AccountMonth, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
 import { cardHealth } from '../domain/cardHealth'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
-import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
+import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type Investment } from '../domain/investments'
 import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, everyLabel, whereToManage, type Cadence, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
 import { ConfirmList } from './confirmList'
 import { RepeatsField } from './scheduleFields'
-import { REMINDER_DAYS, addDays, dueReminders, emiFor, type Reminder, type UnpaidEmi } from '../domain/reminders'
+import { dueReminders, emiFor, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from './reminders'
 import { CardHealthSheet } from './cardHealth'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Widgets } from '../services/repository'
-import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
+import type { Account, CardRow, Category, IncomeRow, LoanRow, ReceivableRow, Report } from '../services/repository'
 import * as api from '../services/repository'
-import { listAddedBy } from '../services/family'
+import { loadLedger, type LedgerData } from '../services/screens'
 
 type EditTarget = { table: 'expense' | 'income' | 'receivable'; id: string; amountPaid: string } | { table: 'card-payment'; id: string }
 
@@ -108,7 +108,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const [cards, setCards] = useState<CardRow[]>([])
   const [loans, setLoans] = useState<LoanRow[]>([])
   const [people, setPeople] = useState<ReceivableRow[]>([])
-  const [directoryPeople, setDirectoryPeople] = useState<Person[]>([])
+  /** Everyone an entry has been saved with, for choosing from. */
+  const [peopleNames, setPeopleNames] = useState<string[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [manualOpening, setManualOpening] = useState<string | null>(null)
@@ -144,13 +145,17 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const recurringDay = useRef('')
   const [uploading, setUploading] = useState(false)
   const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
-  const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
+  const [entered, setEntered] = useState<Pick<LedgerData, 'purchases' | 'movements' | 'cardPayments'>>({ purchases: [], movements: [], cardPayments: [] })
 
   const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
   /** The card whose health is open. */
   const [healthOf, setHealthOf] = useState<string | null>(null)
   const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
+  /** The months already looked at since the last change, so that going back to one shows it at once. */
+  const seen = useRef(new Map<string, LedgerData>())
+  const editingOpening = useRef(false)
+  editingOpening.current = openingEditor
   /** The id the entry in the open form will be saved under. It stays the same when a failed save is tried again. */
   const newId = useRef('')
   useEffect(() => { if (open) newId.current = crypto.randomUUID() }, [open])
@@ -167,61 +172,48 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     }
   }
 
-  /** `asked` is true when the person taps Calculate. Any other load can only blank the projected closing. */
-  const load = (asked = false) => {
+  /** Puts one month's figures on screen. `typing` keeps the opening balance that someone is still typing. */
+  const show = (data: LedgerData, typing: boolean) => {
+    const saved = data.uploads ?? []
+    const billed = withCardStatements(data.purchases, saved)
+    setWidgets(data.widgets)
+    setReport(data.report)
+    setManualOpening(data.opening)
+    if (!typing) {
+      setOpeningEnabled(data.opening !== null)
+      setOpeningDraft(data.opening ?? data.report.projection.opening)
+    }
+    setCards(data.cards)
+    setLoans(data.loans)
+    setInvestments(data.investments)
+    setPeople(data.receivables)
+    setPeopleNames([...data.people.map((person) => person.name), ...data.receivableNames])
+    setCategories(data.categories)
+    setAccounts(data.accounts)
+    setLines(buildLines(month, data, billed))
+    setMarks(data.marks)
+    setWaiting(data.marks ? waitingEntries(data.expenses, data.income, data.marks, data.links, month, todayIso()) : [])
+    setDeck(buildDeck(month, data, billed))
+    onReminders(widgetShown(data.widgets, 'reminders') ? dueReminders({ purchases: billed, cardPayments: data.cardPayments, cards: data.cards, emis: data.unpaidEmis, today: todayIso() }) : 'off')
+    setUploads(data.uploads)
+    setEntered({ purchases: data.purchases, movements: data.movements, cardPayments: data.cardPayments })
+  }
+
+  /**
+   * `asked` is true when the person taps Calculate. Any other load can only blank the projected closing.
+   * `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date.
+   */
+  const load = (asked = false, revisit = false) => {
     const turn = ++newestLoad.current
     setError('')
-    return addRecurring().then(() => Promise.all([
-      api.monthReport(month),
-      api.listExpenses(),
-      api.listIncome(),
-      api.emiTracker(month),
-      api.listReceivables(),
-      api.listCards(),
-      api.listLoans(),
-      api.listCategories(),
-      api.listAccounts(),
-      api.listStatementRows(),
-      api.listStatementPayments(),
-      api.listPeople().catch(() => []),
-      api.getMonthOpeningBalance(month),
-      api.listExpensePayments(),
-      api.listLoanPayments(),
-      api.listReceivableRepayments(),
-      api.getWidgets().catch((): Widgets => ({})),
-      api.listStatementUploads(),
-      loadInvestments(),
-      api.listRecurringMarks(),
-      api.listUnpaidEmis(addDays(todayIso(), REMINDER_DAYS)),
-      listAddedBy(),
-    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks, unpaidEmis, addedBy]) => {
+    if (!revisit) seen.current.clear()
+    const known = seen.current.has(month)
+    return addRecurring().then(() => loadLedger(month)).then((data) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
-      onClosing((current) => nextClosing(current, month, nextReport, asked))
-      const saved = nextUploads ?? []
-      const billed = withCardStatements(expenses, saved)
-      const cardPayments = paymentsByCard(statements, payments)
-      setWidgets(nextWidgets)
-      setReport(nextReport)
-      setManualOpening(monthOpening)
-      setOpeningEnabled(monthOpening !== null)
-      setOpeningDraft(monthOpening ?? nextReport.projection.opening)
-      setCards(nextCards)
-      setLoans(nextLoans)
-      setInvestments(held?.investments ?? null)
-      setPeople(receivables)
-      setDirectoryPeople(savedPeople)
-      setCategories(nextCategories)
-      setAccounts(nextAccounts)
-      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links, nextMarks)
-        .map((line) => addedBy.has(line.key) ? { ...line, description: [line.description, `Added by ${addedBy.get(line.key)}`].filter(Boolean).join(' · ') } : line))
-      setMarks(nextMarks)
-      setWaiting(nextMarks ? waitingEntries(expenses, income, nextMarks, held?.links, month, todayIso()) : [])
-      const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
-      setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
-      onReminders(widgetShown(nextWidgets, 'reminders') ? dueReminders({ purchases: billed, cardPayments, cards: nextCards, emis: unpaidEmis, today: todayIso() }) : 'off')
-      setUploads(nextUploads)
-      setEntered({ expenses, movements, cardPayments })
+      seen.current.set(month, data)
+      onClosing((current) => nextClosing(current, month, data.report, asked))
+      show(data, known && editingOpening.current)
     }).catch((err) => {
       if (turn !== newestLoad.current) return
       onClosing((current) => current === 'launch' ? current : null)
@@ -240,7 +232,12 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     localStorage.setItem('ledger-columns-v2', JSON.stringify(columns))
   }, [columns])
 
-  useEffect(() => { void load() }, [month])
+  // A month seen before shows at once, and is then checked for changes made on another device.
+  useEffect(() => {
+    const before = seen.current.get(month)
+    if (before) show(before, false)
+    void load(false, true)
+  }, [month])
   useNewDay(() => void load())
 
   const saveOpening = async () => {
@@ -666,7 +663,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       {healthCard && (
         <CardHealthSheet
           name={healthCard.name} month={month} money={money} onClose={() => setHealthOf(null)}
-          health={cardHealth({ card: healthCard, purchases: withCardStatements(entered.expenses, uploads ?? []), payments: entered.cardPayments, uploads: uploads ?? [], monthKey: month.slice(0, 7), today: todayIso() })}
+          health={cardHealth({ card: healthCard, purchases: withCardStatements(entered.purchases, uploads ?? []), payments: entered.cardPayments, uploads: uploads ?? [], monthKey: month.slice(0, 7), today: todayIso() })}
         />
       )}
       {payingEmi && (
@@ -697,10 +694,10 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
               setError('')
               try {
                 const personName = draft.person.trim()
-                const personExists = directoryPeople.some((person) => person.name.toLowerCase() === personName.toLowerCase()) || people.some((person) => person.personName.toLowerCase() === personName.toLowerCase())
+                const personExists = peopleNames.some((name) => name.toLowerCase() === personName.toLowerCase())
                 if (personName && !personExists) {
                   await api.savePerson({ name: personName })
-                  setDirectoryPeople(await api.listPeople())
+                  setPeopleNames([...peopleNames, personName])
                 }
                 let saved = draft
                 if (draft.investment === NEW_INVESTMENT) {
@@ -741,7 +738,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
               <div className="entry-primary-grid">
                 {primaryFields.map((field) => (
                   <div key={field} className={`entry-field entry-field-${field}`}>
-                    <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={syncDraft} />
+                    <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={syncDraft} />
                   </div>
                 ))}
               </div>
@@ -750,7 +747,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
                   <summary>Additional details</summary>
                   <div className="entry-secondary-grid">
                     {extraFields.map((field) => (
-                      <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} directoryPeople={directoryPeople} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={syncDraft} />
+                      <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={syncDraft} />
                     ))}
                   </div>
                 </details>
@@ -952,17 +949,6 @@ function ColumnGear({ open, columns, onToggle, onColumn }: { open: boolean; colu
   )
 }
 
-/** The ledger still opens if investments cannot be read. Their field is then left out and saved links stay as they are. */
-async function loadInvestments(): Promise<{ investments: Investment[]; links: EntryLinks } | null> {
-  try {
-    const investments = await api.listInvestments()
-    return investments && { investments, links: await api.listInvestmentLinks() }
-  } catch (err) {
-    console.error('Loading investments failed', err)
-    return null
-  }
-}
-
 /** The holdings an entry can belong to: those of its own kind, then the rest. */
 function holdingsFor(investments: Investment[], type: string): { own: Investment[]; rest: Investment[] } {
   const active = investments.filter((investment) => investment.enabled)
@@ -1057,13 +1043,13 @@ function CardField({ draft, cards, onChange }: {
   )
 }
 
-function DraftField({ field, draft, cards, loans, people, directoryPeople, accounts, investments, currency, editing, onChange }: {
+function DraftField({ field, draft, cards, loans, people, peopleNames, accounts, investments, currency, editing, onChange }: {
   field: FieldKey
   draft: EntryDraft
   cards: CardRow[]
   loans: LoanRow[]
   people: ReceivableRow[]
-  directoryPeople: Person[]
+  peopleNames: string[]
   accounts: Account[]
   investments: Investment[]
   currency: string
@@ -1091,7 +1077,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   if (field === 'card') return <CardField draft={draft} cards={cards} onChange={onChange} />
   if (field === 'loan') return <Field label="Loan"><select value={draft.loan} onChange={(event) => set({ loan: event.target.value, amount: draft.amount || (loans.find((loan) => loan.name === event.target.value)?.emiAmount ?? '') })}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.name}>{loan.name}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
   if (field === 'person') {
-    const names = [...new Set([...directoryPeople.map((person) => person.name), ...people.map((person) => person.personName)])]
+    const names = [...new Set(peopleNames)]
     const required = canonicalType(draft.type) === 'Receivable'
     return <PersonField label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'} value={draft.person} names={names} onChange={(person) => set({ person })} />
   }
@@ -1208,8 +1194,9 @@ function LedgerSkeleton() {
 }
 
 /** Whatever is due comes first, soonest date first, then the other cards and loans, then accounts. */
-function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: Account[], purchases: CardPurchase[], emis: EmiTrackerRow[], cardPayments: CardPayment[], movements: AccountMovement[]): DeckItem[] {
+export function buildDeck(month: string, { cards, loans, accounts, emis, cardPayments, movements: entered, uploads }: LedgerData, purchases: CardPurchase[]): DeckItem[] {
   const monthKey = month.slice(0, 7)
+  const movements = [...entered, ...statementMovements(uploads ?? [], entered, accounts)]
   const owed = [
     ...cards
       .map((card) => ({ kind: 'card' as const, source: card, month: cardMonth(card, purchases, cardPayments, monthKey, todayIso()) }))
@@ -1226,12 +1213,13 @@ function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: 
   ]
 }
 
-function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[], uploads: StatementUpload[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[], links?: EntryLinks, marks?: RecurringMarks | null): Line[] {
+/** `billed` has the card purchases together with what uploaded statements add to them. */
+export function buildLines(month: string, { expenses, income, emis, receivables, cards, loans, accounts, cardPayments, billPayments, links, marks, addedBy, ...data }: LedgerData, billed: CardPurchase[]): Line[] {
+  const uploads = data.uploads ?? []
   const monthKey = month.slice(0, 7)
   const within = (date: string | null) => Boolean(date && date.startsWith(monthKey))
   const lines: Line[] = []
   const recurring = (mark: boolean | undefined, open: boolean) => mark === undefined ? undefined : mark && open ? 'waiting' as const : 'repeats' as const
-  const cardPayments = paymentsByCard(statements, payments)
   const balances = cardPurchaseBalances(billed, cardPayments)
   const monthUploads = uploads.filter((upload) => upload.month === month)
   const billUpload = (cardId: string) => monthUploads.find((upload) => upload.kind === 'card' && upload.cardId === cardId)
@@ -1419,10 +1407,8 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
       draft: emptyDraft('Loan EMI', loan.emiStartDate),
     })
   }
-  for (const payment of payments) {
-    if (!within(payment.paymentDate)) continue
-    const statement = statements.find((item) => item.id === payment.statementId)
-    const cardName = cards.find((card) => card.id === statement?.cardId)?.name ?? ''
+  for (const payment of billPayments) {
+    const cardName = cards.find((card) => card.id === payment.cardId)?.name ?? ''
     const paymentDraft = emptyDraft('Card bill payment', payment.paymentDate)
     paymentDraft.amount = payment.amount
     paymentDraft.card = cardName
@@ -1435,8 +1421,8 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
       person: '',
       who: cardName,
       amount: payment.amount,
-      bill: statement?.statementDate ?? '',
-      due: statement?.dueDate ?? '',
+      bill: payment.statementDate,
+      due: payment.dueDate,
       status: 'paid',
       sortAt: payment.updatedAt,
       positive: false,
@@ -1445,7 +1431,9 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
       draft: paymentDraft,
     })
   }
-  return lines.sort((left, right) => right.sortAt.localeCompare(left.sortAt))
+  return lines
+    .map((line) => addedBy.has(line.key) ? { ...line, description: [line.description, `Added by ${addedBy.get(line.key)}`].filter(Boolean).join(' · ') } : line)
+    .sort((left, right) => right.sortAt.localeCompare(left.sortAt))
 }
 
 /** What is not paid yet on the expense in the form. */

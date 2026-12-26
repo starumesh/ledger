@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { AppError, plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
-import { paymentsByCard } from '../domain/cardPurchase'
 import { formatPaise, parsePaise } from '../domain/money'
 import type { FamilyInvite } from '../domain/family'
 import { InviteList } from './familyPanel'
-import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
+import { REMINDER_DAYS, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { withCardStatements } from '../domain/statements'
 import { widgetShown } from '../domain/widgets'
 import { dueHint, formatDate, parsePositiveAmount, todayIso } from '../lib/format'
 import type { Account } from '../services/repository'
 import * as api from '../services/repository'
+import { loadReminderData } from '../services/screens'
 
 /** What the bell lists, or 'off' when it is turned off in Settings. */
 export type Reminders = Reminder[] | 'off'
@@ -92,12 +92,9 @@ export function ReminderBell({ reminders: listed, invites, onAnswered, money, on
 
 /** What the bell shows on screens other than the Ledger, which works it out from its own figures. */
 export async function loadReminders(): Promise<Reminders> {
-  const today = todayIso()
-  const [widgets, purchases, uploads, statements, payments, cards, emis] = await Promise.all([
-    api.getWidgets(), api.listExpenses(), api.listStatementUploads(), api.listStatementRows(), api.listStatementPayments(), api.listCards(), api.listUnpaidEmis(addDays(today, REMINDER_DAYS)),
-  ])
+  const { widgets, purchases, cardPayments, uploads, cards, unpaidEmis } = await loadReminderData()
   if (!widgetShown(widgets, 'reminders')) return 'off'
-  return dueReminders({ purchases: withCardStatements(purchases, uploads ?? []), cardPayments: paymentsByCard(statements, payments), cards, emis, today })
+  return dueReminders({ purchases: withCardStatements(purchases, uploads ?? []), cardPayments, cards, emis: unpaidEmis, today: todayIso() })
 }
 
 export function EmiPaymentSheet({ emi, name, accounts, currency, onClose, onSaved }: { emi: UnpaidEmi; name: string; accounts: Account[]; currency: string; onClose: () => void; onSaved: (saved: { text: string; undo: () => Promise<void> }) => void }) {
