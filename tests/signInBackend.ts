@@ -76,6 +76,12 @@ export async function signInBackend() {
           end((_, owner) => owner !== id)
           return { error: null }
         },
+        async deleteUser(id: string) {
+          await db.query('delete from auth.users where id = $1', [id])
+          for (const [email, user] of users) if (user.id === id) users.delete(email)
+          end((_, owner) => owner !== id)
+          return { error: null }
+        },
         async signOut(token: string, scope: 'local' | 'others') {
           const owner = sessions.get(token)
           end((other, id) => id !== owner || (scope === 'local' ? other !== token : other === token))

@@ -123,6 +123,27 @@ export function AddEmail({ username, onDone }: { username: string; onDone: () =>
   )
 }
 
+/** Deletes the account. It asks for the password, and says first what goes with it. */
+export function DeleteAccount({ username, onDeleted }: { username: string; onDeleted: () => void }) {
+  const [password, setPassword] = useState('')
+  const [sure, setSure] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <form className="settings-delete" onSubmit={onSubmit(async () => {
+      await api.deleteOwnAccount(username, password)
+      onDeleted()
+    }, setBusy, setError)}>
+      <p>This deletes your account and everything in it: entries, accounts, cards, loans, investments and savings pots. Anything you share in Family disappears for the other person too. It cannot be undone, and nobody can bring it back for you. If you may need your entries later, download them under Export data first.</p>
+      {error && <Banner tone="error">{error}</Banner>}
+      <input type="text" value={username} autoComplete="username" readOnly hidden />
+      <Field label="Your password"><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" /></Field>
+      <label className="settings-option"><input type="checkbox" checked={sure} onChange={(event) => setSure(event.target.checked)} /><span>Delete {username} and everything in it</span></label>
+      <Button type="submit" tone="danger" disabled={busy || !sure || !password}>{busy ? 'Deleting…' : 'Delete my account'}</Button>
+    </form>
+  )
+}
+
 export function EmailPanel({ username, onInfo }: { username: string; onInfo: (message: string) => void }) {
   const [email, setEmail] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)

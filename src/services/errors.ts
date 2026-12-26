@@ -20,6 +20,7 @@ const GONE = 'This record could not be found. It may have been deleted. Reload t
 
 /** Checks made where the data is kept, by the text they raise, and what to tell the person. */
 export const RAISED: Record<string, string> = {
+  'Account not found': GONE,
   'Account not approved': 'Your account is waiting for approval.',
   'Active loan not found': 'This loan could not be found, or it is already closed.',
   'Card purchases are settled by a statement payment, not an expense payment': 'A card purchase is paid through its card bill. Record a card bill payment instead.',
@@ -41,6 +42,7 @@ export const RAISED: Record<string, string> = {
   'Installment not found': GONE,
   'Invalid loan terms': 'Check the EMI, interest rate and months left.',
   'Not authenticated': SIGN_IN,
+  'Only for the person who runs this ledger': 'Only the person who runs this ledger can do that.',
   'Payment exceeds the remaining EMI': 'This is more than what is left of the EMI.',
   'Payment exceeds the remaining expense': 'This is more than what is left to pay.',
   'Payment exceeds the statement balance': 'This is more than what is left of the card bill.',
@@ -52,7 +54,10 @@ export const RAISED: Record<string, string> = {
   'Receivable not found': GONE,
   'Recurring rule not found': GONE,
   'Repayment exceeds the outstanding receivable': 'This is more than what is still owed to you.',
+  'Request not found': GONE,
   'Savings pot not found': GONE,
+  'That account has entries': 'This account already has entries, so it cannot be declined. Leave it blocked instead.',
+  'That account runs this ledger': 'This account runs the ledger, so it cannot be changed here.',
   'Statement not found': GONE,
   'That date is outside the months shared with you': 'That date is outside the months shared with you. Choose another one.',
   'The loan end date is out of range': 'Choose an end date after the first EMI, and within 50 years of it.',

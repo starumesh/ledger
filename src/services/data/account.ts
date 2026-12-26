@@ -25,7 +25,7 @@ export function watchSession(onChange: (session: Session | null, event: string) 
   return () => data.subscription.unsubscribe()
 }
 
-async function invokeAuth(name: 'username-signup' | 'username-login', body: Record<string, string>, client = db()): Promise<{ payload: AuthFunctionBody; message?: string; status: number | null }> {
+async function invokeAuth(name: 'username-signup' | 'username-login', body: Record<string, string | boolean>, client = db()): Promise<{ payload: AuthFunctionBody; message?: string; status: number | null }> {
   const { data, error } = await client.functions.invoke(name, { body })
   let payload: AuthFunctionBody = data && typeof data === 'object' ? { ...(data as AuthFunctionBody) } : null
   const context = (error as { context?: { status?: number; clone?: () => { json: () => Promise<AuthFunctionBody>; text: () => Promise<string> } } } | null)?.context
@@ -134,14 +134,37 @@ export async function getAccountEmail(): Promise<string | null> {
   return data ?? ''
 }
 
+/** What to say when something that needs the person's password did not work. `fallback` says what that was. */
+function passwordCheckFailure(fallback: string, reply: { payload: AuthFunctionBody; message?: string; status: number | null }): AppError {
+  const failure = classifyAuthFailure({ ...reply, functionName: 'username-login' })
+  console.error(fallback, { status: reply.status, code: reply.payload?.code, error: reply.payload?.error, message: reply.payload?.message ?? reply.message })
+  if (failure.code === 'invalid_login') return new AppError('That password is not correct.', failure.code)
+  return new AppError(failure.code === 'too_many_tries' ? failure.message : fallback, failure.code)
+}
+
 export async function saveAccountEmail(username: string, password: string, email: string): Promise<void> {
   const { payload, message, status } = await invokeAuth('username-login', { username: normalizeUsername(username), password, email: email.trim() }, supabaseSignedOut() ?? db())
   if (payload?.code === 'email_saved') return
-  const failure = classifyAuthFailure({ status, payload, message, functionName: 'username-login' })
-  console.error('Saving the email failed:', { status, code: payload?.code, error: payload?.error, message: payload?.message ?? message })
-  if (failure.code === 'invalid_login') throw new AppError('That password is not correct.', failure.code)
-  const shown = failure.code === 'too_many_tries' || (failure.code === 'failed' && failure.message === 'Enter a valid email address.')
-  throw new AppError(shown ? failure.message : 'Your email could not be saved. Please try again later.', failure.code)
+  if (payload?.error === 'Enter a valid email address.') throw new AppError(payload.error)
+  throw passwordCheckFailure('Your email could not be saved. Please try again later.', { payload, message, status })
+}
+
+/** Deletes the account and everything in it, for good. The password is checked first. */
+export async function deleteOwnAccount(username: string, password: string): Promise<void> {
+  const { payload, message, status } = await invokeAuth('username-login', { username: normalizeUsername(username), password, delete_account: true }, supabaseSignedOut() ?? db())
+  if (payload?.code === 'account_deleted') return
+  if (payload?.code === 'runs_ledger') throw new AppError('This account runs the ledger, so it cannot be deleted here.', 'runs_ledger')
+  throw passwordCheckFailure('Your account could not be deleted. Please try again later.', { payload, message, status })
+}
+
+export type MadePassword = { username: string; password: string; until: string; email: string | null }
+
+/** For whoever runs this ledger: a temporary password for someone who asked for help. `password` is their own, not the other person's. */
+export async function makeTemporaryPassword(username: string, password: string, requestId: string): Promise<MadePassword> {
+  const { payload, message, status } = await invokeAuth('username-login', { username: normalizeUsername(username), password, help_request: requestId }, supabaseSignedOut() ?? db())
+  const made = (payload as { made?: MadePassword } | null)?.made
+  if (payload?.code === 'password_made' && made) return made
+  throw passwordCheckFailure('A temporary password could not be made. Reload the page and try again.', { payload, message, status })
 }
 
 /** Signs this device out if the account was signed out everywhere, as choosing a new password does. */
@@ -152,6 +175,11 @@ export async function checkStillSignedIn(): Promise<void> {
 export async function signOut(): Promise<void> {
   const { error } = await db().auth.signOut()
   if (error) throw mapSupabaseError(error)
+}
+
+/** Clears the sign-in on this device after the account behind it is gone. */
+export async function forgetSession(): Promise<void> {
+  await db().auth.signOut({ scope: 'local' })
 }
 
 export async function getProfile(): Promise<Profile> {

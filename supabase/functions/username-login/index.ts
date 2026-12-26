@@ -4,6 +4,8 @@
 // The same request can carry one more thing, because each needs the password checked first:
 // - email: saves the person's contact email. The password must be their own, not a temporary one.
 // - new_password: the password is a temporary one, and this replaces the account's password.
+// - delete_account: deletes the account and everything in it. Not for an account that runs this ledger.
+// - help_request: from someone who runs this ledger. Gives them a temporary password for the person who asked for help.
 // A temporary password alone never gives a session. The reply only says that a new password must be chosen.
 //
 // Wrong passwords are limited for each username and each network address. See 20261231160000_sign_in_limits.sql.
@@ -30,14 +32,14 @@ function addressOf(req: Request): string {
   return [...address.split('::')[0].split(':'), '0', '0', '0', '0'].slice(0, 4).map((part) => part || '0').join(':')
 }
 
-/** True until the database file that adds the limits has been run. */
-const lacksLimits = (error: { code?: string } | null) => ['PGRST202', '42883'].includes(error?.code ?? '')
+/** True until the database file that adds the function has been run. */
+const notThereYet = (error: { code?: string } | null) => ['PGRST202', '42883'].includes(error?.code ?? '')
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return json({ ok: true }, 200)
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
-  let payload: { username?: unknown; password?: unknown; email?: unknown; new_password?: unknown }
+  let payload: { username?: unknown; password?: unknown; email?: unknown; new_password?: unknown; delete_account?: unknown; help_request?: unknown }
   try {
     payload = await req.json()
   } catch {
@@ -92,17 +94,19 @@ Deno.serve(async (req) => {
     return json({ access_token: data.session.access_token, refresh_token: data.session.refresh_token }, 200)
   }
 
+  /** Only the password is wanted here, so no session is given, and a temporary password is not enough. */
+  const checking = payload.email !== undefined || payload.delete_account !== undefined || payload.help_request !== undefined
   const address = addressOf(req)
   const { data: allowed, error: limitError } = await admin.rpc('start_sign_in', { p_username: username, p_address: address })
   if (limitError) {
     console.error('Counting the try failed:', limitError)
-    if (!lacksLimits(limitError)) return json({ error: 'Username sign-in is not configured.' }, 500)
+    if (!notThereYet(limitError)) return json({ error: 'Username sign-in is not configured.' }, 500)
   }
   const refused = allowed === false
   const { data, error: signError } = profile && !refused ? await anon.auth.signInWithPassword({ email: profile.email, password }) : { data: null, error: null }
   if (!profile || !data?.session) {
     if (signError && /email not confirmed/i.test(signError.message)) return json({ error: 'Email not confirmed' }, 401)
-    if (profile && payload.email === undefined) {
+    if (profile && !checking) {
       const { data: temporary } = await admin.rpc('temporary_password_works', { p_user: profile.id, p_password: password })
       if (temporary === true) return json({ code: 'choose_password' }, 200)
     }
@@ -112,16 +116,39 @@ Deno.serve(async (req) => {
     return json({ error: 'Username or password is incorrect.' }, 401)
   }
   const { error: workedError } = await admin.rpc('sign_in_worked', { p_username: username, p_address: address })
-  if (workedError && !lacksLimits(workedError)) console.error('Clearing the tries failed:', workedError)
+  if (workedError && !notThereYet(workedError)) console.error('Clearing the tries failed:', workedError)
   if (profile.email === `${username}${DOMAIN}`) {
     // Older accounts have an address anyone can work out, which lets passwords be guessed at Supabase Auth directly, past
     // the limit above. A random one closes that. Open sessions are kept.
     const { error: moveError } = await admin.auth.admin.updateUserById(profile.id, { email: `${crypto.randomUUID()}${DOMAIN}`, email_confirm: true })
     if (moveError) console.error('Changing the internal address failed:', moveError)
   }
+  // This sign-in was only to check the password.
+  if (checking) await admin.auth.admin.signOut(data.session.access_token, 'local')
+  if (payload.delete_account !== undefined) {
+    if (payload.delete_account !== true) return json({ error: 'Could not delete the account.' }, 400)
+    const { data: runs, error: runsError } = await admin.rpc('runs_ledger', { p_user: profile.id })
+    if (runsError && !notThereYet(runsError)) {
+      console.error('Checking the account failed:', runsError)
+      return json({ error: 'Could not delete the account.' }, 500)
+    }
+    if (runs === true) return json({ error: 'This account runs the ledger.', code: 'runs_ledger' }, 409)
+    const { error: deleteError } = await admin.auth.admin.deleteUser(profile.id)
+    if (deleteError) {
+      console.error('Deleting the account failed:', deleteError)
+      return json({ error: 'Could not delete the account.' }, 500)
+    }
+    return json({ code: 'account_deleted' }, 200)
+  }
+  if (payload.help_request !== undefined) {
+    const { data: made, error: helpError } = await admin.rpc('help_with_password', { p_admin: profile.id, p_request: String(payload.help_request) })
+    if (helpError) {
+      console.error('Making a temporary password failed:', helpError)
+      return json({ error: 'Could not make a temporary password.' }, 409)
+    }
+    return json({ code: 'password_made', made }, 200)
+  }
   if (payload.email !== undefined) {
-    // This sign-in was only to check the password.
-    await admin.auth.admin.signOut(data.session.access_token, 'local')
     const contact = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
     if (contact.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact)) return json({ error: 'Enter a valid email address.' }, 400)
     const { error: contactError } = await admin.rpc('save_account_email', { p_user: profile.id, p_email: contact })

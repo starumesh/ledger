@@ -540,6 +540,25 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-email-line p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .settings-email form { max-width: 380px; margin-top: 14px; }
 .auth-actions .btn { width: 100%; min-height: 48px; }
+.settings-delete { display: grid; justify-items: start; gap: 12px; max-width: 760px; }
+.settings-delete p { margin: 0; line-height: 1.55; }
+.settings-delete > .field { width: min(380px, 100%); }
+.settings-delete .settings-option { min-height: 0; padding: 0; border: 0; }
+
+/* People */
+.people-page h2 { margin: 0 0 6px; font-size: 16px; }
+.people-page .settings-card > p { margin: 0; color: var(--muted); }
+.people-page .search-box { margin: 8px 0 4px; }
+.people-list { margin: 0; padding: 0; list-style: none; }
+.people-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 12px 0; }
+.people-list li + li { border-top: 1px solid var(--line); }
+.people-list li > div:first-child { display: grid; flex: 1 1 240px; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.people-list li span { color: var(--muted); font-size: 13.5px; }
+.people-list q { font-size: 14.5px; white-space: pre-wrap; }
+.people-password { flex: 1 0 100%; padding: 14px; background: var(--tint); border-radius: 10px; }
+.people-password p { margin: 0 0 10px; }
+.people-password code { padding: 2px 6px; font-size: 16px; background: var(--surface); border-radius: 6px; user-select: all; }
+.people-password .field { max-width: 380px; margin-bottom: 12px; }
 
 /* Net worth */
 .net-worth { border-radius: 18px; }

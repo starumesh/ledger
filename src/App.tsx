@@ -11,6 +11,7 @@ import type { FamilyStatus } from './domain/family'
 import { Family, FamilyGoals } from './views/family'
 import { FamilyInsights } from './views/familyInsights'
 import { getFamilyStatus } from './services/family'
+import { People } from './views/people'
 import { AddEmail } from './views/accountHelp'
 import { Settings } from './views/settings'
 import { TopSwitch } from './components/topSwitch'
@@ -21,11 +22,12 @@ import type { Closing } from './domain/closing'
 import { launchPeriod, type LaunchScreen } from './domain/launch'
 import { sessionAllowsApp } from './domain/authRules'
 import { isSupabaseConfigured } from './services/supabaseClient'
-import type { Profile } from './services/repository'
+import type { PeopleWaiting, Profile } from './services/repository'
 import * as api from './services/repository'
 
-type View = 'ledger' | 'investments' | 'insights' | 'settings'
+type View = 'ledger' | 'investments' | 'insights' | 'settings' | 'people'
 
+/** The People screen is not here, because only whoever runs this ledger has it. The bell and Settings lead to it. */
 const VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'ledger', label: 'Ledger', icon: 'receipt' },
   { id: 'investments', label: 'Investments', icon: 'growth' },
@@ -40,13 +42,13 @@ function readView(): View {
   const name = screenName()
   if (name === 'insights' || name === 'analytics') return 'insights'
   if (name === 'investments') return 'investments'
-  if (name === 'settings') return 'settings'
+  if (name === 'settings' || name === 'people') return name
   return 'ledger'
 }
 
 /** True when the address names one of the screens, as a link or a reload does. */
 function namesView(): boolean {
-  return ['ledger', 'investments', 'insights', 'analytics', 'settings'].includes(screenName())
+  return ['ledger', 'investments', 'insights', 'analytics', 'settings', 'people'].includes(screenName())
 }
 
 export function App() {
@@ -80,6 +82,8 @@ function SignedApp() {
   const [paying, setPaying] = useState<Reminder | null>(null)
   /** Null until it is known, and while sharing cannot be stored yet. */
   const [family, setFamily] = useState<FamilyStatus | null>(null)
+  const [people, setPeople] = useState<PeopleWaiting | null>(null)
+  const [deleted, setDeleted] = useState(false)
   const [shown, setShown] = useState<'mine' | 'family'>('mine')
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
@@ -116,10 +120,12 @@ function SignedApp() {
       setReminders(null)
       setPaying(null)
       setFamily(null)
+      setPeople(null)
       setShown('mine')
       return
     }
     signedIn.current = true
+    setDeleted(false)
     let active = true
     setProfileError('')
     const open = async () => {
@@ -171,9 +177,20 @@ function SignedApp() {
     // Someone else may have signed in while this was on its way.
     if (asked === userId.current) setFamily(next)
   }
+  const checkPeople = async () => {
+    const asked = userId.current
+    if (!asked) return
+    const next = await api.peopleWaiting()
+    if (asked === userId.current) setPeople(next)
+  }
   // An invite, or the other person leaving, is noticed on the next screen or when the app comes back into view.
+  // So are new accounts and requests for help, for whoever runs this ledger.
   useEffect(() => {
-    const check = () => { if (document.visibilityState === 'visible') checkFamily().catch((error) => console.error('Checking sharing failed', error)) }
+    const check = () => {
+      if (document.visibilityState !== 'visible') return
+      checkFamily().catch((error) => console.error('Checking sharing failed', error))
+      checkPeople().catch((error) => console.error('Checking who is waiting failed', error))
+    }
     check()
     document.addEventListener('visibilitychange', check)
     return () => document.removeEventListener('visibilitychange', check)
@@ -191,7 +208,7 @@ function SignedApp() {
   if (!ready) return <p className="config">Restoring your session…</p>
   if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
     return (
-      <AuthScreen waiting={waiting} onWaiting={() => setWaiting(true)} mode={authView} onMode={(mode) => { setWaiting(false); setAuthView(mode); window.location.hash = `#/${mode}` }} />
+      <AuthScreen deleted={deleted} waiting={waiting} onWaiting={() => setWaiting(true)} mode={authView} onMode={(mode) => { setWaiting(false); setDeleted(false); setAuthView(mode); window.location.hash = `#/${mode}` }} />
     )
   }
   if (!profile) return <p className="config">{profileError || 'Loading your profile…'}</p>
@@ -225,9 +242,9 @@ function SignedApp() {
             ))}
           </nav>
           <div className="topbar-tools">
-            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
+            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
             <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
-            {family?.partner && view !== 'settings' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => setShown(on ? 'family' : 'mine')} />}
+            {family?.partner && view !== 'settings' && view !== 'people' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => setShown(on ? 'family' : 'mine')} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
             <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
             <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
@@ -244,7 +261,8 @@ function SignedApp() {
           {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
           {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         </>}
-        {view === 'settings' && <Settings profile={profile} launch={launch} family={family} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
+        {view === 'settings' && <Settings profile={profile} launch={launch} family={family} people={people} onDeleted={() => { setDeleted(true); void api.forgetSession() }} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
+        {view === 'people' && (people ? <People username={profile.username} onChanged={checkPeople} /> : <p role="status">This screen is only for the person who runs this ledger.</p>)}
       </main>
     </div>
   )

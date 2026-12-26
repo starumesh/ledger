@@ -22,6 +22,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `investments` | One row for each holding: its kind, the amount invested and value as on a date, and its terms. `expenses.investment_id` and `income_entries.investment_id` link ledger entries to it. |
 | `recurring_rules` | Weekly, monthly, quarterly, half-yearly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. |
 | `dashboard_preferences` | Which dashboard widgets are visible. |
+| `account_admins` | The accounts that have the People screen. Only `make_admin`, in the SQL editor, adds one. |
 | `account_tries` | Wrong passwords and new accounts, counted to limit both. Erased after a day. |
 | `account_emails` | The contact email of each account. Not the sign-in address in `profiles.email`. |
 | `help_requests` | Requests from people who cannot sign in, with the email saved on the account and a status. |
@@ -159,4 +160,4 @@ The screen chooses a start and end date:
 
 ## Row level security
 
-RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `account_approvals` lists every account and whether it is approved, and every other table also requires approval. `family_links`, `family_payments`, and `account_approvals` have no grants and are reached only through functions. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.
+RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `account_approvals` lists every account, whether it is approved, and when it first was, and every other table also requires approval. `family_links`, `family_payments`, `account_approvals`, and `account_admins` have no grants and are reached only through functions. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.
