@@ -2,6 +2,7 @@
 // The email is an internal Auth identifier, not a mailbox. It is random, so that nobody can work out the address of a
 // username and guess passwords at Supabase Auth directly.
 // How many accounts can be created in an hour is limited. See 20261231160000_sign_in_limits.sql.
+// With a TURNSTILE_SECRET_KEY, each one also needs proof from Cloudflare's "not a robot" check.
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 
 const DOMAIN = '@users.ledger.invalid'
@@ -32,11 +33,30 @@ function addressOf(req: Request): string {
 /** True until the database file that adds the limits has been run. */
 const lacksLimits = (error: { code?: string } | null) => ['PGRST202', '42883'].includes(error?.code ?? '')
 
+/** Whether Cloudflare says this proof is good. It counts as not good when Cloudflare cannot be asked. */
+async function notRobot(secret: string, proof: unknown): Promise<boolean> {
+  if (typeof proof !== 'string' || !proof || proof.length > 2048) return false
+  try {
+    const reply = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret, response: proof }),
+      signal: AbortSignal.timeout(8000),
+    })
+    const result = await reply.json()
+    if (result.success !== true) console.error('The robot check was refused:', result['error-codes'])
+    return result.success === true
+  } catch (error) {
+    console.error('The robot check could not be asked:', error)
+    return false
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return json({ ok: true }, 200)
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
-  let payload: { username?: unknown; password?: unknown; email?: unknown }
+  let payload: { username?: unknown; password?: unknown; email?: unknown; robot?: unknown }
   try {
     payload = await req.json()
   } catch {
@@ -64,6 +84,10 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
   if (!url || !serviceKey || !anonKey) return json({ error: 'Account creation is not configured.' }, 500)
+
+  // Before the try is counted, so that robots cannot use up the new accounts allowed in an hour.
+  const robotSecret = Deno.env.get('TURNSTILE_SECRET_KEY')
+  if (robotSecret && !await notRobot(robotSecret, payload.robot)) return json({ error: 'The robot check failed.', code: 'robot_check' }, 400)
 
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } })
   const { data: allowed, error: limitError } = await admin.rpc('start_sign_up', { p_address: addressOf(req) })

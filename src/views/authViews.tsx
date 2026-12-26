@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { validateRegistration, validateUsernameLogin } from '../domain/authRules'
 import { Banner, BrandMark, Button, Field, FormError, PasswordInput, onSubmit } from '../components/ui'
+import { RobotCheck, robotCheckOn } from '../components/robotCheck'
 import { Icon, type IconName } from '../components/icons'
 import { AskForHelp, ChoosePassword } from './accountHelp'
 import * as api from '../services/repository'
@@ -73,6 +74,9 @@ function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
   /** Signed in with a temporary password, which is only good for choosing a new one. */
   const [choosing, setChoosing] = useState(false)
   const [formErrors, setFormErrors] = useState<string[]>([])
+  const [robot, setRobot] = useState('')
+  /** Goes up after each try, because the proof that someone is not a robot works only once. */
+  const [tries, setTries] = useState(0)
 
   useEffect(() => {
     setFormErrors([])
@@ -87,9 +91,14 @@ function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
     return (
       <form className="auth-card" onSubmit={onSubmit(async () => {
         const errors = validateRegistration({ username, password, confirmPassword: confirm, email })
+        if (robotCheckOn && !robot && !errors.length) errors.push('Wait for the check that you are not a robot, then try again.')
         setFormErrors(errors)
         if (errors.length) return
-        if (await api.signUp({ username, password, email }) === 'waiting') onWaiting()
+        try {
+          if (await api.signUp({ username, password, email, robot }) === 'waiting') onWaiting()
+        } finally {
+          setTries((count) => count + 1)
+        }
       }, setBusy, setError)}>
         <h1>Create your ledger</h1>
         <p className="lede">Choose a username and password. A new account is approved before it can be used.</p>
@@ -110,6 +119,7 @@ function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
             <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" />
           </Field>
         </div>
+        {robotCheckOn && <RobotCheck key={tries} onToken={setRobot} />}
         <div className="auth-actions">
           <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</Button>
           <button type="button" className="text-btn" onClick={() => onMode('login')}>I already have an account</button>

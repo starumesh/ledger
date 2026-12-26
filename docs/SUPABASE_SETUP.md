@@ -21,6 +21,14 @@ In Authentication → Providers → Email:
 
 Wrong passwords and new accounts are limited by the sign-in functions and `20261231160000_sign_in_limits.sql`, on top of the limits in the Auth settings. See [SECURITY.md](SECURITY.md).
 
+**"Not a robot" check, optional.** Creating an account can ask for Cloudflare Turnstile, which is free. Do this in order, because the second key makes the check compulsory:
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/turnstile), add a Turnstile widget. Use the site's domain as its hostname, without a path, and choose **Managed**.
+2. In GitHub, add its site key as an Actions secret named `VITE_TURNSTILE_SITE_KEY`, and run **Deploy to GitHub Pages**. The check now shows on the screen for creating an account.
+3. In Supabase, open Edge Functions → Secrets, and add its secret key as `TURNSTILE_SECRET_KEY`. `username-signup` must be deployed. From now on it refuses an account without the check.
+
+To turn it off, remove the Supabase secret first.
+
 Accounts created before this username-only flow used a real email. Those Auth users have no `users.ledger.invalid` address, so they need a new account created with the functions below.
 
 ## 3. Environment

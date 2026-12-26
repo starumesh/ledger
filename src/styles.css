@@ -540,6 +540,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-email-line p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .settings-email form { max-width: 380px; margin-top: 14px; }
 .auth-actions .btn { width: 100%; min-height: 48px; }
+.robot-check { min-height: 65px; margin-top: 16px; }
 .settings-delete { display: grid; justify-items: start; gap: 12px; max-width: 760px; }
 .settings-delete p { margin: 0; line-height: 1.55; }
 .settings-delete > .field { width: min(380px, 100%); }

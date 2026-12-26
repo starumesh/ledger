@@ -86,6 +86,8 @@ The website uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The pu
 - The address is the one Supabase's network reports, and only the first half of an IPv6 address is used. Tries, with their addresses, are erased after a day at the next try. If a caller could fake its address, the limits for one username and for all new accounts would still hold.
 - If the functions are deployed before the file is run, sign-in works without these limits.
 
+With `TURNSTILE_SECRET_KEY`, `username-signup` also asks Cloudflare whether the person passed its "not a robot" check, before the try is counted. If Cloudflare cannot be reached, no account is created. The secret stays in the function. The check loads a script from Cloudflare, on the screen for creating an account and nowhere else. Signing in does not have it.
+
 Supabase Auth has its own limits for each address. Sign-ins reach it from the functions, so many people can share one of those limits. If people are refused at busy times while `account_tries` is nearly empty, raise the sign-in limit in the Auth settings.
 
 Turn off **Allow new users to sign up** in the Auth settings. Otherwise accounts can be created at Supabase Auth directly, past the limits here. `username-signup` still works, because it creates accounts as an administrator.
@@ -97,4 +99,4 @@ Turn off **Allow new users to sign up** in the Auth settings. Otherwise accounts
 - Dates are civil dates as entered. The profile timezone is stored and is not used to shift those dates.
 - The publishable key can be extracted from the built site. RLS is what keeps other users’ rows private. A bug in a policy would be visible to anyone with the key.
 - Hosted isolation was not executed against a live project in this workspace, because no project URL or key is configured. `tests/postgres.test.ts` runs the migrations and the user A / user B checks locally.
-- Email delivery, leaked-password protection, and captcha depend on dashboard settings this repo cannot turn on for you.
+- Email delivery and leaked-password protection depend on dashboard settings this repo cannot turn on for you.
