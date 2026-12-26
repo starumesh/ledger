@@ -1,3 +1,5 @@
+import { INVESTMENT_ENTRY_KINDS, INVESTMENT_RETURN_ENTRIES, investmentKindOf, isInvestmentReturn } from './investments'
+
 export const EXPENSE_KINDS = [
   'Rent',
   'Maintenance',
@@ -28,7 +30,9 @@ export const ENTRY_KINDS = [
   'Receivable',
   'Repayment received',
   'Refund',
-] as const
+  ...INVESTMENT_ENTRY_KINDS,
+  ...INVESTMENT_RETURN_ENTRIES,
+]
 
 export const LEDGER_TYPES = [
   'Expense',
@@ -68,6 +72,7 @@ export type FieldKey =
   | 'receivable'
   | 'source'
   | 'actualDate'
+  | 'investment'
 
 /** Whether a type stands for money in or money out. Empty when the type's own name settles it. */
 export type Flow = '' | 'income' | 'expense'
@@ -97,7 +102,15 @@ export type EntryDraft = {
   receivable: string
   source: string
   actualDate: string
+  /** Id of the holding an investment entry belongs to, or NEW_INVESTMENT. */
+  investment: string
+  investmentName: string
+  /** Whether the holding's figures already have this money. Empty until answered, when the app suggests an answer. */
+  investmentIncluded: '' | 'yes' | 'no'
 }
+
+/** Stands for a holding that is created when the entry is saved. */
+export const NEW_INVESTMENT = 'new'
 
 export function emptyDraft(type = 'Expense', date = ''): EntryDraft {
   return {
@@ -125,6 +138,9 @@ export function emptyDraft(type = 'Expense', date = ''): EntryDraft {
     receivable: '',
     source: '',
     actualDate: '',
+    investment: '',
+    investmentName: '',
+    investmentIncluded: '',
   }
 }
 
@@ -145,6 +161,8 @@ const KIND_ALIASES: Record<string, LedgerType> = {
   receivable: 'Receivable',
   'repayment received': 'Repayment Received',
   refund: 'Refund',
+  ...Object.fromEntries(INVESTMENT_ENTRY_KINDS.map((name) => [name.toLowerCase(), 'Expense' as const])),
+  ...Object.fromEntries(INVESTMENT_RETURN_ENTRIES.map((name) => [name.toLowerCase(), 'Investment Credit' as const])),
 }
 
 export function canonicalType(value: string): LedgerType | 'custom' {
@@ -163,6 +181,13 @@ export function resolveType(type: string, flow: Flow = ''): LedgerType | 'custom
   if (flow === 'income' && (kind === 'custom' || kind === 'Expense')) return 'Income'
   if (flow === 'expense' && (kind === 'custom' || INCOME_TYPES.has(kind))) return 'Expense'
   return kind
+}
+
+/** Whether an entry is about something the person holds. A type can share its name with a category of the other flow. */
+export function investmentEntry(type: string, flow: Flow = ''): 'paid-in' | 'return' | null {
+  const kind = resolveType(type, flow)
+  if (kind === 'Income' || kind === 'Investment Credit') return isInvestmentReturn(type) ? 'return' : null
+  return (kind === 'Expense' || kind === 'custom') && investmentKindOf(type) ? 'paid-in' : null
 }
 
 export type EntryOption = { name: string; flow: Flow }
@@ -223,6 +248,10 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
     default:
       fields = ['amount', 'date', 'status', 'account', 'paymentMethod', 'dueDate', 'notes']
   }
+  const invests = investmentEntry(type, flow)
+  // The holding says where the money goes or comes from, so a person or a typed source is not asked for as well.
+  const named = INVESTMENT_RETURN_ENTRIES.some((name) => name.toLowerCase() === type.trim().toLowerCase())
+  if (invests) fields = ['investment', ...fields.filter((field) => field !== 'person' && !(named && field === 'source'))]
   if (status !== 'received') fields = fields.filter((field) => field !== 'actualDate')
   return fields
 }
@@ -238,6 +267,7 @@ export function validateEntry(draft: EntryDraft): string[] {
   if (kind === 'Repayment Received') {
     if (!draft.receivable) errors.push('Choose the receivable this repayment settles.')
   }
+  if (draft.investment === NEW_INVESTMENT && !draft.investmentName.trim()) errors.push('Enter a name for the new investment.')
   return errors
 }
 

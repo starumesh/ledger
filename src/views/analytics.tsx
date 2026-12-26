@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { plainError } from '../services/errors'
 import { PERIODS, currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
 import { formatPaise, parsePaise } from '../domain/money'
-import { Banner, MonthNavigator } from '../components/ui'
+import { PeriodFields } from '../components/periodFields'
+import { Banner } from '../components/ui'
 import { purchaseDateOf } from '../domain/cardPurchase'
 import { compactAmount, currentMonthStart, formatDate, greeting, monthLabel, todayIso } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
@@ -94,13 +95,7 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
             {PERIODS.map((item) => <option key={item.mode} value={item.mode}>{item.label}</option>)}
             <option value="custom">Custom range</option>
           </select>
-          {mode === 'month' && <MonthNavigator monthStart={`${month}-01`} onMonthChange={(next) => setMonth(next.slice(0, 7))} />}
-          {mode !== 'custom' && mode !== 'month' && <input className="control year" inputMode="numeric" value={year} onChange={(event) => setYear(event.target.value)} aria-label={mode.startsWith('financial') ? 'Year the financial year starts' : 'Year'} />}
-          {(mode === 'financial-quarter' || mode === 'calendar-quarter') && (
-            <select className="control" aria-label="Quarter" value={quarter} onChange={(event) => setQuarter(Number(event.target.value) as Quarter)}>
-              <option value={1}>Q1</option><option value={2}>Q2</option><option value={3}>Q3</option><option value={4}>Q4</option>
-            </select>
-          )}
+          {mode !== 'custom' && <PeriodFields mode={mode} month={month} year={year} quarter={quarter} onMonth={setMonth} onYear={setYear} onQuarter={setQuarter} />}
           {mode === 'custom' && (
             <>
               <input className="control" type="date" aria-label="From" value={start} onChange={(event) => setStart(event.target.value)} />
@@ -200,7 +195,7 @@ function MonthChart({ series, money, amountsHidden }: { series: Report[]; money:
   )
 }
 
-function BreakdownPanel({ title, empty, rows, money }: { title: string; empty: string; rows: { name: string; amount: string }[]; money: (value: string) => string }) {
+export function BreakdownPanel({ title, empty, rows, money }: { title: string; empty: string; rows: { name: string; amount: string }[]; money: (value: string) => string }) {
   const largest = Math.max(1, ...rows.map((row) => Number(row.amount)))
   return (
     <div className="panel insights-breakdown">

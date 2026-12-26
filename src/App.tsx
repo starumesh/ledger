@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { ConfigScreen, AuthScreen } from './views/authViews'
 import { Ledger } from './views/ledger'
 import { Analytics } from './views/analytics'
+import { Investments } from './views/investments'
 import { Settings } from './views/settings'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
@@ -15,11 +16,12 @@ import { isSupabaseConfigured } from './services/supabaseClient'
 import type { Profile } from './services/repository'
 import * as api from './services/repository'
 
-type View = 'ledger' | 'insights' | 'settings'
+type View = 'ledger' | 'investments' | 'insights' | 'settings'
 type AuthView = 'login' | 'register'
 
 const VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'ledger', label: 'Ledger', icon: 'receipt' },
+  { id: 'investments', label: 'Investments', icon: 'growth' },
   { id: 'insights', label: 'Insights', icon: 'insights' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
@@ -27,13 +29,14 @@ const VIEWS: { id: View; label: string; icon: IconName }[] = [
 function readView(): View {
   const name = window.location.hash.replace('#/', '')
   if (name === 'insights' || name === 'analytics') return 'insights'
+  if (name === 'investments') return 'investments'
   if (name === 'settings') return 'settings'
   return 'ledger'
 }
 
 /** True when the address names one of the screens, as a link or a reload does. */
 function namesView(): boolean {
-  return ['ledger', 'insights', 'analytics', 'settings'].includes(window.location.hash.replace('#/', ''))
+  return ['ledger', 'investments', 'insights', 'analytics', 'settings'].includes(window.location.hash.replace('#/', ''))
 }
 
 export function App() {
@@ -54,6 +57,8 @@ function SignedApp() {
   const signedIn = useRef(false)
   // Kept here so that a look at another screen neither blanks the figure nor works it out again.
   const [closing, setClosing] = useState<Closing>('launch')
+  /** Works like the projected closing: shown when the app opens, then blank after a change until someone taps Calculate. */
+  const [wealth, setWealth] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
@@ -84,6 +89,7 @@ function SignedApp() {
       if (signedIn.current) launching.current = true
       signedIn.current = false
       setClosing('launch')
+      setWealth('launch')
       setProfile(null)
       return
     }
@@ -145,6 +151,7 @@ function SignedApp() {
       </header>
       <main className="main">
         {view === 'ledger' && <Ledger month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
+        {view === 'investments' && <Investments money={money} wealth={wealth} onWealth={setWealth} />}
         {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>
