@@ -40,13 +40,14 @@ export function PotShortfalls({ data, holdings, accounts, busy, money, onReduce 
 type Sheet = { kind: 'edit'; pot: Pot | null } | { kind: 'in' | 'out' | 'link'; pot: Pot }
 
 /** The pots on the Investments screen. `data` is null when they could not be loaded. */
-export function PotsPanel({ data, holdings, rules, accounts, money, onChanged }: { data: PotData | null; holdings: PotHolding[]; rules: RecurringRule[]; accounts: Account[]; money: Money; onChanged: (message: string) => Promise<void> }) {
+export function PotsPanel({ data, holdings, rules, money, onChanged }: { data: PotData | null; holdings: PotHolding[]; rules: RecurringRule[]; money: Money; onChanged: (message: string) => Promise<void> }) {
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const close = useCallback(() => setSheet(null), [])
   if (!data) return <section className="invest-section pots" aria-label="Savings pots"><h2>Savings pots</h2><Banner tone="error">Your pots could not be loaded. Reload the page to try again.</Banner></section>
 
+  const { accounts } = data
   const active = accounts.filter((account) => account.enabled)
   const accountName = (id: string) => accounts.find((account) => account.id === id)?.name ?? 'an account'
   const figuresOf = (pot: Pot) => potFigures(pot, data.book, holdings)

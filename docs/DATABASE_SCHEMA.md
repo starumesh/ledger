@@ -60,18 +60,6 @@ Projected closing is:
 
 Actual available cash is the cash position on `as_of` (today, or the window end when that is earlier).
 
-## Investments
-
-Wealth is the sum of the active holdings. It leaves out account balances, loans, and card dues. `src/domain/investments.ts` works it out:
-
-- A holding starts from the invested amount and value typed in, both as on `valued_on`. Without a value it counts at the amount invested.
-- Linked entries that are paid after that date are added, and withdrawals are taken off. An entry dated on or before it is taken as already included, unless it was saved but still unpaid when the figures were typed in (`valued_at`).
-- `investment_included` marks an entry whose money was already typed in for the holding, such as a deposit added on the Investments screen first. It never moves the value, but it is still cash out or in.
-- An entry without a holding is listed on the screen but never changes Wealth, so the same money is not counted twice.
-- A dividend or interest entry is a return. It is cash in an account, not part of a holding's value.
-
-An investment entry is still cash out in the monthly report.
-
 ## Recurring entries
 
 The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule adds its entries through the end of next month, and never after its `end_date`.
@@ -84,6 +72,18 @@ The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule
 - Subscriptions in Settings are rules named `Subscription`, with the service in `notes`.
 - Rules that belong to an investment, or have an investment type, are set up in the investment itself on the Investments screen. A closed or deleted investment stops adding entries.
 - Loan EMIs come from `loan_installments`, not from rules. `set_loan_end` trims the unpaid schedule or carries it on to a new end date.
+
+## Investments
+
+Wealth is the sum of the active holdings. It leaves out account balances, loans, and card dues. `src/domain/investments.ts` works it out:
+
+- A holding starts from the invested amount and value typed in, both as on `valued_on`. Without a value it counts at the amount invested.
+- Linked entries that are paid after that date are added, and withdrawals are taken off. An entry dated on or before it is taken as already included, unless it was saved but still unpaid when the figures were typed in (`valued_at`).
+- `investment_included` marks an entry whose money was already typed in for the holding, such as a deposit added on the Investments screen first. It never moves the value, but it is still cash out or in.
+- An entry without a holding is listed on the screen but never changes Wealth, so the same money is not counted twice.
+- A dividend or interest entry is a return. It is cash in an account, not part of a holding's value.
+
+An investment entry is still cash out in the monthly report.
 
 ## Savings pots
 

@@ -6,30 +6,18 @@ import { todayIso } from '../lib/format'
 import { AppError } from './errors'
 import * as api from './repository'
 
-/** Balances of all accounts today, by id. */
-export type PotData = { book: PotBook; balances: Map<string, bigint | null> }
+/** `balances` has what every account holds today, by id. `accounts` includes those no longer in use, for their names. */
+export type PotData = { book: PotBook; accounts: api.Account[]; balances: Map<string, bigint | null> }
 
-type Entries = {
-  accounts: api.Account[]
-  expenses: Awaited<ReturnType<typeof api.listExpenses>>
-  income: Awaited<ReturnType<typeof api.listIncome>>
-  expensePayments: Awaited<ReturnType<typeof api.listExpensePayments>>
-}
-
-async function readEntries(): Promise<Entries> {
-  const [accounts, expenses, income, expensePayments] = await Promise.all([api.listAccounts(), api.listExpenses(), api.listIncome(), api.listExpensePayments()])
-  return { accounts, expenses, income, expensePayments }
-}
-
-/** Pots, and what each account holds. Pass entries that are already loaded. Null while pots cannot be stored yet. */
-export async function loadPotData(loaded?: Entries): Promise<PotData | null> {
+/** Pots, and what each account holds. Null while pots cannot be stored yet. */
+export async function loadPotData(): Promise<PotData | null> {
   const book = await api.listPots()
   if (!book) return null
-  const [{ accounts, expenses, income, expensePayments }, receivables, cardPayments, loanPayments, repayments, uploads] = await Promise.all([
-    loaded ?? readEntries(), api.listReceivables(), api.listStatementPayments(), api.listLoanPayments(), api.listReceivableRepayments(), api.listStatementUploads(),
+  const [accounts, expenses, income, expensePayments, receivables, cardPayments, loanPayments, repayments, uploads] = await Promise.all([
+    api.listAccounts(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listReceivables(), api.listStatementPayments(), api.listLoanPayments(), api.listReceivableRepayments(), api.listStatementUploads(),
   ])
   const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments })
-  return { book, balances: accountBalances(accounts, [...movements, ...statementMovements(uploads ?? [], movements, accounts)], todayIso()) }
+  return { book, accounts, balances: accountBalances(accounts, [...movements, ...statementMovements(uploads ?? [], movements, accounts)], todayIso()) }
 }
 
 /** Sets money aside, after checking against the latest figures that the account has it free. */

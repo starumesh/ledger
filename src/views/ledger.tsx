@@ -214,7 +214,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
       const allMovements = [...movements, ...statementMovements(saved, movements, nextAccounts)]
       setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, allMovements))
-      setPots(nextPots && { book: nextPots, balances: accountBalances(nextAccounts, allMovements, todayIso()), holdings: (held?.investments ?? []).map((investment) => ({ investment, value: holdingFigures(investment, intoHoldings).value })) })
+      setPots(nextPots && { book: nextPots, accounts: nextAccounts, balances: accountBalances(nextAccounts, allMovements, todayIso()), holdings: (held?.investments ?? []).map((investment) => ({ investment, value: holdingFigures(investment, intoHoldings).value })) })
       onReminders(widgetShown(nextWidgets, 'reminders') ? dueReminders({ purchases: billed, cardPayments, cards: nextCards, emis: unpaidEmis, today: todayIso() }) : 'off')
       setUploads(nextUploads)
       setEntered({ expenses, movements, cardPayments })

@@ -2,19 +2,19 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { Banner, Button } from '../components/ui'
 import { Icon } from '../components/icons'
 import { PeriodFields } from '../components/periodFields'
+import { hasEnded, isInvestmentRule, monthlyInto, repeatsOn, type RecurringRule } from '../domain/recurring'
 import { closingShown, nextClosing, type Closing } from '../domain/closing'
 import { INVESTMENT_KINDS, holdingFigures, investmentEntries, likelyIncluded, movedSince, periodTotals, sectionLabel, type EntryLinks, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentKind, type InvestmentMovement } from '../domain/investments'
 import { currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
 import { formatPaise, parsePaise } from '../domain/money'
-import { hasEnded, isInvestmentRule, monthlyInto, repeatsOn, type RecurringRule } from '../domain/recurring'
 import { formatDate, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow } from '../services/repository'
 import * as api from '../services/repository'
 import { loadPotData, type PotData } from '../services/potData'
-import { BreakdownPanel } from './analytics'
-import { InvestmentSheet } from './investmentSheet'
 import { PotsPanel } from './pots'
 import { RuleCards } from './recurringPanel'
+import { BreakdownPanel } from './analytics'
+import { InvestmentSheet } from './investmentSheet'
 
 /** Financial and calendar quarters cover the same months, so one choice is enough here. */
 const FILTERS: { mode: PeriodMode; label: string }[] = [
@@ -25,20 +25,25 @@ const FILTERS: { mode: PeriodMode; label: string }[] = [
 ]
 
 type Holding = { investment: Investment; figures: HoldingFigures }
-type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[]; allAccounts: Account[]; cards: CardRow[]; pots: PotData | 'failed' | null }
+type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[] }
 type Sheet = { kind: InvestmentKind; editing: Holding | null }
 
 const NO_LINKS: EntryLinks = { expenses: new Map(), income: new Map() }
 
 async function loadAll(): Promise<Loaded> {
-  const [investments, expenses, income, payments, accounts, cards] = await Promise.all([api.listInvestments(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listAccounts(), api.listCards()])
+  const [investments, expenses, income, payments, accounts] = await Promise.all([api.listInvestments(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listAccounts()])
   const { entries, movements } = investmentEntries(expenses, income, payments, investments ? await api.listInvestmentLinks() : NO_LINKS)
-  // Pots that cannot be read must not keep the investments themselves off the screen.
-  const pots = investments && await loadPotData({ accounts, expenses, income, expensePayments: payments }).catch((err): 'failed' => {
+  return { stored: investments !== null, entries, movements, accounts: accounts.filter((account) => account.enabled), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
+}
+
+/** Pots that cannot be read must not keep the investments themselves off the screen. */
+async function loadPots(): Promise<PotData | 'failed' | null> {
+  try {
+    return await loadPotData()
+  } catch (err) {
     console.error('Loading savings pots failed', err)
     return 'failed'
-  })
-  return { stored: investments !== null, entries, movements, cards, pots, allAccounts: accounts, accounts: accounts.filter((account) => account.enabled), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
+  }
 }
 
 const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n)
@@ -58,6 +63,9 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
   const [data, setData] = useState<Loaded | null>(null)
   /** Null while loading, or while recurring entries cannot be stored yet. */
   const [rules, setRules] = useState<RecurringRule[] | null>(null)
+  const [cards, setCards] = useState<CardRow[]>([])
+  /** Null while loading, or while pots cannot be stored yet. */
+  const [potData, setPotData] = useState<PotData | 'failed' | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [sheet, setSheet] = useState<Sheet | null>(null)
@@ -73,9 +81,11 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
   const load = useCallback(async (asked = false) => {
     const turn = ++newestLoad.current
     try {
-      const [next, repeating] = await Promise.all([loadAll(), api.listRecurring().catch(() => null)])
+      const [next, repeating, nextCards, nextPots] = await Promise.all([loadAll(), api.listRecurring().catch(() => null), api.listCards(), loadPots()])
       if (turn !== newestLoad.current) return
       setData(next)
+      setCards(nextCards)
+      setPotData(nextPots)
       setRules(repeating && repeating.filter(isInvestmentRule))
       onWealth((current) => nextClosing(current, WEALTH, wealthBasis(next), asked))
       setError('')
@@ -160,7 +170,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
     return <span className="invest-effect">{state.counts ? (entry.kind === 'withdrawn' ? 'Taken off its value' : 'Added to its value') : 'Already in its value'}{state.canChange && <> <button type="button" className="text-btn" aria-label={`Change how ${entry.type} on ${formatDate(entry.date)} counts`} disabled={linking !== ''} onClick={() => void link(entry, entry.investmentId!, state.counts)}>Change</button></>}</span>
   }
 
-  const pots = data?.pots === 'failed' ? null : data?.pots
+  const pots = potData === 'failed' ? null : potData
   const potOf = (id: string) => pots?.book.pots.find((pot) => pot.id === pots.book.links.get(id))?.name ?? ''
   const add = (kind: InvestmentKind) => setSheet({ kind, editing: null })
   const card = (holding: Holding) => <HoldingCard key={holding.investment.id} holding={holding} pot={potOf(holding.investment.id)} rules={(rules ?? []).filter((rule) => rule.investmentId === holding.investment.id && rule.kind === 'expense' && rule.enabled && !hasEnded(rule, today))} monthly={intoHolding(holding)} today={today} paise={paise} money={money} gain={gain} onEdit={() => setSheet({ kind: holding.investment.kind, editing: holding })} />
@@ -198,7 +208,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
               <ul>{INVESTMENT_KINDS.map((kind) => <li key={kind.id}><button type="button" onClick={() => add(kind.id)}><Icon name="plus" size={17} />{kind.label}</button></li>)}</ul>
             </div>
           )}
-          {data.pots && <PotsPanel data={pots ?? null} holdings={data.holdings.map((holding) => ({ investment: holding.investment, value: holding.figures.value }))} rules={rules ?? []} accounts={data.allAccounts} money={money} onChanged={(message) => { setNotice(message); return load() }} />}
+          {data.stored && potData && <PotsPanel data={pots} holdings={data.holdings.map((holding) => ({ investment: holding.investment, value: holding.figures.value }))} rules={rules ?? []}  money={money} onChanged={(message) => { setNotice(message); return load() }} />}
           {sections.length > 0 && (
             <section className="invest-section" aria-label="What you hold">
               <h2>What you hold</h2>
@@ -210,7 +220,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
           {data.stored && loose.length > 0 && <section className="invest-section invest-loose" aria-label="Payments without an investment">
             <h2>Payments without an investment</h2>
             <p>These repeat, but do not say which investment they are for. Edit one to choose it, and it moves into that investment.</p>
-            <RuleCards rules={loose} holdings={data.holdings.map((holding) => holding.investment)} withHolding accounts={data.accounts} cards={data.cards} money={money} onChanged={() => load()} onError={setError} onInfo={setNotice} />
+            <RuleCards rules={loose} holdings={data.holdings.map((holding) => holding.investment)} withHolding accounts={data.accounts} cards={cards} money={money} onChanged={() => load()} onError={setError} onInfo={setNotice} />
           </section>}
 
           <section className="activity invest-activity" aria-label="Investment entries">
@@ -250,7 +260,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
         </>
       )}
       {notice && <div className="settings-message" role="status"><Banner tone="ok">{notice}</Banner><button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice('')}><Icon name="close" size={18} /></button></div>}
-      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} rules={rules && rules.filter((rule) => rule.investmentId === sheet.editing?.investment.id)} entries={(data?.entries ?? []).filter((entry) => entry.kind === 'paid-in' && !entry.investmentId && entry.settled > 0n)} holdings={(data?.holdings ?? []).map((holding) => holding.investment)} accounts={data?.accounts ?? []} cards={data?.cards ?? []} money={money} onClose={closeSheet} onSaved={(message, problem) => {
+      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} rules={rules && rules.filter((rule) => rule.investmentId === sheet.editing?.investment.id)} entries={(data?.entries ?? []).filter((entry) => entry.kind === 'paid-in' && !entry.investmentId && entry.settled > 0n)} holdings={(data?.holdings ?? []).map((holding) => holding.investment)} accounts={data?.accounts ?? []} cards={cards} money={money} onClose={closeSheet} onSaved={(message, problem) => {
         setSheet(null)
         setNotice(problem ? '' : message)
         void load().then(() => { if (problem) setError(message) })
