@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { AppError, plainError } from '../services/errors'
-import { NEW_INVESTMENT, canonicalType, defaultStatus, emptyDraft, entryOptions, investmentEntry, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
+import { NEW_INVESTMENT, canonicalType, defaultStatus, emptyDraft, entryOptions, investmentEntry, resolveType, paidOn, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
 import { closingShown, nextClosing, type Closing } from '../domain/closing'
 import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, paymentsByCard, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
@@ -14,7 +14,7 @@ import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, s
 import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, everyLabel, whereToManage, type Cadence, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
 import { ConfirmList } from './confirmList'
 import { RepeatsField } from './scheduleFields'
-import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
+import { REMINDER_DAYS, addDays, dueReminders, emiFor, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from './reminders'
 import { CardHealthSheet } from './cardHealth'
 import { StatementSheet } from './statementSheet'
@@ -151,6 +151,9 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const [healthOf, setHealthOf] = useState<string | null>(null)
   const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
+  /** The id the entry in the open form will be saved under. It stays the same when a failed save is tried again. */
+  const newId = useRef('')
+  useEffect(() => { if (open) newId.current = crypto.randomUUID() }, [open])
 
   /** The ledger still opens if they cannot be added. They are then tried again on the next load. */
   const addRecurring = async () => {
@@ -477,7 +480,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     }
   }
 
-  const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => field !== 'investment' || investments !== null)
+  const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => (field !== 'investment' || investments !== null) && (field !== 'actualDate' || draft.status !== 'paid' || leftToPay(draft, editing) > 0n))
   const editedLine = editing && lines?.find((line) => line.edit === editing)
   const repeatable = marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
   const repeatingLoan = repeat && repeatEvery === 'monthly' ? loanAlreadyRepeating(loans, draft) : undefined
@@ -684,6 +687,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
             <form className="entry-form" onSubmit={async (event) => {
               event.preventDefault()
               const errors = validateEntry(draft)
+              if (draft.status === 'paid' && fields.includes('actualDate') && draft.actualDate > todayIso()) errors.push('The paid date cannot be in the future.')
               const repeats = repeat && repeatable
               if (repeats && fields.includes('account') && !draft.account && accounts.filter((account) => account.enabled).length > 1) errors.push('Choose the account, so that it can repeat.')
               if (repeats && repeatUntil && repeatUntil < (draft.dueDate || draft.date)) errors.push('Choose an end date after the date of this entry.')
@@ -709,9 +713,9 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
                   setInvestments(await api.listInvestments())
                 }
                 api.takeSaveNote()
-                const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments)
+                const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId.current)
                 let note = api.takeSaveNote()
-                if (repeats && entry) {
+                if (repeats && entry && 'table' in entry) {
                   // The entry is already saved, so a failure here must not send the person back to save it twice.
                   try {
                     await api.repeatEntry(entry.table, entry.id, repeatEvery, repeatUntil)
@@ -721,7 +725,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
                     note = 'The entry was saved, but it was not set to repeat. Edit it to try again.'
                   }
                 }
-                setNotice(note ? { text: note } : null)
+                setNotice(entry && 'undo' in entry ? entry : note ? { text: note } : null)
                 setOpen(false)
                 setEditing(null)
                 load()
@@ -1085,7 +1089,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   )
   if (field === 'card' && editing?.table === 'card-payment') return <Field label="Card"><input value={draft.card} readOnly /></Field>
   if (field === 'card') return <CardField draft={draft} cards={cards} onChange={onChange} />
-  if (field === 'loan') return <Field label="Loan"><select value={draft.loan} onChange={(event) => set({ loan: event.target.value })}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.name}>{loan.name}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
+  if (field === 'loan') return <Field label="Loan"><select value={draft.loan} onChange={(event) => set({ loan: event.target.value, amount: draft.amount || (loans.find((loan) => loan.name === event.target.value)?.emiAmount ?? '') })}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.name}>{loan.name}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
   if (field === 'person') {
     const names = [...new Set([...directoryPeople.map((person) => person.name), ...people.map((person) => person.personName)])]
     const required = canonicalType(draft.type) === 'Receivable'
@@ -1101,6 +1105,7 @@ function DraftField({ field, draft, cards, loans, people, directoryPeople, accou
   )
   if (field === 'investment') return <HoldingField draft={draft} investments={investments} editing={editing !== null} onChange={onChange} />
   if (field === 'source') return <Field label="Source"><input value={draft.source} onChange={(event) => set({ source: event.target.value })} /></Field>
+  if (field === 'actualDate' && draft.status === 'paid') return <Field label="Paid on"><input type="date" max={todayIso()} value={paidOn(draft, !editing, todayIso())} onChange={(event) => set({ actualDate: event.target.value })} /></Field>
   if (field === 'actualDate') return <Field label="Received on"><input type="date" value={draft.actualDate} onChange={(event) => set({ actualDate: event.target.value })} /></Field>
   if (field === 'lender') return <Field label="Lender"><input value={draft.lender} onChange={(event) => set({ lender: event.target.value })} /></Field>
   if (field === 'loanType') return <Field label="Loan type"><input value={draft.loanType} onChange={(event) => set({ loanType: event.target.value })} /></Field>
@@ -1443,8 +1448,14 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
   return lines.sort((left, right) => right.sortAt.localeCompare(left.sortAt))
 }
 
-/** Saves the entry and gives back where it went, or null for one that cannot repeat. */
-async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null): Promise<{ table: 'expense' | 'income'; id: string } | null> {
+/** What is not paid yet on the expense in the form. */
+function leftToPay(draft: EntryDraft, editing: EditTarget | null): bigint {
+  const amount = /^\d+(\.\d{1,2})?$/.test(draft.amount.trim()) ? parsePaise(draft.amount.trim()) : 1n
+  return amount - (editing?.table === 'expense' ? parsePaise(editing.amountPaid) : 0n)
+}
+
+/** Saves the entry. Gives back where it went, or for an EMI what to tell the person, or null for one that cannot repeat. */
+async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null, newId: string): Promise<{ table: 'expense' | 'income'; id: string } | { text: string; undo: () => Promise<void> } | null> {
   const investmentId = investments ? draft.investment || null : undefined
   const investmentIncluded = alreadyIncluded(draft, investments?.find((investment) => investment.id === draft.investment))
   const amount = Number(draft.amount).toFixed(2)
@@ -1487,9 +1498,16 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     return null
   }
   if (kind === 'Loan EMI') {
-    const existing = loans.find((loan) => (draft.loan && loan.name.toLowerCase() === draft.loan.toLowerCase()) || (draft.lender && loan.lender === draft.lender && loan.name.toLowerCase() === (draft.loan || draft.lender).toLowerCase()))
-    if (!existing) throw new AppError('Choose an existing loan. Add loans in Settings.')
-    return null
+    const loan = loans.find((item) => item.name.toLowerCase() === draft.loan.toLowerCase())
+    if (!loan) throw new AppError('Choose an existing loan. Add loans in Settings.')
+    if (date > todayIso()) throw new AppError('The payment date cannot be in the future.')
+    const emi = emiFor(await api.listUnpaidEmis('9999-12-31', loan.id), date)
+    if (!emi) throw new AppError(`${loan.name} has no EMI left to pay.`)
+    const left = parsePaise(emi.emiAmount) - parsePaise(emi.amountPaid)
+    if (parsePaise(amount) > left) throw new AppError(`The EMI due ${formatDate(emi.dueDate)} has ${formatPaise(left)} left to pay. Enter that amount or less.`)
+    const accountId = await ensureAccount(accounts, draft.account)
+    const undo = await api.recordEmiPayment(emi, amount, date, accountId)
+    return { text: `${loan.name} EMI due ${formatDate(emi.dueDate)} ${parsePaise(amount) < left ? 'part paid' : 'paid'} from ${accounts.find((account) => account.id === accountId)?.name ?? 'your account'}.`, undo }
   }
   if (kind === 'Card Expense' || kind === 'Card Bill Payment') {
     if (kind === 'Card Bill Payment' && editing?.table === 'card-payment') {
@@ -1500,14 +1518,13 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     const card = cards.find((item) => item.name.toLowerCase() === draft.card.toLowerCase())
     if (!card) throw new AppError('Choose an existing card. Add cards in Settings.')
     if (kind === 'Card Bill Payment') {
-      const statementId = await api.saveStatement({ cardId: card.id, statementDate: date, dueDate: date, totalDue: amount, minimumDue: '0', reference: draft.statementRef })
-      const accountId = await ensureAccount(accounts, draft.account)
-      await api.payStatement(statementId, amount, date, accountId)
+      await api.payCardBill(newId, card.id, amount, date, await ensureAccount(accounts, draft.account))
       return null
     }
     if (draft.status === 'paid') throw new AppError('A card purchase is not marked paid on its own. Record a card bill payment. Until then a past due date stays overdue.')
     const id = await api.saveExpense({
       id: editing?.table === 'expense' ? editing.id : undefined,
+      newId,
       name: name || card.name,
       categoryId: null,
       accountId: null,
@@ -1523,10 +1540,12 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     return { table: 'expense', id }
   }
   const category = await categoryId(draft.category || name, 'expense', categories)
-  const alreadyPaid = Number(editing?.table === 'expense' ? editing.amountPaid : 0)
-  const remaining = Number(amount) - alreadyPaid
+  const paid = draft.status === 'paid' && leftToPay({ ...draft, amount }, editing) > 0n
+    ? { on: paidOn(draft, !editing, todayIso()), accountId: await ensureAccount(accounts, draft.account) }
+    : undefined
   const expenseId = await api.saveExpense({
     id: editing?.table === 'expense' ? editing.id : undefined,
+    newId,
     name,
     categoryId: category,
     accountId: draft.account || null,
@@ -1539,11 +1558,8 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     notes: draft.notes,
     investmentId,
     investmentIncluded,
+    paid,
   })
-  if (draft.status === 'paid' && remaining > 0) {
-    const accountId = await ensureAccount(accounts, draft.account)
-    await api.payExpense(expenseId, remaining.toFixed(2), todayIso(), accountId)
-  }
   return { table: 'expense', id: expenseId }
 }
 

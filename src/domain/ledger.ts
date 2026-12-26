@@ -231,7 +231,8 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
       fields = ['amount', 'date', 'status', 'card', 'account', 'statementRef', 'notes']
       break
     case 'Loan EMI':
-      fields = ['amount', 'dueDate', 'status', 'loan', 'notes']
+      // An entry of this type is always a payment that was made. Which EMI it is for follows from its date.
+      fields = ['amount', 'date', 'loan', 'account']
       break
     case 'Income':
     case 'Investment Credit':
@@ -253,8 +254,17 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
   // The holding says where the money goes or comes from, so a person or a typed source is not asked for as well.
   const named = INVESTMENT_RETURN_ENTRIES.some((name) => name.toLowerCase() === type.trim().toLowerCase())
   if (invests) fields = ['investment', ...fields.filter((field) => field !== 'person' && !(named && field === 'source'))]
-  if (status !== 'received') fields = fields.filter((field) => field !== 'actualDate')
+  if (PAID_KINDS.includes(kind) && status === 'paid') fields = [...fields, 'actualDate']
+  else if (status !== 'received') fields = fields.filter((field) => field !== 'actualDate')
   return fields
+}
+
+/** Kinds whose own payment is recorded when they are marked paid. */
+const PAID_KINDS: string[] = ['Expense', 'Other Payment', 'custom']
+
+/** The day an entry marked paid was paid, unless another is chosen: a new entry's own date once it has come, and otherwise today. */
+export function paidOn(draft: Pick<EntryDraft, 'actualDate' | 'date'>, isNew: boolean, today: string): string {
+  return draft.actualDate || (isNew && draft.date && draft.date < today ? draft.date : today)
 }
 
 export function validateEntry(draft: EntryDraft): string[] {

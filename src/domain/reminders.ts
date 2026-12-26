@@ -32,6 +32,12 @@ export function owedEmis(emis: UnpaidEmi[], loans: { id: string; status: string;
   })
 }
 
+/** The EMI a payment is most likely for: the one due in the month it was paid, or else the one due nearest to that day. */
+export function emiFor(emis: UnpaidEmi[], paidOn: string): UnpaidEmi | undefined {
+  const days = (emi: UnpaidEmi) => Math.abs(Date.parse(emi.dueDate) - Date.parse(paidOn))
+  return emis.find((emi) => emi.dueDate.slice(0, 7) === paidOn.slice(0, 7)) ?? [...emis].sort((left, right) => days(left) - days(right))[0]
+}
+
 /** Unpaid card bills and EMIs that are overdue or due within the reminder days, soonest first, whichever month is on screen. */
 export function dueReminders(input: { purchases: CardPurchase[]; cardPayments: CardPayment[]; cards: { id: string; name: string }[]; emis: UnpaidEmi[]; today: string }): Reminder[] {
   const until = addDays(input.today, REMINDER_DAYS)
