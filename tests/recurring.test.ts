@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { cardCycle } from '../src/domain/cardPurchase'
-import { canRepeat, confirmDate, loanAlreadyRepeating, repeatsOn, waitingEntries, type RecurringMarks } from '../src/domain/recurring'
+import { canRepeat, confirmDate, isInvestmentRule, loanAlreadyRepeating, monthlyInto, nextOnDay, repeatsOn, whereToManage, type RecurringRule, waitingEntries, type RecurringMarks } from '../src/domain/recurring'
 
 const expense = (id: string, extra = {}) => ({ id, name: 'Rent', notes: null, amount: '20000.00', amountPaid: '0.00', paymentMethod: 'bank', billingDate: '2026-12-05', dueDate: '2026-12-05', accountId: 'a', cardId: null, ...extra })
 const marksOf = (expenses: [string, boolean][]): RecurringMarks => ({ expenses: new Map(expenses), income: new Map() })
@@ -37,6 +37,26 @@ describe('what waits to be confirmed', () => {
     expect(loanAlreadyRepeating(loans, { type: 'Other expense', notes: '', amount: '9000' })?.name).toBe('Car')
     expect(loanAlreadyRepeating(loans, { type: 'EMI', notes: '', amount: '5' })?.name).toBe('Car')
     expect(loanAlreadyRepeating(loans, { type: 'Rent', notes: '', amount: '20000' })).toBeUndefined()
+  })
+
+  it('sends each kind to its own place', () => {
+    const place = (name: string, kind: 'expense' | 'income' = 'expense', investmentId: string | null = null) => whereToManage({ name, kind, investmentId })
+    expect(['Mutual fund / SIP', 'PPF', 'Recurring deposit (RD)'].every((name) => isInvestmentRule({ name, kind: 'expense', investmentId: null }))).toBe(true)
+    expect([place('Gym', 'expense', 'h'), place('Dividend', 'income')].every((text) => text.includes('Investments screen'))).toBe(true)
+    expect([place('Rent'), place('Subscription'), place('Salary', 'income')]).toEqual(['Recurring entries in Settings', 'Recurring entries in Settings', 'Recurring entries in Settings'])
+  })
+
+  it('works out what goes into a holding from its repeating payments first', () => {
+    const rule = (extra: Partial<RecurringRule>): RecurringRule => ({ id: 'r', kind: 'expense', cadence: 'monthly', startDate: '2026-12-05', endDate: null, dayOfMonth: 5, name: 'Mutual fund / SIP', amount: '5000.00', notes: null, accountId: null, cardId: null, investmentId: 'h', enabled: true, ...extra })
+    const into = (...rules: RecurringRule[]) => monthlyInto({ id: 'h', monthlyAmount: '3000' }, rules, '2026-12-26')
+    expect(into()).toBe('3000')
+    expect(into(rule({}), rule({ amount: '1500.50' }))).toBe('6500.50')
+    expect(into(rule({ enabled: false }), rule({ investmentId: 'x' }))).toBe('3000')
+    expect(into(rule({ endDate: '2026-12-25' }))).toBe('')
+  })
+
+  it('finds the next payment day, also in shorter months', () => {
+    expect([nextOnDay(26, '2026-12-26'), nextOnDay(5, '2026-12-26'), nextOnDay(31, '2027-02-10')]).toEqual(['2026-12-26', '2027-01-05', '2027-02-28'])
   })
 
   it('says when it repeats', () => {
@@ -150,6 +170,15 @@ describe('recurring entries in the database', () => {
     await db.exec(`select record_expense_payment(id, amount, '2026-12-26', '${account}') from expenses where to_confirm`)
     await change(rule, { amount: 23000, day: 20 })
     expect(await days("recurring_on >= '2027-01-01'")).toEqual(['2027-01-03'])
+  })
+
+  it('moves waiting entries to another investment, and leaves confirmed ones', async () => {
+    const rule = await repeat({ due: '2026-12-10' })
+    const holding = await one<string>(`insert into investments (user_id, kind, name) values ('${user}', 'sip', 'Index fund') returning id as value`)
+    await db.exec(`update recurring_rules set investment_id = '${holding}' where id = '${rule}'`)
+    await change(rule, { day: 10 })
+    expect(await days(`investment_id = '${holding}'`)).toEqual(['2027-01-10'])
+    expect(await days('investment_id is null')).toEqual(['2026-12-10'])
   })
 
   it('does not fill in months that were paused', async () => {

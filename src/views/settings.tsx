@@ -8,9 +8,8 @@ import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
-import { isSubscription, type RecurringRule } from '../domain/recurring'
+import type { RecurringRule } from '../domain/recurring'
 import { RecurringPanel } from './recurringPanel'
-import { Subscriptions } from './subscriptions'
 
 export function Settings({ profile, launch, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -122,7 +121,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
           ['settings-categories', 'Categories'],
           ['settings-accounts', 'Accounts'],
           ...(rules ? [['settings-recurring', 'Recurring entries']] : []),
-          ['settings-directory', 'Cards, people / vendors, loans & subscriptions'],
+          ['settings-directory', 'Cards, people / vendors & loans'],
           ['settings-export', 'Export'],
           ['settings-import', 'Import'],
         ].map(([id, label]) => <button key={id} type="button" onClick={() => goToSection(id)}>{label}</button>)}
@@ -269,9 +268,9 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAccountName(''); setAccountKind('bank'); setOpening('0'); setOpeningOn(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
         </div>
       </details>
-      {rules && <RecurringPanel rules={rules} onRules={setRules} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
+      {rules && <RecurringPanel rules={rules} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
       <details className="panel settings-card settings-disclosure" id="settings-directory">
-        <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors, loans & subscriptions</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}{rules && ` · ${count(rules.filter(isSubscription).length, 'subscription', 'subscriptions')}`}</small></span></summary>
+        <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
         <div className="settings-disclosure-content">
       <Directory
         money={money}
@@ -286,7 +285,6 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         onLoans={setLoans}
         onPeople={setPeople}
       />
-      {rules && <Subscriptions rules={rules.filter(isSubscription)} accounts={accounts} cards={cards} money={money} onRules={setRules} onError={setError} onInfo={setInfo} />}
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-export">

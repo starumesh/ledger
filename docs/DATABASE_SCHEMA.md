@@ -82,6 +82,7 @@ The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule
 - An entry already typed in for the same thing in the same month becomes the rule's own instead of a second one being added. A looser match is pointed out on the screen.
 - `change_recurring` replaces unconfirmed entries from today on. Confirmed ones stay.
 - Subscriptions in Settings are rules named `Subscription`, with the service in `notes`.
+- Rules that belong to an investment, or have an investment type, are set up in the investment itself on the Investments screen. A closed or deleted investment stops adding entries.
 - Loan EMIs come from `loan_installments`, not from rules. `set_loan_end` trims the unpaid schedule or carries it on to a new end date.
 
 ## Analytics

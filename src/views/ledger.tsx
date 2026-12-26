@@ -10,7 +10,7 @@ import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type
 import { formatPaise, parsePaise } from '../domain/money'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
 import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
-import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
+import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, whereToManage, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
 import { ConfirmList } from './confirmList'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
@@ -696,9 +696,9 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
                 {repeat && <Field label="End date (optional)"><input type="date" value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></Field>}
                 {repeat && <p className="hint">{repeatingLoan
                   ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
-                  : 'A new entry is added each month for you to confirm, up to the end date if you set one. Change or stop it in Settings.'}</p>}
+                  : 'A new entry is added each month for you to confirm, up to the end date if you set one.'}</p>}
               </div>}
-              {editedLine?.recurring && <p className="hint">This entry repeats every month. Changes here are for this month only. To change every month, go to Recurring entries in Settings.</p>}
+              {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
               {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
               <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add entry'}</Button></div>
             </form>

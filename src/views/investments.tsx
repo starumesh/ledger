@@ -6,11 +6,13 @@ import { closingShown, nextClosing, type Closing } from '../domain/closing'
 import { INVESTMENT_KINDS, holdingFigures, investmentEntries, likelyIncluded, movedSince, periodTotals, sectionLabel, type EntryLinks, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentKind, type InvestmentMovement } from '../domain/investments'
 import { currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
 import { formatPaise, parsePaise } from '../domain/money'
+import { hasEnded, isInvestmentRule, monthlyInto, repeatsOn, type RecurringRule } from '../domain/recurring'
 import { formatDate, monthLabel, todayIso } from '../lib/format'
-import type { Account } from '../services/repository'
+import type { Account, CardRow } from '../services/repository'
 import * as api from '../services/repository'
 import { BreakdownPanel } from './analytics'
 import { InvestmentSheet } from './investmentSheet'
+import { RuleCards } from './recurringPanel'
 
 /** Financial and calendar quarters cover the same months, so one choice is enough here. */
 const FILTERS: { mode: PeriodMode; label: string }[] = [
@@ -21,15 +23,15 @@ const FILTERS: { mode: PeriodMode; label: string }[] = [
 ]
 
 type Holding = { investment: Investment; figures: HoldingFigures }
-type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[] }
+type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[]; cards: CardRow[] }
 type Sheet = { kind: InvestmentKind; editing: Holding | null }
 
 const NO_LINKS: EntryLinks = { expenses: new Map(), income: new Map() }
 
 async function loadAll(): Promise<Loaded> {
-  const [investments, expenses, income, payments, accounts] = await Promise.all([api.listInvestments(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listAccounts()])
+  const [investments, expenses, income, payments, accounts, cards] = await Promise.all([api.listInvestments(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listAccounts(), api.listCards()])
   const { entries, movements } = investmentEntries(expenses, income, payments, investments ? await api.listInvestmentLinks() : NO_LINKS)
-  return { stored: investments !== null, entries, movements, accounts: accounts.filter((account) => account.enabled), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
+  return { stored: investments !== null, entries, movements, cards, accounts: accounts.filter((account) => account.enabled), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
 }
 
 const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n)
@@ -47,6 +49,8 @@ const wealthBasis = (loaded: Loaded) => loaded.holdings.filter((holding) => hold
 export function Investments({ money, wealth: shown, onWealth }: { money: (value: string) => string; wealth: Closing; onWealth: Dispatch<SetStateAction<Closing>> }) {
   const today = todayIso()
   const [data, setData] = useState<Loaded | null>(null)
+  /** Null while loading, or while recurring entries cannot be stored yet. */
+  const [rules, setRules] = useState<RecurringRule[] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [sheet, setSheet] = useState<Sheet | null>(null)
@@ -62,9 +66,10 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
   const load = useCallback(async (asked = false) => {
     const turn = ++newestLoad.current
     try {
-      const next = await loadAll()
+      const [next, repeating] = await Promise.all([loadAll(), api.listRecurring().catch(() => null)])
       if (turn !== newestLoad.current) return
       setData(next)
+      setRules(repeating && repeating.filter(isInvestmentRule))
       onWealth((current) => nextClosing(current, WEALTH, wealthBasis(next), asked))
       setError('')
     } catch (err) {
@@ -99,7 +104,9 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
   const closed = (data?.holdings ?? []).filter((holding) => !holding.investment.enabled)
   const wealth = sum(held.map((holding) => holding.figures.value))
   const invested = sum(held.map((holding) => holding.figures.invested))
-  const monthly = sum(held.map((holding) => holding.investment.monthlyAmount ? parsePaise(holding.investment.monthlyAmount) : 0n))
+  const intoHolding = (holding: Holding) => monthlyInto(holding.investment, rules ?? [], today)
+  const loose = (rules ?? []).filter((rule) => !rule.investmentId)
+  const monthly = sum(held.map((holding) => parsePaise(intoHolding(holding) || '0')))
   const next = held.filter((holding) => holding.investment.maturesOn >= today).sort((left, right) => left.investment.maturesOn.localeCompare(right.investment.maturesOn))[0]
   const showsWealth = closingShown(shown, WEALTH)
   const labels = [...new Set(held.map((holding) => sectionLabel(holding.investment)))]
@@ -147,7 +154,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
   }
 
   const add = (kind: InvestmentKind) => setSheet({ kind, editing: null })
-  const card = (holding: Holding) => <HoldingCard key={holding.investment.id} holding={holding} today={today} paise={paise} money={money} gain={gain} onEdit={() => setSheet({ kind: holding.investment.kind, editing: holding })} />
+  const card = (holding: Holding) => <HoldingCard key={holding.investment.id} holding={holding} rules={(rules ?? []).filter((rule) => rule.investmentId === holding.investment.id && rule.kind === 'expense' && rule.enabled && !hasEnded(rule, today))} monthly={intoHolding(holding)} today={today} paise={paise} money={money} gain={gain} onEdit={() => setSheet({ kind: holding.investment.kind, editing: holding })} />
 
   return (
     <section className="investments">
@@ -190,6 +197,12 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
           )}
           {closed.length > 0 && <details className="invest-section invest-closed"><summary>Closed ({closed.length})</summary><div className="invest-cards">{closed.map(card)}</div></details>}
 
+          {data.stored && loose.length > 0 && <section className="invest-section invest-loose" aria-label="Payments without an investment">
+            <h2>Payments without an investment</h2>
+            <p>These repeat, but do not say which investment they are for. Edit one to choose it, and it moves into that investment.</p>
+            <RuleCards rules={loose} holdings={data.holdings.map((holding) => holding.investment)} withHolding accounts={data.accounts} cards={data.cards} money={money} onChanged={() => load()} onError={setError} onInfo={setNotice} />
+          </section>}
+
           <section className="activity invest-activity" aria-label="Investment entries">
             <header className="activity-head">
               <h2>From your ledger</h2>
@@ -227,7 +240,7 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
         </>
       )}
       {notice && <div className="settings-message" role="status"><Banner tone="ok">{notice}</Banner><button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice('')}><Icon name="close" size={18} /></button></div>}
-      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} entries={(data?.entries ?? []).filter((entry) => entry.kind === 'paid-in' && !entry.investmentId && entry.settled > 0n)} holdings={(data?.holdings ?? []).map((holding) => holding.investment)} accounts={data?.accounts ?? []} money={money} onClose={closeSheet} onSaved={(message, problem) => {
+      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} rules={rules && rules.filter((rule) => rule.investmentId === sheet.editing?.investment.id)} entries={(data?.entries ?? []).filter((entry) => entry.kind === 'paid-in' && !entry.investmentId && entry.settled > 0n)} holdings={(data?.holdings ?? []).map((holding) => holding.investment)} accounts={data?.accounts ?? []} cards={data?.cards ?? []} money={money} onClose={closeSheet} onSaved={(message, problem) => {
         setSheet(null)
         setNotice(problem ? '' : message)
         void load().then(() => { if (problem) setError(message) })
@@ -236,12 +249,12 @@ export function Investments({ money, wealth: shown, onWealth }: { money: (value:
   )
 }
 
-function HoldingCard({ holding, today, paise, money, gain, onEdit }: { holding: Holding; today: string; paise: (value: bigint) => string; money: (value: string) => string; gain: (value: bigint) => string; onEdit: () => void }) {
+function HoldingCard({ holding, rules, monthly, today, paise, money, gain, onEdit }: { holding: Holding; rules: RecurringRule[]; monthly: string; today: string; paise: (value: bigint) => string; money: (value: string) => string; gain: (value: bigint) => string; onEdit: () => void }) {
   const { investment, figures } = holding
   const change = figures.value - figures.invested
   const facts = [
     ['Invested', paise(figures.invested)],
-    investment.monthlyAmount && ['Monthly', money(investment.monthlyAmount)],
+    monthly && ['Monthly', money(monthly)],
     investment.units && ['Quantity', String(Number(investment.units))],
     investment.annualRate && ['Interest', `${Number(investment.annualRate)}%`],
     investment.maturesOn && [investment.maturesOn < today ? 'Matured' : 'Matures', formatDate(investment.maturesOn)],
@@ -257,6 +270,7 @@ function HoldingCard({ holding, today, paise, money, gain, onEdit }: { holding: 
       <div className="invest-value"><b>{paise(figures.value)}</b>{figures.valued && change !== 0n && <span>{gain(change)}{figures.invested > 0n && ` (${percent(change, figures.invested)})`}</span>}</div>
       <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <p>{figures.valued ? `Value entered as on ${entered}` : 'No value entered, so it counts at the amount invested'}{figures.since !== 0n ? `, ${gain(figures.since)} from entries since${figures.valued ? '' : ` ${entered}`}` : ''}.</p>
+      {rules.map((rule) => <p key={rule.id}>{repeatsOn(rule)}{rule.endDate ? `, until ${formatDate(rule.endDate)}` : ''}.</p>)}
       {investment.notes && <p>{investment.notes}</p>}
     </article>
   )

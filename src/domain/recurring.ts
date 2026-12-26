@@ -1,6 +1,8 @@
 import { formatDate } from '../lib/format'
 import { purchaseDateOf } from './cardPurchase'
+import { investmentKindOf, isInvestmentReturn } from './investments'
 import { resolveType, type Flow } from './ledger'
+import { formatPaise, parsePaise } from './money'
 
 /** Something that adds its own entry each month. Older ones can also be weekly or yearly. */
 export type RecurringRule = {
@@ -22,9 +24,41 @@ export type RecurringRule = {
 /** The entry type that subscriptions added in Settings are saved with. */
 export const SUBSCRIPTION = 'Subscription'
 
-/** Subscriptions have their own list in Settings, whether they were added there or from an entry. */
+/** Whether it is a subscription, added in Settings or from an entry. */
 export function isSubscription(rule: Pick<RecurringRule, 'kind' | 'name'>): boolean {
   return rule.kind === 'expense' && /^subscriptions?$/i.test(rule.name.trim())
+}
+
+/** Investment payments and returns are set up on the Investments screen. */
+export function isInvestmentRule(rule: Pick<RecurringRule, 'kind' | 'name' | 'investmentId'>): boolean {
+  return rule.investmentId !== null || (rule.kind === 'expense' ? investmentKindOf(rule.name) !== null : isInvestmentReturn(rule.name))
+}
+
+/** Where the person changes or stops something that repeats. */
+export function whereToManage(rule: Pick<RecurringRule, 'kind' | 'name' | 'investmentId'>): string {
+  return isInvestmentRule(rule) ? 'the investment itself on the Investments screen' : 'Recurring entries in Settings'
+}
+
+export function hasEnded(rule: Pick<RecurringRule, 'endDate'>, today: string): boolean {
+  return rule.endDate !== null && rule.endDate < today
+}
+
+/** The first date on or after `from` that falls on this day of the month, or on the last day of a shorter month. */
+export function nextOnDay(day: number, from: string): string {
+  const [year, month] = from.split('-').map(Number)
+  const inMonth = (offset: number) => {
+    const last = new Date(Date.UTC(year, month + offset, 0)).getUTCDate()
+    return new Date(Date.UTC(year, month - 1 + offset, Math.min(day, last))).toISOString().slice(0, 10)
+  }
+  return inMonth(0) >= from ? inMonth(0) : inMonth(1)
+}
+
+/** What goes into a holding each month: its repeating payments, or the monthly amount typed in for it when none has been set up. */
+export function monthlyInto(holding: { id: string; monthlyAmount: string }, rules: RecurringRule[], today: string): string {
+  const own = rules.filter((rule) => rule.investmentId === holding.id && rule.kind === 'expense' && rule.cadence === 'monthly' && rule.enabled)
+  const running = own.filter((rule) => !hasEnded(rule, today))
+  if (running.length) return formatPaise(running.reduce((sum, rule) => sum + parsePaise(rule.amount), 0n))
+  return own.length ? '' : holding.monthlyAmount
 }
 
 /** The entries that belong to a recurring one, by id. True while an entry it added has not been confirmed. */
