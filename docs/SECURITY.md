@@ -6,7 +6,9 @@ Passwords are accepted by Supabase Auth and stored by GoTrue. There is no passwo
 
 Registration collects username, contact email, password, and confirmation. The form checks length, a letter, a number, and the confirmation before calling the server. The contact email goes to `account_emails` and is never used to sign in.
 
-Supabase Auth still identifies a user by email. The app derives `normalized-username@users.ledger.invalid`. That address is not a mailbox, is never shown, and is not a public profile field the browser looks up. `profiles.email` stores the same internal address because the signup trigger copies `auth.users.email`. The display name defaults to the username.
+Supabase Auth still identifies a user by email. Each account has a random address at `users.ledger.invalid`. It is not a mailbox and is never shown. It is random because Supabase Auth can be called directly with the public key: an address worked out from the username would let anyone guess passwords there, past the limits below. `profiles.email` stores the same address because a trigger copies `auth.users.email`, and `username-login` reads it from there. The display name defaults to the username.
+
+Older accounts have `username@users.ledger.invalid`. `username-login` replaces it with a random one the next time the person signs in, and keeps their sessions. Until then, only the limits of Supabase Auth protect that address.
 
 `username-signup` runs with the service role only on the server. It creates the user with `email_confirm: true` and then signs in with the anon key. The browser stores the returned session. A response of “email not confirmed”, or any response without a session, is an error. The client does not show a confirmation success state.
 
@@ -58,9 +60,25 @@ The website uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The pu
 
 ## Rate limiting
 
-Supabase Auth applies its own limits to sign-up, sign-in, and token refresh. Configure them in the project’s Auth settings. This repository does not implement a client-side attempt counter and does not describe one as rate limiting.
+`20261231160000_sign_in_limits.sql` counts tries in `account_tries`, which no client can read or change. Only the sign-in functions can call `start_sign_in`, `sign_in_worked`, and `start_sign_up`.
 
-Gap: `username-signup` and `username-login` call Auth from the function, so the Auth limits apply to `createUser` and `signInWithPassword`. They do not add a separate attempt counter. Supabase’s platform limits for edge functions are whatever the project has enabled. There is no additional limiter in this repo.
+| What | Limit |
+| --- | --- |
+| Wrong passwords for one username from one address | 10 in 15 minutes |
+| Wrong passwords for one username from everywhere | 40 an hour |
+| Wrong passwords from one address | 100 an hour |
+| New accounts from one address | 20 an hour |
+| New accounts in all | 300 an hour |
+
+- A try is counted before the password is checked, so many sent at once are all counted. A refused try is not counted, so waiting always works.
+- An unknown username is counted and answered in the same way as a real one. Sign-up still says when a username is taken.
+- Someone can use up the 40 tries for a username they do not own, which stops new sign-ins for that username for up to an hour at a time. Open sessions carry on, and a temporary password still works.
+- The address is the one Supabase's network reports, and only the first half of an IPv6 address is used. Tries, with their addresses, are erased after a day at the next try. If a caller could fake its address, the limits for one username and for all new accounts would still hold.
+- If the functions are deployed before the file is run, sign-in works without these limits.
+
+Supabase Auth has its own limits for each address. Sign-ins reach it from the functions, so many people can share one of those limits. If people are refused at busy times while `account_tries` is nearly empty, raise the sign-in limit in the Auth settings.
+
+Turn off **Allow new users to sign up** in the Auth settings. Otherwise accounts can be created at Supabase Auth directly, past the limits here. `username-signup` still works, because it creates accounts as an administrator.
 
 ## Privacy and other limits
 

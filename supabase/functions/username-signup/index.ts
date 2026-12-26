@@ -1,8 +1,10 @@
 // Server-only account creation. The service role never ships to the browser.
-// The email is an internal Auth identifier, not a mailbox. See src/domain/authIdentity.ts.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+// The email is an internal Auth identifier, not a mailbox. It is random, so that nobody can work out the address of a
+// username and guess passwords at Supabase Auth directly.
+// How many accounts can be created in an hour is limited. See 20261231160000_sign_in_limits.sql.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.120.1'
 
-const DOMAIN = 'users.ledger.invalid'
+const DOMAIN = '@users.ledger.invalid'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -18,6 +20,17 @@ function json(body: unknown, status: number): Response {
 function normalizeUsername(value: string): string {
   return value.trim().toLowerCase()
 }
+
+/** Where the request came from, or '' when that is not known. One home or phone can use a whole IPv6 /64, so only that part is kept. */
+function addressOf(req: Request): string {
+  const address = (req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0] ?? '').trim().toLowerCase()
+  if (!address.includes(':')) return address
+  if (address.includes('.')) return address.slice(address.lastIndexOf(':') + 1)
+  return [...address.split('::')[0].split(':'), '0', '0', '0', '0'].slice(0, 4).map((part) => part || '0').join(':')
+}
+
+/** True until the database file that adds the limits has been run. */
+const lacksLimits = (error: { code?: string } | null) => ['PGRST202', '42883'].includes(error?.code ?? '')
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return json({ ok: true }, 200)
@@ -52,8 +65,17 @@ Deno.serve(async (req) => {
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
   if (!url || !serviceKey || !anonKey) return json({ error: 'Account creation is not configured.' }, 500)
 
-  const email = `${username}@${DOMAIN}`
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } })
+  const { data: allowed, error: limitError } = await admin.rpc('start_sign_up', { p_address: addressOf(req) })
+  if (limitError) {
+    console.error('Counting the try failed:', limitError)
+    if (!lacksLimits(limitError)) return json({ error: 'Account creation is not configured.' }, 500)
+  }
+  if (allowed === false) return json({ error: 'Too many tries.', code: 'too_many_tries' }, 429)
+
+  const taken = async () => Boolean((await admin.from('profiles').select('id').eq('username', username).maybeSingle()).data)
+  if (await taken()) return json({ error: 'That username is already taken.' }, 409)
+  const email = `${crypto.randomUUID()}${DOMAIN}`
   const { data: created, error: createError } = await admin.auth.admin.createUser({
     email,
     password,
@@ -61,10 +83,10 @@ Deno.serve(async (req) => {
     user_metadata: { username, display_name: username },
   })
   if (createError) {
-    const message = createError.message ?? ''
-    if (/already registered|already been registered|already exists|duplicate key|unique constraint|email_exists/i.test(message)) {
-      return json({ error: 'That username is already taken.' }, 409)
-    }
+    // Someone else can take the username in between.
+    if (await taken()) return json({ error: 'That username is already taken.' }, 409)
+    if (createError.code === 'weak_password') return json({ error: 'That password is too easy to guess. Choose another one.' }, 400)
+    console.error('Creating the account failed:', createError)
     return json({ error: 'Could not create the account.' }, 400)
   }
   // The account is good without it, and the app asks again for an email that is missing.

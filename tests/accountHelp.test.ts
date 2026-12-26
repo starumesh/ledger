@@ -23,7 +23,7 @@ describe('contact emails', () => {
   it('is required to create an account, and is kept apart from the sign-in address', async () => {
     const without = await backend.send('username-signup', { username: 'ravi', password: 'oldpass12' })
     expect(without).toEqual({ status: 400, error: 'Enter a valid email address.' })
-    expect(await rows('select e.email, p.email as internal from account_emails e join profiles p on p.id = e.user_id')).toEqual([{ email: 'asha@mail.test', internal: 'asha@users.ledger.invalid' }])
+    expect(await rows('select e.email, p.email as internal from account_emails e join profiles p on p.id = e.user_id')).toEqual([{ email: 'asha@mail.test', internal: expect.stringMatching(/^[0-9a-f-]{36}@users\.ledger\.invalid$/) }])
     expect(validateRegistration({ username: 'ravi', password: 'oldpass12', confirmPassword: 'oldpass12', email: 'nope' })).toEqual(['Enter a valid email address.'])
   })
 

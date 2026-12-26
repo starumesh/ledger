@@ -44,9 +44,11 @@ describe('what the sign-in screen promises', () => {
     const approval = ['list_account_for_approval', 'account_approved']
     // Emails and help with signing in. The app can call only ask_for_help and my_account_email. tests/accountHelp.test.ts covers them all.
     const help = ['ask_for_help', 'copy_email_to_help_requests', 'finish_temporary_password', 'my_account_email', 'save_account_email', 'temporary_password', 'temporary_password_works', 'use_temporary_password']
+    // Limits on wrong passwords and new accounts. Only the sign-in functions on the server can call them. tests/signInLimits.test.ts covers them.
+    const limits = ['sign_in_worked', 'start_sign_in', 'start_sign_up']
     // Used by the family ones. Nobody can call them directly.
     const helpers = ['family_account_balance', 'family_card_owed', 'family_loan_left', 'family_partner', 'family_pot_saved']
-    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...helpers].sort())
+    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...limits, ...helpers].sort())
     expect(await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and proname in (${helpers.map((name) => `'${name}'`)}) and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
     expect(await names(`select proname as name from pg_proc where proname = 'username_available' and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
   })

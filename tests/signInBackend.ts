@@ -55,13 +55,24 @@ export async function signInBackend() {
         async createUser({ email, password, user_metadata }: { email: string; password: string; user_metadata: object }) {
           if (users.has(email)) return { data: { user: null }, error: { message: 'User already registered' } }
           const id = crypto.randomUUID()
-          await db.query('insert into auth.users values ($1, $2, $3)', [id, email, JSON.stringify(user_metadata)])
+          try {
+            await db.query('insert into auth.users values ($1, $2, $3)', [id, email, JSON.stringify(user_metadata)])
+          } catch {
+            return { data: { user: null }, error: { message: 'Database error creating new user' } }
+          }
           users.set(email, { id, password })
           return { data: { user: { id } }, error: null }
         },
-        async updateUserById(id: string, { password }: { password: string }) {
+        async updateUserById(id: string, { password, email }: { password?: string; email?: string }) {
+          if (email) {
+            const [before, user] = [...users].find(([, user]) => user.id === id)!
+            users.delete(before)
+            users.set(email, user)
+            await db.query('update auth.users set email = $2 where id = $1', [id, email])
+            return { error: null }
+          }
           if (refuse.weak) return { error: { code: 'weak_password', message: 'weak' } }
-          for (const user of users.values()) if (user.id === id) user.password = password
+          for (const user of users.values()) if (user.id === id) user.password = password!
           end((_, owner) => owner !== id)
           return { error: null }
         },
@@ -82,9 +93,9 @@ export async function signInBackend() {
     return handler!
   }
   const functions = { 'username-login': load('username-login'), 'username-signup': load('username-signup') }
-  async function send(name: keyof typeof functions, body: object) {
-    const response = await functions[name](new Request('http://x', { method: 'POST', body: JSON.stringify(body) }))
+  async function send(name: keyof typeof functions, body: object, headers: Record<string, string> = {}) {
+    const response = await functions[name](new Request('http://x', { method: 'POST', headers, body: JSON.stringify(body) }))
     return { status: response.status, ...await response.json() as { access_token?: string; code?: string; error?: string } }
   }
-  return { db, rpc, sessions, refuse, send }
+  return { db, rpc, sessions, users, refuse, send }
 }

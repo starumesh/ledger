@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { internalAuthEmail, normalizeUsername } from '../src/domain/authIdentity'
+import { normalizeUsername } from '../src/domain/authIdentity'
 import { sessionAllowsApp, signupSessionDecision, validateRegistration, validateUsernameLogin } from '../src/domain/authRules'
 import { mapSupabaseError } from '../src/services/errors'
 
@@ -13,10 +13,8 @@ describe('auth validation', () => {
     expect(validateUsernameLogin('good_name', 'secret')).toEqual([])
   })
 
-  it('normalizes a username into a stable internal auth email', () => {
+  it('treats a username the same however it is typed', () => {
     expect(normalizeUsername(' StarUmesh ')).toBe('starumesh')
-    expect(internalAuthEmail('StarUmesh')).toBe('starumesh@users.ledger.invalid')
-    expect(internalAuthEmail('starumesh')).toBe(internalAuthEmail('StarUmesh'))
   })
 
   it('does not treat email-not-confirmed as a successful signup', () => {

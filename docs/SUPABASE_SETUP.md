@@ -12,15 +12,16 @@ No project URL or key is stored in this repository. The app is not connected to 
 
 In Authentication → Providers → Email:
 
-- Enable email sign-ups. The contact email someone enters is not used here. The app derives a stable internal address from the username, `name@users.ledger.invalid`. That domain is reserved and is not a mailbox. The address is stored as the Auth identifier and is not shown in the interface.
+- Keep the Email provider on. The contact email someone enters is not used here. Each account gets a random internal address at `users.ledger.invalid`. That domain is reserved and is not a mailbox. The address is stored as the Auth identifier and is not shown in the interface.
+- Turn **Allow new users to sign up** off. Accounts are created by `username-signup`, which does not need it. Leaving it on lets anyone create accounts directly, past the app's limits. Do this only after `username-signup` is deployed.
 - Turn **Confirm email** off. This app does not send a confirmation message and does not wait for one. Account creation also sets `email_confirm: true` on the server, so a new user is confirmed even if that toggle was left on, but the project should not require confirmation.
 - Set the site URL to your local or deployed origin, for example `http://localhost:5173`.
 - Add that origin to the redirect allow list. This app has no password-reset link.
 - Set the minimum password length to at least 8. The form also requires a letter and a number. Supabase’s own policy is what the API enforces if someone calls it directly.
 
-Auth rate limits for sign-up and sign-in are the built-in GoTrue limits in the project settings. This app does not add a client-side counter and call it rate limiting. See [SECURITY.md](SECURITY.md).
+Wrong passwords and new accounts are limited by the sign-in functions and `20261231160000_sign_in_limits.sql`, on top of the limits in the Auth settings. See [SECURITY.md](SECURITY.md).
 
-Accounts created before this username-only flow used a real email. Those Auth users do not match `name@users.ledger.invalid`, so they need a new account created with the functions below.
+Accounts created before this username-only flow used a real email. Those Auth users have no `users.ledger.invalid` address, so they need a new account created with the functions below.
 
 ## 3. Environment
 
@@ -65,6 +66,8 @@ Accounts that existed when `20261231090000_account_approval.sql` first ran are a
 1. In the Table Editor, open `help_requests`. It shows the username, what they wrote, and the email saved on the account.
 2. In the SQL editor, run `select * from temporary_password('their_username');`.
 3. Email the password to the address in `send_to`, never to one written in the request. If no email is saved, make sure it is really them first, for example by phone.
+
+If they were refused after too many wrong passwords, `delete from account_tries where username = 'their_username';` lets them try again at once. A temporary password works even without that.
 
 The password is shown only that once, and works for 24 hours. They sign in with it and must choose a new one. Their old password keeps working until then. The status changes to `password created`, then to `done`. There is no alert when a request comes in.
 

@@ -360,7 +360,7 @@ export async function saveAccountEmail(username: string, password: string, email
   const failure = classifyAuthFailure({ status, payload, message, functionName: 'username-login' })
   console.error('Saving the email failed:', { status, code: payload?.code, error: payload?.error, message: payload?.message ?? message })
   if (failure.code === 'invalid_login') throw new AppError('That password is not correct.', failure.code)
-  const shown = failure.code === 'failed' && failure.message === 'Enter a valid email address.'
+  const shown = failure.code === 'too_many_tries' || (failure.code === 'failed' && failure.message === 'Enter a valid email address.')
   throw new AppError(shown ? failure.message : 'Your email could not be saved. Please try again later.', failure.code)
 }
 

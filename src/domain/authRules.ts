@@ -59,9 +59,8 @@ export type AuthFunctionBody = {
   code?: string | number
 } | null
 
-export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'legacy_account' | 'temporary_expired' | 'password_changed' | 'gateway' | 'unavailable' | 'failed'
+export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'too_many_tries' | 'temporary_expired' | 'password_changed' | 'gateway' | 'unavailable' | 'failed'
 
-const LEGACY_MESSAGE = 'No account uses this username. Check it, or create an account.'
 const OFFLINE_MESSAGE = 'Could not reach Ledger. Check your connection and try again.'
 /** Replies from sign-up that are written for the person. Any other reply is not shown. */
 const SHOWN_REPLY = /^(Enter a username and password\.|Username must be [^.]*\.|Password must be [^.]*\.|Enter a valid email address\.|Choose a password that is different from the temporary one\.|That password is too easy to guess\. Choose another one\.)$/
@@ -79,8 +78,8 @@ export function classifyAuthFailure(input: {
   const signup = input.functionName === 'username-signup'
   const later = signup ? 'Accounts cannot be created right now. Please try again later.' : 'Sign-in is not available right now. Please try again later.'
   if (/email not confirmed/i.test(text)) return { code: 'unconfirmed', message: later }
-  if (/legacy_account|create the account again|before username sign-in|no account uses this username/i.test(server)) {
-    return { code: 'legacy_account', message: LEGACY_MESSAGE }
+  if (payload?.code === 'too_many_tries' || status === 429) {
+    return { code: 'too_many_tries', message: signup ? 'Too many accounts are being created right now. Please try again in an hour.' : 'Too many tries. Wait a while, then try again.' }
   }
   if (payload?.code === 'temporary_expired') return { code: 'temporary_expired', message: 'This temporary password no longer works. Go back and ask for help again.' }
   if (payload?.code === 'password_changed') return { code: 'password_changed', message: 'Your new password is saved. Go back and sign in with it.' }
@@ -88,6 +87,8 @@ export function classifyAuthFailure(input: {
     return { code: 'gateway', message: later }
   }
   if (/failed to send a request/i.test(text)) return { code: 'unavailable', message: OFFLINE_MESSAGE }
+  // An unknown username. The sign-in service answered this in its own way before it was updated.
+  if (payload?.code === 'legacy_account') return { code: 'invalid_login', message: 'Username or password is incorrect.' }
   if (status === 404 || /not found|not configured/i.test(text)) return { code: 'unavailable', message: later }
   if (/username or password is incorrect|invalid login credentials/i.test(server)) {
     return { code: 'invalid_login', message: 'Username or password is incorrect.' }
