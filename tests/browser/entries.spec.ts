@@ -52,7 +52,7 @@ test('a loan EMI is paid from the entry form', async ({ page }) => {
   const sheet = page.getByRole('dialog', { name: 'Add entry' })
   await sheet.getByLabel('Entry type').fill('Loan EMI')
   await sheet.getByLabel('Amount').fill('5000')
-  await sheet.getByLabel('Loan', { exact: true }).selectOption('Bike loan')
+  await sheet.locator('.entry-field-loan select').selectOption('Bike loan')
   await sheet.getByRole('button', { name: 'Add entry' }).click()
   await expect(page.getByText(/Bike loan EMI due .* paid from Main bank/)).toBeVisible()
   await expect(balance(page)).toHaveText('₹45,000.00')
