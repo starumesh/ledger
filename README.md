@@ -14,7 +14,7 @@ The browser is a Vite + React + TypeScript client. PostgreSQL functions in Supab
 ## Local setup
 
 1. Create a Supabase project. The intended region is Mumbai (`ap-south-1`). See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
-2. Apply `supabase/migrations` in filename order.
+2. Apply `supabase/migrations` in filename order, or let the publish workflow do it.
 3. Copy `.env.example` to `.env.local` and set:
 
 ```
@@ -59,6 +59,8 @@ The `Deploy to GitHub Pages` workflow builds and publishes the site when changes
 
 In the GitHub repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**. Add repository Actions secrets named `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; the workflow checks that both are present before building. The publishable key is intended for browser use. Never add the Supabase service role key to GitHub Actions or the frontend.
 
+With a third secret, `SUPABASE_ACCESS_TOKEN`, the workflow also runs new database files and deploys the sign-in functions before it publishes. Without it, that is done by hand. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
+
 Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow list. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) for setup details.
 
 ## Product rules
@@ -76,6 +78,7 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 - `src/domain` rounding and date bounds used by tests and by the analytics date picker
 - `supabase/migrations` schema, functions, and RLS
 - `supabase/functions/username-signup` and `username-login` server-side username accounts
+- `scripts` what the publish workflow runs to update the database
 - `docs` setup, schema, and security notes
 
 Sign-in is a username and password. Supabase Auth still stores an email, so each account gets a random one at `users.ledger.invalid`. That address is not a mailbox and is never shown. Wrong passwords and new accounts are limited, as described in `docs/SECURITY.md`. Account creation runs in `username-signup`, which marks the auth user confirmed and returns a session. A new account waits until it is approved in Supabase, as described in `docs/SUPABASE_SETUP.md`. There is no email confirmation step. Someone who cannot sign in uses "Ask for help", and the project owner emails them a temporary password, also described there. The contact email asked for at sign-up is kept apart from the sign-in address and only used for that.

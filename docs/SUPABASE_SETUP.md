@@ -36,24 +36,32 @@ Restart `npm run dev` after changing env vars.
 
 ## 4. Migrations
 
-Run these files in the SQL editor, in order, as the database owner:
+`Deploy to GitHub Pages` brings the database and the functions up to date before each publish, once it has an access token:
 
-1. Apply every file in `supabase/migrations` in filename order, including the ledger, people, and expense-person migrations.
+1. In Supabase, open [Access tokens](https://supabase.com/dashboard/account/tokens) and generate a new one. Limit it to this project, and give it **Database** (read and write), **Edge Functions** (read and write) and **Project settings** (read only).
+2. In GitHub, open Settings → Secrets and variables → Actions, and add it as a repository secret named `SUPABASE_ACCESS_TOKEN`.
+3. In Actions, open **Deploy to GitHub Pages** and choose **Run workflow**. Its `supabase` job lists the files it found already in the database and the ones it ran.
+
+The token can change everything in the database, so it goes nowhere else. Only a push to `main` or a run started by hand uses it, never a pull request.
+
+`scripts/updateDatabase.mjs` runs each file in `supabase/migrations` once, in filename order. It writes each one down in `supabase_migrations.schema_migrations`, the table the Supabase CLI uses. Files that were run by hand before that are recognised and only written down. A file that fails leaves nothing behind, and the site is not published until it works. A new file needs a number higher than every earlier one.
+
+If the job says that a file has not run but newer ones have, nothing was changed. Read the note at the top of that file. If it is safe to run late, run it in the SQL editor. If the database already has what it adds, only write it down: `insert into supabase_migrations.schema_migrations (version) values ('its number');`. Then run the workflow again.
+
+**By hand:** without the token, run every new file in the SQL editor in filename order, as the database owner.
 
 `supabase/seed.sql` is intentionally empty. Do not load sample finances into the project.
 
-With the Supabase CLI linked to the project, `supabase db push` applies the same `supabase/migrations` folder.
-
 ## 5. Username accounts
 
-Both create and sign-in go through edge functions so the browser never reads a username-to-email map and never holds the service role key. Deploy them from the project directory:
+Both create and sign-in go through edge functions so the browser never reads a username-to-email map and never holds the service role key. The workflow above deploys them. By hand, from the project directory:
 
 ```
 supabase functions deploy username-signup
 supabase functions deploy username-login
 ```
 
-Both functions read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from the function environment Supabase provides. `username-signup` creates the user with `email_confirm: true`, then signs in and returns a session. `username-login` reads the stored auth email with the service role and signs in with the anon key. `username-login` also saves the contact email and swaps a temporary password for a new one. The email is not returned to the browser. Deploy both again whenever their files change, because merging does not do it. Those secrets are not bundled into the website. Until the functions are deployed, the screens say so. There is no email sign-in form.
+Both functions read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from the function environment Supabase provides. `username-signup` creates the user with `email_confirm: true`, then signs in and returns a session. `username-login` reads the stored auth email with the service role and signs in with the anon key. `username-login` also saves the contact email and swaps a temporary password for a new one. The email is not returned to the browser. Without the access token, deploy both again whenever their files change, because merging does not do it. Those secrets are not bundled into the website. Until the functions are deployed, the screens say so. There is no email sign-in form.
 
 ## 6. Approve new accounts
 

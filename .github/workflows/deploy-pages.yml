@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # A publish that has begun may be updating the database, so the next one waits for it.
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -53,12 +54,50 @@ jobs:
         with:
           path: dist
 
+  # The database and the sign-in functions come first, so the site never runs ahead of them. If they cannot be updated, the
+  # site is not published. docs/SUPABASE_SETUP.md says how to set this up.
+  supabase:
+    runs-on: ubuntu-latest
+    needs: build
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+    steps:
+      - name: Look for the access token
+        id: token
+        run: |
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::There is no SUPABASE_ACCESS_TOKEN secret, so the database and the functions were not updated. Do that by hand if this publish has changes to them."
+          fi
+
+      - name: Check out repository
+        if: steps.token.outputs.found
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        if: steps.token.outputs.found
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Update the database
+        if: steps.token.outputs.found
+        run: node scripts/updateDatabase.mjs
+
+      - name: Deploy the functions
+        if: steps.token.outputs.found
+        run: |
+          project="${VITE_SUPABASE_URL#https://}"
+          npx --yes supabase@3.8.0 functions deploy --remote="${project%%.*}" --use-api --yes
+
   deploy:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: supabase
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
