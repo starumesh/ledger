@@ -5,7 +5,8 @@ import { ConfigScreen, AuthScreen } from './views/authViews'
 import { Ledger } from './views/ledger'
 import { Analytics } from './views/analytics'
 import { Investments } from './views/investments'
-import { ReminderNotice } from './views/reminders'
+import { ReminderBell, loadReminders, useNewDay, type Reminders } from './views/reminders'
+import type { Reminder } from './domain/reminders'
 import { Settings } from './views/settings'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
@@ -61,6 +62,9 @@ function SignedApp() {
   /** Works like the projected closing: shown when the app opens, then blank after a change until someone taps Calculate. */
   const [wealth, setWealth] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
+  const [reminders, setReminders] = useState<Reminders | null>(null)
+  /** The reminder whose payment is being recorded. The Ledger has the forms for it. */
+  const [paying, setPaying] = useState<Reminder | null>(null)
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
   useEffect(() => {
@@ -92,6 +96,8 @@ function SignedApp() {
       setClosing('launch')
       setWealth('launch')
       setProfile(null)
+      setReminders(null)
+      setPaying(null)
       return
     }
     signedIn.current = true
@@ -110,6 +116,16 @@ function SignedApp() {
     }).catch((error) => active && setProfileError(plainError(error)))
     return () => { active = false }
   }, [session])
+
+  // The Ledger reports what is due each time it loads. The other screens have it looked up here.
+  const checkReminders = () => {
+    if (!profile || view === 'ledger') return
+    let active = true
+    loadReminders().then((next) => active && setReminders(next)).catch((error) => console.error('Loading reminders failed', error))
+    return () => { active = false }
+  }
+  useEffect(checkReminders, [profile?.id, view])
+  useNewDay(checkReminders)
 
   if (!ready) return <p className="config">Restoring your session…</p>
   if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
@@ -143,6 +159,7 @@ function SignedApp() {
             ))}
           </nav>
           <div className="topbar-tools">
+            {reminders !== 'off' && <ReminderBell reminders={reminders} money={money} onPay={(reminder) => { setPaying(reminder); go('ledger') }} />}
             <button type="button" className="tool-btn" aria-pressed={amountsHidden} aria-label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} onClick={toggleAmounts}><Icon name={amountsHidden ? 'eyeOff' : 'eye'} /></button>
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
             <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
@@ -151,9 +168,8 @@ function SignedApp() {
         </div>
       </header>
       <main className="main">
-        {view === 'ledger' && <Ledger month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
+        {view === 'ledger' && <Ledger paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
         {view === 'investments' && <Investments money={money} wealth={wealth} onWealth={setWealth} />}
-        {view === 'insights' && <ReminderNotice money={money} onOpen={() => { setMonth(currentMonthStart()); go('ledger') }} />}
         {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>

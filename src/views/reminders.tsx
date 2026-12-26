@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AppError, plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
@@ -11,7 +11,8 @@ import { dueHint, formatDate, parsePositiveAmount, todayIso } from '../lib/forma
 import type { Account } from '../services/repository'
 import * as api from '../services/repository'
 
-const SHOWN = 4
+/** What the bell lists, or 'off' when it is turned off in Settings. */
+export type Reminders = Reminder[] | 'off'
 
 /** Runs when the app comes back into view on a later day than it was last used, as an app left open overnight does. */
 export function useNewDay(onNewDay: () => void) {
@@ -27,63 +28,66 @@ export function useNewDay(onNewDay: () => void) {
   })
 }
 
-/** Card bills and EMIs that need paying now, at the top of the Ledger. Nothing shows when there are none. */
-export function DueSoon({ reminders, money, onPay }: { reminders: Reminder[]; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
-  const [all, setAll] = useState(false)
-  if (reminders.length === 0) return null
+/** The bell in the top bar. Its number is how many payments need attention, and its list opens on a tap. */
+export function ReminderBell({ reminders, money, onPay }: { reminders: Reminder[] | null; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
+  const [open, setOpen] = useState(false)
+  const area = useRef<HTMLDivElement>(null)
+  const bell = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (event: PointerEvent) => { if (!area.current?.contains(event.target as Node)) setOpen(false) }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      bell.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
+  }, [open])
+
   const today = todayIso()
+  const count = reminders?.length ?? 0
+  const label = count === 0 ? 'Reminders' : `Reminders, ${count} ${count === 1 ? 'payment' : 'payments'} due`
   return (
-    <section className="reminders" aria-label="Payments due soon">
-      <header>
-        <h2>{reminders[0].dueDate < today ? 'Overdue and due soon' : 'Due soon'}</h2>
-        {reminders.length > SHOWN && <button type="button" className="text-btn" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${reminders.length}`}</button>}
-      </header>
-      <ul>
-        {(all ? reminders : reminders.slice(0, SHOWN)).map((item) => (
-          <li key={item.key}>
-            <span className="kind-icon"><Icon name={item.kind === 'card' ? 'card' : 'bank'} size={18} /></span>
-            <div>
-              <strong>{item.name}</strong>
-              <span className={item.dueDate < today ? 'is-late' : ''}>{dueHint(item.dueDate, today)} · {formatDate(item.dueDate, today)}</span>
-            </div>
-            <b>{money(item.amount)}</b>
-            <button type="button" className="reminder-pay" aria-label={`Record payment for ${item.name}, due ${formatDate(item.dueDate, today)}`} onClick={() => onPay(item)}>Record payment</button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <div className="reminder-bell" ref={area}>
+      <button ref={bell} type="button" className="tool-btn" aria-label={label} title="Reminders" aria-expanded={open} aria-controls="reminder-list" onClick={() => setOpen(!open)}>
+        <Icon name="bell" />
+        {count > 0 && <span className="reminder-count" aria-hidden="true">{count > 9 ? '9+' : count}</span>}
+      </button>
+      {open && (
+        <section className="reminders" id="reminder-list" aria-label="Reminders">
+          <h2>Reminders</h2>
+          {!reminders ? <p>Checking what is due…</p> : count === 0 ? <p>No card bills or EMIs are due in the next {REMINDER_DAYS} days.</p> : (
+            <ul>
+              {reminders.map((item) => (
+                <li key={item.key}>
+                  <span className="kind-icon"><Icon name={item.kind === 'card' ? 'card' : 'bank'} size={18} /></span>
+                  <div>
+                    <strong>{item.name}</strong>
+                    <span className={item.dueDate < today ? 'is-late' : ''}>{dueHint(item.dueDate, today)} · {formatDate(item.dueDate, today)}</span>
+                  </div>
+                  <b>{money(item.amount)}</b>
+                  <button type="button" className="reminder-pay" aria-label={`Record payment for ${item.name}, due ${formatDate(item.dueDate, today)}`} onClick={() => { setOpen(false); onPay(item) }}>Record payment</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
   )
 }
 
-async function loadReminders(): Promise<Reminder[]> {
+/** What the bell shows on screens other than the Ledger, which works it out from its own figures. */
+export async function loadReminders(): Promise<Reminders> {
   const today = todayIso()
   const [widgets, purchases, uploads, statements, payments, cards, emis] = await Promise.all([
     api.getWidgets(), api.listExpenses(), api.listStatementUploads(), api.listStatementRows(), api.listStatementPayments(), api.listCards(), api.listUnpaidEmis(addDays(today, REMINDER_DAYS)),
   ])
-  if (!widgetShown(widgets, 'reminders')) return []
+  if (!widgetShown(widgets, 'reminders')) return 'off'
   return dueReminders({ purchases: withCardStatements(purchases, uploads ?? []), cardPayments: paymentsByCard(statements, payments), cards, emis, today })
-}
-
-/** One line for people whose app opens on Insights. The Ledger has the full list. */
-export function ReminderNotice({ money, onOpen }: { money: (value: string) => string; onOpen: () => void }) {
-  const [reminders, setReminders] = useState<Reminder[]>([])
-  const load = () => {
-    let active = true
-    loadReminders().then((next) => active && setReminders(next)).catch((err) => console.error('Loading reminders failed', err))
-    return () => { active = false }
-  }
-  useEffect(load, [])
-  useNewDay(load)
-  const first = reminders[0]
-  if (!first) return null
-  const more = reminders.length - 1
-  return (
-    <div className="reminder-notice" role="status">
-      <Icon name="calendar" />
-      <p><strong>{first.name}</strong> {money(first.amount)} · <span className={first.dueDate < todayIso() ? 'is-late' : ''}>{dueHint(first.dueDate)}</span>{more > 0 && `, and ${more} more to pay`}</p>
-      <button type="button" className="text-btn" onClick={onOpen}>View</button>
-    </div>
-  )
 }
 
 export function EmiPaymentSheet({ emi, name, accounts, currency, onClose, onSaved }: { emi: UnpaidEmi; name: string; accounts: Account[]; currency: string; onClose: () => void; onSaved: (saved: { text: string; undo: () => Promise<void> }) => void }) {

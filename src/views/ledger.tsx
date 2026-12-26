@@ -11,7 +11,7 @@ import { formatPaise, parsePaise } from '../domain/money'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
 import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
 import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
-import { DueSoon, EmiPaymentSheet, useNewDay } from './reminders'
+import { EmiPaymentSheet, useNewDay, type Reminders } from './reminders'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
@@ -91,7 +91,7 @@ type DeckItem =
 
 const BILLS_SHOWN = 4
 
-export function Ledger({ month, onMonth, closing, onClosing, name, currency, money }: { month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, currency, money }: { paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
   const [report, setReport] = useState<Report | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
   const [deck, setDeck] = useState<DeckItem[]>([])
@@ -127,7 +127,6 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
   const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
 
-  const [reminders, setReminders] = useState<Reminder[]>([])
   const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
   const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
@@ -179,7 +178,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links))
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
       setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
-      setReminders(dueReminders({ purchases: billed, cardPayments, cards: nextCards, emis: unpaidEmis, today: todayIso() }))
+      onReminders(widgetShown(nextWidgets, 'reminders') ? dueReminders({ purchases: billed, cardPayments, cards: nextCards, emis: unpaidEmis, today: todayIso() }) : 'off')
       setUploads(nextUploads)
       setEntered({ expenses, movements, cardPayments })
     }).catch((err) => {
@@ -265,6 +264,9 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
 
   /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
   const payReminder = (reminder: Reminder) => {
+    setOpen(false)
+    setPayingEmi(null)
+    setUploading(false)
     if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
     const card = cards.find((item) => item.id === reminder.cardId)
     setDraft({ ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.name ?? '', bank: card?.bank ?? '', account: accounts.find((account) => account.enabled)?.id ?? '' })
@@ -272,6 +274,12 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     setFormErrors([])
     setOpen(true)
   }
+  // A reminder picked under the bell on another screen waits here until the cards and accounts are in.
+  useEffect(() => {
+    if (!paying || !lines) return
+    payReminder(paying)
+    onPaying()
+  }, [paying, lines])
 
   const options = entryOptions(categories)
   /** A type picked from the list brings its flow. A typed one takes the flow of the option it names, if any. */
@@ -436,7 +444,6 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
       {!report || !lines ? (!error && <LedgerSkeleton />) : (
         <>
-          {shows('reminders') && <DueSoon reminders={reminders} money={money} onPay={payReminder} />}
           <div className={`overview${shows('projected') && (deckCards.length > 0 || deck.length === 0) ? '' : ' is-single'}`}>
             {shows('projected') && <article className="balance">
               <span className="balance-label">Projected closing</span>

@@ -165,9 +165,9 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
       <details className="panel settings-card settings-disclosure" id="settings-widgets">
         <summary><SectionIcon name="grid" /><span><strong>Dashboard widgets</strong><small>{visibleWidgetCount} of {WIDGETS.length} shown</small></span></summary>
         <div className="settings-disclosure-content">
-          {(['Ledger', 'Insights'] as const).map((place) => (
+          {(['Reminders', 'Ledger', 'Insights'] as const).map((place) => (
             <fieldset key={place} className="settings-widgets" disabled={widgets === null}>
-              <legend>{place} screen</legend>
+              <legend>{place === 'Reminders' ? place : `${place} screen`}</legend>
               <div className="settings-options">
                 {WIDGETS.filter((item) => item.place === place).map((item) => (
                   <label key={item.key} className="settings-option">
