@@ -1,0 +1,89 @@
+import type { CardPurchase } from '../../domain/cardPurchase'
+import { Icon } from '../../components/icons'
+import { accountMonth, cardMonth, loanMonth, type AccountMonth, type CardMonth, type LoanMonth } from '../../domain/monthCards'
+import { parsePaise } from '../../domain/money'
+import { statementMovements } from '../../domain/statements'
+import { dueHint, formatDate, todayIso } from '../../lib/format'
+import type { Account, CardRow, LoanRow } from '../../services/repository'
+import type { LedgerData } from '../../services/screens'
+
+export type DeckItem =
+  | { kind: 'card'; source: CardRow; month: CardMonth }
+  | { kind: 'loan'; source: LoanRow; month: LoanMonth }
+  | { kind: 'account'; source: Account; month: AccountMonth }
+
+export function CreditCardFace({ card, figures, money, onEntries, onHealth }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; onEntries: () => void; onHealth: () => void }) {
+  const late = figures.due > 0n && figures.dueDate < todayIso()
+  const note = figures.due > 0n
+    ? `${dueHint(figures.dueDate)}${figures.due < figures.billed ? `, part paid of ${money(figures.billed)}` : ''}`
+    : figures.billed > 0n ? 'Bill paid' : 'No bill due this month'
+  return (
+    <>
+      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}</span></div><button type="button" className="deck-info" aria-label={`Card health for ${card.name}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
+      <div className="deck-main"><span>Due this month</span><b>{money(figures.due)}</b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <dl>
+        <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
+        <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>
+        <div><dt>Outstanding</dt><dd>{money(figures.outstanding)}</dd></div>
+      </dl>
+    </>
+  )
+}
+
+export function LoanFace({ loan, figures, money, onEntries }: { loan: LoanRow; figures: LoanMonth; money: (value: bigint) => string; onEntries: () => void }) {
+  const late = figures.due > 0n && figures.dueDate < todayIso()
+  const note = figures.due > 0n
+    ? `${dueHint(figures.dueDate)}${figures.due < figures.emi ? `, part paid of ${money(figures.emi)}` : ''}`
+    : figures.emi > 0n ? 'EMI paid' : 'No EMI this month'
+  return (
+    <>
+      <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{loan.lender === loan.name ? 'Loan' : `${loan.lender} loan`}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <div className="deck-main"><span>EMI due this month</span><b>{money(figures.due)}</b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <dl>
+        <div><dt>Due date</dt><dd>{figures.dueDate ? formatDate(figures.dueDate) : '—'}</dd></div>
+        <div><dt>EMIs left</dt><dd>{figures.emisLeft} of {figures.emisTotal}</dd></div>
+        <div><dt>Principal left</dt><dd>{money(parsePaise(figures.principal))}</dd></div>
+      </dl>
+    </>
+  )
+}
+
+const ACCOUNT_KINDS: Record<Account['kind'], string> = { bank: 'Bank account', cash: 'Cash', upi: 'UPI' }
+
+export function AccountFace({ account, figures, balanceOn, money, onEntries }: { account: Account; figures: AccountMonth; balanceOn: string; money: (value: bigint) => string; onEntries: () => void }) {
+  return (
+    <>
+      <header><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} /><div><strong>{account.name}</strong><span>{ACCOUNT_KINDS[account.kind]}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <div className="deck-main">
+        <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
+        <b>{figures.balance === null ? '—' : money(figures.balance)}</b>
+        {figures.balance === null && <em>Opened on {formatDate(account.openingOn)}</em>}
+      </div>
+      <dl>
+        <div><dt>Spent</dt><dd>{money(figures.spent)}</dd></div>
+        <div><dt>Received</dt><dd>{money(figures.received)}</dd></div>
+        {figures.lent > 0n && <div><dt>Lent</dt><dd>{money(figures.lent)}</dd></div>}
+      </dl>
+    </>
+  )
+}
+
+/** Whatever is due comes first, soonest date first, then the other cards and loans, then accounts. */
+export function buildDeck(month: string, { cards, loans, accounts, emis, cardPayments, movements: entered, uploads }: LedgerData, purchases: CardPurchase[]): DeckItem[] {
+  const monthKey = month.slice(0, 7)
+  const movements = [...entered, ...statementMovements(uploads ?? [], entered, accounts)]
+  const owed = [
+    ...cards
+      .map((card) => ({ kind: 'card' as const, source: card, month: cardMonth(card, purchases, cardPayments, monthKey, todayIso()) }))
+      .filter((item) => item.source.enabled || item.month.outstanding > 0n || item.month.due > 0n),
+    ...loans
+      .map((loan) => ({ kind: 'loan' as const, source: loan, month: loanMonth(loan, emis) }))
+      .filter((item) => item.source.status === 'active' || item.month.emi > 0n),
+  ]
+  const due = owed.filter((item) => item.month.due > 0n).sort((left, right) => left.month.dueDate.localeCompare(right.month.dueDate))
+  return [
+    ...due,
+    ...owed.filter((item) => item.month.due === 0n),
+    ...accounts.filter((account) => account.enabled).map((account) => ({ kind: 'account' as const, source: account, month: accountMonth(account, movements, monthKey, todayIso()) })),
+  ]
+}

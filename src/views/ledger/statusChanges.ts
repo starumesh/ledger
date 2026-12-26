@@ -1,0 +1,130 @@
+import { useState } from 'react'
+import { plainError } from '../../services/errors'
+import { formatPaise, parsePaise } from '../../domain/money'
+import { confirmDate, type WaitingEntry } from '../../domain/recurring'
+import { formatDate, monthLabel, todayIso } from '../../lib/format'
+import type { Account, CardRow } from '../../services/repository'
+import * as api from '../../services/repository'
+import { statusStep } from './activity'
+import type { Notice } from './entrySheet'
+import type { Line } from './lines'
+import { ensureAccount } from './saveEntry'
+
+/** Marking entries paid, received or repaid from the list, and answering the recurring ones. Each can be undone. */
+export function useStatusChanges({ accounts, cards, notice, setNotice, setError, load }: {
+  accounts: Account[]
+  cards: CardRow[]
+  notice: Notice | null
+  setNotice: (notice: Notice | null) => void
+  setError: (error: string) => void
+  load: () => Promise<void>
+}) {
+  const [statusBusyKey, setStatusBusyKey] = useState('')
+
+  /** Runs a status change from the list, then offers to undo it. */
+  const changeStatus = async (key: string, change: () => Promise<{ text: string; undo: () => Promise<void> } | null>) => {
+    if (statusBusyKey) return
+    setStatusBusyKey(key)
+    setError('')
+    const previous = notice
+    setNotice(null)
+    let failure = ''
+    try {
+      setNotice(await change())
+    } catch (err) {
+      failure = plainError(err, 'Could not update the status.')
+      // A failed undo can be tried again.
+      if (key === 'undo') setNotice(previous)
+    }
+    await load()
+    if (failure) setError(failure)
+    setStatusBusyKey('')
+  }
+
+  const updateIncomeStatus = (line: Line, status: 'expected' | 'received' | 'delayed') => {
+    const income = line.incomeRecord
+    if (!income) return
+    const write = async (status: 'expected' | 'received' | 'delayed') => { await api.saveIncome({
+        id: income.id,
+        source: income.source,
+        description: income.description ?? '',
+        categoryId: income.categoryId,
+        accountId: income.accountId,
+        expectedAmount: income.expectedAmount,
+        expectedDate: income.expectedDate,
+        notes: income.notes ?? '',
+        status,
+        actualAmount: status === 'received' ? (income.actualAmount ?? income.expectedAmount) : null,
+        actualDate: status === 'received' ? (income.actualDate || todayIso()) : null,
+        ledgerKind: income.ledgerKind,
+      }) }
+    // Income past its expected date reads as delayed even when it was saved as expected.
+    const before = income.status === 'delayed' && income.expectedDate < todayIso() ? 'expected' : income.status as 'expected' | 'received' | 'delayed'
+    void changeStatus(line.key, async () => {
+      await write(status)
+      return { text: `${line.type} marked ${status}.`, undo: () => write(before) }
+    })
+  }
+
+  /** Settles what is left on an expense or receivable today, or takes its payments back. */
+  const stepStatus = (line: Line) => {
+    const step = statusStep(line)
+    const edit = line.edit
+    if (!step) return
+    if (step.kind === 'income') return updateIncomeStatus(line, 'received')
+    if (!edit || !('amountPaid' in edit)) return
+    const kind = step.kind
+    const record = (payment: { amount: string; paymentDate: string; accountId: string; notes: string }) => kind === 'expense'
+      ? api.payExpense(edit.id, payment.amount, payment.paymentDate, payment.accountId)
+      : api.repayReceivable(edit.id, payment.amount, payment.paymentDate, payment.accountId, payment.notes)
+    void changeStatus(line.key, async () => {
+      const before = await api.listRecordedPayments(kind, edit.id)
+      if (!step.forward) {
+        await api.deleteRecordedPayments(kind, before.map((payment) => payment.id))
+        return { text: `${line.type} is no longer marked ${line.status}.`, undo: async () => { for (const payment of before) await record(payment) } }
+      }
+      const left = parsePaise(line.amount) - before.reduce((sum, payment) => sum + parsePaise(payment.amount), 0n)
+      if (left <= 0n) return null
+      const accountId = await ensureAccount(accounts, line.draft.account)
+      await record({ amount: formatPaise(left), paymentDate: todayIso(), accountId, notes: '' })
+      const added = (await api.listRecordedPayments(kind, edit.id)).filter((payment) => !before.some((item) => item.id === payment.id)).map((payment) => payment.id)
+      const accountName = accounts.find((account) => account.id === accountId)?.name ?? 'your account'
+      return {
+        text: `${line.type} marked ${kind === 'expense' ? 'paid from' : 'repaid to'} ${accountName}, dated today.`,
+        undo: () => api.deleteRecordedPayments(kind, added),
+      }
+    })
+  }
+
+  /** Records the money of a recurring entry on its own day. */
+  const confirmWaiting = (entry: WaitingEntry) => {
+    const name = entry.notes || entry.type
+    void changeStatus(entry.id, async () => {
+      if (entry.cardId) {
+        await api.markCardPurchaseConfirmed(entry.id, true)
+        return { text: `${name} confirmed. It is paid through the bill for ${cards.find((card) => card.id === entry.cardId)?.name ?? 'your card'}.`, undo: () => api.markCardPurchaseConfirmed(entry.id, false) }
+      }
+      const date = confirmDate(entry, todayIso())
+      const accountId = await ensureAccount(accounts, entry.accountId ?? '')
+      const accountName = accounts.find((account) => account.id === accountId)?.name ?? 'your account'
+      if (entry.table === 'income') {
+        await api.settleIncome(entry.id, accountId, { amount: entry.amount, date })
+        return { text: `${name} confirmed, received in ${accountName} on ${formatDate(date)}.`, undo: () => api.settleIncome(entry.id, entry.accountId, null) }
+      }
+      await api.payExpense(entry.id, entry.amount, date, accountId)
+      const added = (await api.listRecordedPayments('expense', entry.id)).map((payment) => payment.id)
+      return { text: `${name} confirmed, paid from ${accountName} on ${formatDate(date)}.`, undo: () => api.deleteRecordedPayments('expense', added) }
+    })
+  }
+
+  const skipWaiting = (entry: WaitingEntry) => {
+    void changeStatus(entry.id, async () => {
+      const undo = await api.skipEntry(entry.table, entry.id)
+      return { text: `${entry.notes || entry.type} skipped for ${monthLabel(`${entry.date.slice(0, 7)}-01`)}.`, undo }
+    })
+  }
+
+  const undo = (last: Notice) => void changeStatus('undo', async () => { await last.undo?.(); return null })
+
+  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo }
+}

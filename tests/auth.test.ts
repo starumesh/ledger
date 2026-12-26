@@ -39,7 +39,7 @@ describe('auth validation', () => {
   it('does not keep a reset screen or a confirm-email success path in the client', () => {
     const auth = readFileSync('src/views/authViews.tsx', 'utf8')
     const app = readFileSync('src/App.tsx', 'utf8')
-    const repository = readFileSync('src/services/repository.ts', 'utf8')
+    const repository = readFileSync('src/services/data/account.ts', 'utf8')
     expect(auth).not.toMatch(/Forgot password|Reset password|Confirm the email|confirm_email/i)
     expect(app).not.toMatch(/#\/reset|PASSWORD_RECOVERY/)
     expect(repository).not.toMatch(/confirm_email|resetPasswordForEmail|username_available|auth\.signUp/)
