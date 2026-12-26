@@ -6,6 +6,7 @@ import tseslint from 'typescript-eslint'
 export default tseslint.config(
   { ignores: ['dist', 'node_modules', 'supabase/functions'] },
   js.configs.recommended,
+  { files: ['scripts/**'], languageOptions: { globals: { process: 'readonly', fetch: 'readonly', console: 'readonly' } } },
   ...tseslint.configs.recommended,
   {
     rules: {
