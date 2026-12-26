@@ -58,6 +58,8 @@ function SignedApp() {
   const [session, setSession] = useState<Session | null>(null)
   const [ready, setReady] = useState(false)
   const [authView, setAuthView] = useState<AuthView>('login')
+  /** Shown in place of the sign-in form after someone whose account is not approved tries to get in. */
+  const [waiting, setWaiting] = useState(false)
   const [view, setView] = useState<View>(readView())
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState('')
@@ -117,8 +119,18 @@ function SignedApp() {
     }
     signedIn.current = true
     let active = true
-    Promise.all([api.getProfile(), api.getLaunchScreen().catch((): LaunchScreen => 'ledger')]).then(([nextProfile, nextLaunch]) => {
+    setProfileError('')
+    const open = async () => {
+      // Also catches someone who was signed in when their approval was taken away.
+      if (!await api.accountApproved()) {
+        if (!active) return
+        setWaiting(true)
+        await api.signOut()
+        return
+      }
+      const [nextProfile, nextLaunch] = await Promise.all([api.getProfile(), api.getLaunchScreen().catch((): LaunchScreen => 'ledger')])
       if (!active) return
+      setWaiting(false)
       setLaunch(nextLaunch)
       if (launching.current) {
         launching.current = false
@@ -128,7 +140,8 @@ function SignedApp() {
         setView(next)
       }
       setProfile(nextProfile)
-    }).catch((error) => active && setProfileError(plainError(error)))
+    }
+    open().catch((error) => active && setProfileError(plainError(error)))
     return () => { active = false }
   }, [session])
 
@@ -162,7 +175,7 @@ function SignedApp() {
   if (!ready) return <p className="config">Restoring your session…</p>
   if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
     return (
-      <AuthScreen mode={authView} onMode={(mode) => { setAuthView(mode); window.location.hash = `#/${mode}` }} />
+      <AuthScreen waiting={waiting} onWaiting={() => setWaiting(true)} mode={authView} onMode={(mode) => { setWaiting(false); setAuthView(mode); window.location.hash = `#/${mode}` }} />
     )
   }
   if (!profile) return <p className="config">{profileError || 'Loading your profile…'}</p>

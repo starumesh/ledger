@@ -54,11 +54,17 @@ supabase functions deploy username-login
 
 Both functions read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from the function environment Supabase provides. `username-signup` creates the user with `email_confirm: true`, then signs in and returns a session. `username-login` reads the stored auth email with the service role and signs in with the anon key. The email is not returned to the browser. Those secrets are not bundled into the website. Until the functions are deployed, the screens say so. There is no email sign-in form.
 
-## 6. Confirm isolation
+## 6. Approve new accounts
 
-Create two users through the app. Then run `supabase/tests/rls_isolation.sql` with their user ids, or rely on `tests/postgres.test.ts`, which already runs the same rules on an in-process database. A hosted run is still required before you treat production isolation as checked against your project.
+A new account sees "Your account has been sent for approval" and cannot use the app yet. In the Table Editor, open `account_approvals`, find the username, and set `approved` to true. They can then sign in. Set it back to false to block them again. There is no alert when someone signs up.
 
-## 7. Host the website
+Accounts that existed when `20261231090000_account_approval.sql` first ran are already approved.
+
+## 7. Confirm isolation
+
+Create two users through the app and approve them. Then run `supabase/tests/rls_isolation.sql` with their user ids, or rely on `tests/postgres.test.ts`, which already runs the same rules on an in-process database. A hosted run is still required before you treat production isolation as checked against your project.
+
+## 8. Host the website
 
 `npm run build` writes `dist`. For GitHub Pages, the `Deploy to GitHub Pages` workflow builds and publishes the site on pushes to `main`. In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**, then add Actions secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The workflow fails before building if either value is missing. It sets the correct asset base for project pages automatically.
 

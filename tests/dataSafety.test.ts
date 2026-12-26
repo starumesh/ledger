@@ -25,7 +25,7 @@ describe('what the sign-in screen promises', () => {
     expect(tables.length).toBeGreaterThan(15)
     expect(await names(`select relname as name from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not (relrowsecurity and relforcerowsecurity)`)).toEqual([])
     const open = await names(`
-      select tablename || '.' || policyname as name from pg_policies where schemaname = 'public'
+      select tablename || '.' || policyname as name from pg_policies where schemaname = 'public' and permissive = 'PERMISSIVE'
       and not (coalesce(qual, with_check) ~ '^\\(*(user_id|id) = auth\\.uid\\(\\)' and coalesce(with_check, qual) ~ '^\\(*(user_id|id) = auth\\.uid\\(\\)' and coalesce(qual, '') || coalesce(with_check, '') !~* '\\mor\\M')`)
     expect(open).toEqual([])
   })
@@ -40,9 +40,11 @@ describe('what the sign-in screen promises', () => {
     const accounts = ['handle_new_user', 'sync_profile_email', 'username_available']
     // Family sharing. These check who is asking and what is shared. tests/family.test.ts tries to get past them.
     const family = ['add_family_entry', 'answer_family_invite', 'cancel_family_invite', 'family_status', 'family_view', 'invite_family', 'remove_family_entry', 'stop_family']
-    // Used by the ones above. Nobody can call them directly.
+    // Approval of new accounts. The first runs only when an account is made or renamed, and the second tells a person about their own account. tests/approval.test.ts covers both.
+    const approval = ['list_account_for_approval', 'account_approved']
+    // Used by the family ones. Nobody can call them directly.
     const helpers = ['family_account_balance', 'family_card_owed', 'family_loan_left', 'family_partner', 'family_pot_saved']
-    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...helpers].sort())
+    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...helpers].sort())
     expect(await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and proname in (${helpers.map((name) => `'${name}'`)}) and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
     expect(await names(`select proname as name from pg_proc where proname = 'username_available' and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
   })

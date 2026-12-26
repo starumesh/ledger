@@ -158,6 +158,8 @@ describe('investments in the database', () => {
     // The earlier files that are pasted in by hand must still run again after this one.
     for (const file of files.filter((file) => file >= '20261225')) await run(file)
     await db.exec(`grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+      -- New accounts here are approved. tests/approval.test.ts covers the ones that are not.
+      alter table account_approvals alter approved set default true;
       insert into auth.users values ('${other}', 'b@example.com', '{"username":"userb"}'); set role authenticated;`)
     await actAs(user)
   }, 60000)

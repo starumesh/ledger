@@ -13,6 +13,12 @@ export function isSupabaseConfigured(): boolean {
   return supabaseEnv() !== null
 }
 
+/** A client that acts for one sign-in without keeping it, so that nobody is signed in by it. */
+export function supabaseWithToken(token: string): SupabaseClient | null {
+  const env = supabaseEnv()
+  return env && createClient(env.url, env.key, { accessToken: async () => token })
+}
+
 export function getSupabase(): SupabaseClient | null {
   const env = supabaseEnv()
   if (!env) return null

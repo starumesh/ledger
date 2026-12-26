@@ -63,6 +63,6 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 - `supabase/functions/username-signup` and `username-login` server-side username accounts
 - `docs` setup, schema, and security notes
 
-Sign-in is a username and password. Supabase Auth still stores an email, but the app derives it from the username (`name@users.ledger.invalid`). That address is not a mailbox and is never shown. Account creation runs in `username-signup`, which marks the auth user confirmed and returns a session. There is no email confirmation step and no password-reset screen.
+Sign-in is a username and password. Supabase Auth still stores an email, but the app derives it from the username (`name@users.ledger.invalid`). That address is not a mailbox and is never shown. Account creation runs in `username-signup`, which marks the auth user confirmed and returns a session. A new account waits until it is approved in Supabase, as described in `docs/SUPABASE_SETUP.md`. There is no email confirmation step and no password-reset screen.
 
 Passwords exist only in Supabase Auth. Do not put the service role key in `.env.local` or in `src`.

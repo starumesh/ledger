@@ -99,7 +99,9 @@ describe('pots in the database', () => {
     for (const file of files) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
     // Pasted in by hand, so it can be run again.
     await db.exec(readFileSync('supabase/migrations/20261229090000_savings_pots.sql', 'utf8'))
-    await db.exec(`insert into auth.users values ('${user}', 'a@example.com', '{"username":"usera"}'), ('${other}', 'b@example.com', '{"username":"userb"}');
+    // New accounts here are approved. tests/approval.test.ts covers the ones that are not.
+    await db.exec(`alter table account_approvals alter approved set default true;
+      insert into auth.users values ('${user}', 'a@example.com', '{"username":"usera"}'), ('${other}', 'b@example.com', '{"username":"userb"}');
       grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated; set role authenticated;`)
     await actAs(user)
     await db.exec(`insert into financial_accounts (id, name, kind, opening_balance, opening_on) values ('${bank}', 'Bank', 'bank', 1000, '2026-01-01')`)

@@ -20,6 +20,14 @@ The unique index on `lower(username)` still rejects a second profile with the sa
 
 Row level security is enabled and forced. Policies allow `authenticated` users to read and write rows where `user_id = auth.uid()` (or `profiles.id = auth.uid()`). Inserts overwrite `user_id` with `auth.uid()` when a session exists. Composite foreign keys reject a category, account, card, loan, or receivable owned by someone else.
 
+A new account can use nothing until it is approved. `account_approvals` has a row for each account, `approved` is false until the project owner changes it in the Table Editor, and no client can read or change that table.
+
+- `account_approved()` says whether the caller is approved. Every other table has a restrictive policy, `approved_accounts_only`, that requires it as well as the own-row policy. A new table needs the same policy, and `tests/approval.test.ts` fails without it.
+- Views and `security invoker` functions run as the caller, so the policy covers them. The Family functions do not, so `family_partner`, `family_status`, and a trigger on `family_links` check approval themselves. A new `security definer` function that a client can call needs its own check. The same test calls every function as an account that is not approved.
+- The app asks before it keeps a session, so an account that is waiting is not left signed in. That is only for the screen: Supabase Auth still issues it a session, which can reach nothing.
+- An invite sent to an account that is waiting is kept and shows once it is approved. The sender cannot tell.
+- Setting `approved` back to false blocks the account and keeps its data. Someone it shares with still sees what was shared until either of them stops.
+
 Family view is the only way one account sees anything of another, and it does not widen any policy. Two people link by an invite that one sends and the other accepts, and each then chooses what to share:
 
 - `family_links` and `family_payments` have no table grants. `family_shares` is limited to a person's own rows.

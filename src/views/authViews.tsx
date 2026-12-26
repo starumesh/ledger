@@ -27,7 +27,25 @@ function DataSafety() {
   )
 }
 
-export function AuthScreen(props: { mode: 'login' | 'register'; onMode: (mode: 'login' | 'register') => void }) {
+type AuthProps = {
+  mode: 'login' | 'register'
+  onMode: (mode: 'login' | 'register') => void
+  /** The account just used, or just created, still waits for approval. */
+  onWaiting: () => void
+}
+
+function WaitingForApproval({ onSignIn }: { onSignIn: () => void }) {
+  return (
+    <section className="auth-card auth-waiting" role="status">
+      <span className="auth-waiting-icon"><Icon name="check" size={26} /></span>
+      <h1>Your account has been sent for approval</h1>
+      <p className="lede">Once it is approved, sign in with your username and password to open your ledger.</p>
+      <div className="auth-actions"><Button onClick={onSignIn}>Back to sign in</Button></div>
+    </section>
+  )
+}
+
+export function AuthScreen({ waiting, ...props }: AuthProps & { waiting: boolean }) {
   return (
     <div className="auth-wrap">
       <aside className="auth-aside">
@@ -37,7 +55,7 @@ export function AuthScreen(props: { mode: 'login' | 'register'; onMode: (mode: '
           <ul>{HIGHLIGHTS.map((item) => <li key={item.text}><Icon name={item.icon} />{item.text}</li>)}</ul>
         </div>
       </aside>
-      <main className="auth-main"><div className="auth-column"><AuthForm {...props} /><DataSafety /></div></main>
+      <main className="auth-main"><div className="auth-column">{waiting ? <WaitingForApproval onSignIn={() => props.onMode('login')} /> : <AuthForm {...props} />}<DataSafety /></div></main>
     </div>
   )
 }
@@ -52,7 +70,7 @@ function PasswordInput({ value, onChange, autoComplete }: { value: string; onCha
   )
 }
 
-function AuthForm({ mode, onMode }: { mode: 'login' | 'register'; onMode: (mode: 'login' | 'register') => void }) {
+function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [username, setUsername] = useState('')
@@ -71,10 +89,10 @@ function AuthForm({ mode, onMode }: { mode: 'login' | 'register'; onMode: (mode:
         const errors = validateRegistration({ username, password, confirmPassword: confirm })
         setFormErrors(errors)
         if (errors.length) return
-        await api.signUp({ username, password })
+        if (await api.signUp({ username, password }) === 'waiting') onWaiting()
       }, setBusy, setError)}>
         <h1>Create your ledger</h1>
-        <p className="lede">Choose a username and password. You can sign in with them as soon as the account is created.</p>
+        <p className="lede">Choose a username and password. A new account is approved before it can be used.</p>
         <FormError errors={formErrors} />
         {error && <Banner tone="error">{error}</Banner>}
         <div className="auth-fields">
@@ -101,7 +119,7 @@ function AuthForm({ mode, onMode }: { mode: 'login' | 'register'; onMode: (mode:
       const errors = validateUsernameLogin(username, password)
       setFormErrors(errors)
       if (errors.length) return
-      await api.signInWithUsername(username, password)
+      if (await api.signInWithUsername(username, password) === 'waiting') onWaiting()
     }, setBusy, setError)}>
       <h1>Sign in</h1>
       <p className="lede">Use the username and password you chose for this ledger.</p>

@@ -12,7 +12,7 @@ import { normalizeUsername } from '../domain/authIdentity'
 import { classifyAuthFailure, signupSessionDecision, type AuthFunctionBody } from '../domain/authRules'
 import { AppError, lacksPurchaseDate, mapSupabaseError } from './errors'
 import { currentMonthStart, localDay, todayIso } from '../lib/format'
-import { getSupabase } from './supabaseClient'
+import { getSupabase, supabaseWithToken } from './supabaseClient'
 
 export type Profile = {
   id: string
@@ -269,6 +269,27 @@ async function invokeAuth(name: 'username-signup' | 'username-login', body: Reco
   return { payload, message: error?.message, status }
 }
 
+/** Whether the account may use the app yet. Every account may while approvals cannot be stored. */
+export async function accountApproved(client = db()): Promise<boolean> {
+  const { data, error } = await client.rpc('account_approved')
+  if (error && ['PGRST202', '42883'].includes(error.code)) {
+    console.warn('Approvals cannot be checked:', error)
+    return true
+  }
+  if (error) throw mapSupabaseError(error)
+  return data === true
+}
+
+export type SignInResult = 'signed_in' | 'waiting'
+
+/** Signs the person in, unless their account still waits for approval. Then nothing is kept on the device. */
+async function enter(payload: AuthFunctionBody): Promise<SignInResult> {
+  const client = supabaseWithToken(payload?.access_token ?? '')
+  if (client && !await accountApproved(client)) return 'waiting'
+  await establishSession(payload)
+  return 'signed_in'
+}
+
 function establishSession(payload: AuthFunctionBody): Promise<void> {
   return db().auth.setSession({
     access_token: payload?.access_token ?? '',
@@ -278,29 +299,23 @@ function establishSession(payload: AuthFunctionBody): Promise<void> {
   })
 }
 
-export async function signUp(input: { username: string; password: string }): Promise<void> {
+export async function signUp(input: { username: string; password: string }): Promise<SignInResult> {
   const username = normalizeUsername(input.username)
   const { payload, message, status } = await invokeAuth('username-signup', { username, password: input.password })
   const decision = signupSessionDecision(payload, message)
   if (decision === 'duplicate_username') throw new AppError('That username is already taken.', 'duplicate_username')
-  if (decision === 'session') {
-    await establishSession(payload)
-    return
-  }
+  if (decision === 'session') return enter(payload)
   const failure = classifyAuthFailure({ status, payload, message, functionName: 'username-signup' })
   console.error('Sign-in failed:', { status, code: payload?.code, error: payload?.error, message: payload?.message ?? message })
   throw new AppError(failure.message, failure.code === 'unconfirmed' ? 'session_missing' : failure.code)
 }
 
-export async function signInWithUsername(username: string, password: string): Promise<void> {
+export async function signInWithUsername(username: string, password: string): Promise<SignInResult> {
   const { payload, message, status } = await invokeAuth('username-login', {
     username: normalizeUsername(username),
     password,
   })
-  if (signupSessionDecision(payload, message) === 'session') {
-    await establishSession(payload)
-    return
-  }
+  if (signupSessionDecision(payload, message) === 'session') return enter(payload)
   const failure = classifyAuthFailure({ status, payload, message, functionName: 'username-login' })
   console.error('Sign-in failed:', { status, code: payload?.code, error: payload?.error, message: payload?.message ?? message })
   throw new AppError(failure.message, failure.code === 'unconfirmed' ? 'session_missing' : failure.code)
