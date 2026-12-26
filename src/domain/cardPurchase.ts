@@ -24,6 +24,14 @@ export type CardPurchase = DatedExpense & { id: string; cardId: string | null }
 export type CardPayment = { cardId: string; amount: string; paymentDate: string }
 export type CardBillDue = { cardId: string; billDate: string; dueDate: string; amount: string; partial: boolean }
 
+/** Card payments with the card each one was for. */
+export function paymentsByCard(statements: { id: string; cardId: string }[], payments: { statementId: string; amount: string; paymentDate: string }[]): CardPayment[] {
+  return payments.flatMap((payment) => {
+    const cardId = statements.find((item) => item.id === payment.statementId)?.cardId
+    return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
+  })
+}
+
 const dueDateOf = (expense: DatedExpense) => expense.dueDate ?? expense.billingDate
 
 /**
