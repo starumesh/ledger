@@ -83,7 +83,7 @@ Wealth is the sum of the active holdings. It leaves out account balances, loans,
 - An entry without a holding is listed on the screen but never changes Wealth, so the same money is not counted twice.
 - A dividend or interest entry is a return. It is cash in an account, not part of a holding's value.
 
-An investment entry is still cash out in the monthly report.
+An investment entry is still cash out in the monthly report. Insights takes it out of expenses on screen and shows it as Invested, by payment date; balances and closing figures do not change.
 
 ## Net worth
 

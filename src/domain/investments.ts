@@ -1,4 +1,4 @@
-import { parsePaise } from './money'
+import { formatPaise, parsePaise } from './money'
 
 export type InvestmentKind = 'fd' | 'rd' | 'sip' | 'stocks' | 'crypto' | 'bonds' | 'nsc' | 'ppf' | 'epf' | 'other'
 
@@ -234,4 +234,29 @@ export function periodTotals(entries: InvestmentEntry[]): PeriodTotals {
     } else totals[entry.kind === 'return' ? 'returns' : 'withdrawn'] += entry.settled
   }
   return totals
+}
+
+/** One payment out of an account that went into an investment, dated by the day it was paid. */
+export type InvestedPayment = { expenseId: string; accountId: string; amount: bigint; day: string; type: string }
+
+/**
+ * The expense payments that are investments rather than spending. A linked holding decides the type, so a person's own
+ * section such as Gold keeps its name. Card purchases are left out because they are not cash paid.
+ */
+export function investedPayments(expenses: ExpenseLike[], payments: (PaymentLike & { accountId: string })[], links: EntryLinks, investments: Investment[]): InvestedPayment[] {
+  const holdings = new Map(investments.map((investment) => [investment.id, investment]))
+  const types = new Map(investmentEntries(expenses, [], payments, links).entries.map((entry) => {
+    const holding = entry.investmentId ? holdings.get(entry.investmentId) : undefined
+    return [entry.id, sectionLabel(holding ?? { kind: entry.section ?? 'other', section: '' })]
+  }))
+  return payments.flatMap((payment) => {
+    const type = types.get(payment.expenseId)
+    return type ? [{ expenseId: payment.expenseId, accountId: payment.accountId, amount: parsePaise(payment.amount), day: payment.paymentDate, type }] : []
+  })
+}
+
+/** Invested money paid from start to end, and the expenses paid in the same dates without it. The two add up to `expensesPaid`. */
+export function splitInvested(report: { start: string; end: string; expensesPaid: string }, invested: InvestedPayment[]): { invested: string; spent: string } {
+  const total = invested.reduce((sum, payment) => payment.day >= report.start && payment.day <= report.end ? sum + payment.amount : sum, 0n)
+  return { invested: formatPaise(total), spent: formatPaise(parsePaise(report.expensesPaid) - total) }
 }
