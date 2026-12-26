@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { INVESTMENT_ENTRY_KINDS, INVESTMENT_KINDS, INVESTMENT_RETURN_ENTRIES, holdingFigures, investmentEntries, investmentKindOf, likelyIncluded, movedSince, sameHolding, periodTotals, type EntryLinks, type Investment, type InvestmentMovement } from '../src/domain/investments'
+import { INVESTMENT_ENTRY_KINDS, INVESTMENT_KINDS, INVESTMENT_RETURN_ENTRIES, holdingFigures, investedPayments, investmentEntries, investmentKindOf, likelyIncluded, movedSince, sameHolding, periodTotals, splitInvested, type EntryLinks, type Investment, type InvestmentMovement } from '../src/domain/investments'
 import { NEW_INVESTMENT, emptyDraft, entryOptions, investmentEntry, resolveType, validateEntry, visibleFields } from '../src/domain/ledger'
 
 const holding = (extra: Partial<Investment> = {}): Investment => ({
@@ -113,6 +113,24 @@ describe('entries on the Investments screen', () => {
     expect(entries.map((entry) => entry.id).sort()).toEqual(['a', 'b', 'd', 'w'])
     expect(movements.map((item) => [item.kind, item.day])).toEqual([['paid-in', '2026-12-05'], ['withdrawn', '2026-12-11']])
     expect(periodTotals(entries)).toEqual({ paidIn: 500000n, pending: 500000n, returns: 90000n, withdrawn: 90000n })
+  })
+})
+
+describe('invested money in Insights', () => {
+  const expense = (id: string, name: string, extra = {}) => ({ id, name, categoryName: '', paymentMethod: 'upi', amount: '100.00', amountPaid: '100.00', billingDate: '2026-11-30', notes: null, status: 'paid', ...extra })
+  const pay = (expenseId: string, amount: string, paymentDate: string) => ({ expenseId, accountId: 'a', amount, paymentDate, recordedAt: '2026-12-01T10:00:00Z' })
+  const links: EntryLinks = { expenses: new Map([['coins', { investmentId: 'g', enteredAt: '', included: false }]]), income: new Map() }
+  const invested = investedPayments(
+    [expense('rent', 'Rent'), expense('sip', 'SIP'), expense('cat', 'Monthly', { categoryName: 'PPF' }), expense('coins', 'Jeweller'), expense('card', 'Crypto', { paymentMethod: 'credit_card' })],
+    [pay('rent', '900.00', '2026-12-02'), pay('sip', '50.25', '2026-12-01'), pay('sip', '49.75', '2027-01-01'), pay('cat', '10.00', '2026-12-31'), pay('coins', '20.00', '2026-12-05'), pay('card', '70.00', '2026-12-05')],
+    links, [holding({ id: 'g', kind: 'other', section: 'Gold' })])
+
+  it('names each payment by its type and leaves out spending and card purchases', () => {
+    expect(invested.map((payment) => [payment.expenseId, payment.type])).toEqual([['sip', 'Mutual funds and SIPs'], ['sip', 'Mutual funds and SIPs'], ['cat', 'Public Provident Fund (PPF)'], ['coins', 'Gold']])
+  })
+
+  it('takes only what was paid in the dates out of expenses', () => {
+    expect(splitInvested({ start: '2026-12-01', end: '2026-12-31', expensesPaid: '980.25' }, invested)).toEqual({ invested: '80.25', spent: '900.00' })
   })
 })
 
