@@ -13,6 +13,7 @@ import type { RecurringRule } from '../domain/recurring'
 import { RecurringPanel } from './recurringPanel'
 import type { FamilyStatus } from '../domain/family'
 import { FamilyPanel } from './familyPanel'
+import { EmailPanel } from './accountHelp'
 
 export function Settings({ profile, launch, family, onFamily, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; family: FamilyStatus | null; onFamily: () => Promise<void>; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -163,6 +164,7 @@ export function Settings({ profile, launch, family, onFamily, money, onProfile, 
           {profileChanged && !busy && <><Button type="button" tone="ghost" onClick={showProfile}>Cancel</Button><span>You have unsaved changes.</span></>}
         </div>
       </form>
+      <EmailPanel username={profile.username} onInfo={setInfo} />
       <div className="panel settings-card settings-preferences" id="settings-preferences">
         <div className="settings-preference-title"><h2>Preferences</h2><span>Financial year · April–March</span></div>
         <Field label="Appearance">

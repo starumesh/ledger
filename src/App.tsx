@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { plainError } from './services/errors'
 import type { Session } from '@supabase/supabase-js'
-import { ConfigScreen, AuthScreen } from './views/authViews'
+import { ConfigScreen, AuthScreen, type AuthView } from './views/authViews'
 import { Ledger } from './views/ledger'
 import { Analytics } from './views/analytics'
 import { Investments } from './views/investments'
@@ -11,6 +11,7 @@ import type { FamilyStatus } from './domain/family'
 import { Family, FamilyGoals } from './views/family'
 import { FamilyInsights } from './views/familyInsights'
 import { getFamilyStatus } from './services/family'
+import { AddEmail } from './views/accountHelp'
 import { Settings } from './views/settings'
 import { TopSwitch } from './components/topSwitch'
 import { BrandMark } from './components/ui'
@@ -24,7 +25,6 @@ import type { Profile } from './services/repository'
 import * as api from './services/repository'
 
 type View = 'ledger' | 'investments' | 'insights' | 'settings'
-type AuthView = 'login' | 'register'
 
 const VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'ledger', label: 'Ledger', icon: 'receipt' },
@@ -63,6 +63,8 @@ function SignedApp() {
   const [view, setView] = useState<View>(readView())
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState('')
+  /** Someone without a contact email is asked for one before the ledger opens. They can put it off. */
+  const [needsEmail, setNeedsEmail] = useState(false)
   const [launch, setLaunch] = useState<LaunchScreen>('ledger')
   // Opening the app or signing in goes to the launch screen. A link or a reload keeps its own screen.
   const launching = useRef(!namesView())
@@ -92,7 +94,7 @@ function SignedApp() {
   useEffect(() => {
     const onHash = () => {
       const name = window.location.hash.replace('#/', '')
-      if (name === 'login' || name === 'register') setAuthView(name)
+      if (name === 'login' || name === 'register' || name === 'help') setAuthView(name)
       else if (name === 'forgot' || name === 'reset') {
         setAuthView('login')
         window.location.hash = '#/login'
@@ -128,10 +130,15 @@ function SignedApp() {
         await api.signOut()
         return
       }
-      const [nextProfile, nextLaunch] = await Promise.all([api.getProfile(), api.getLaunchScreen().catch((): LaunchScreen => 'ledger')])
+      const [nextProfile, nextLaunch, email] = await Promise.all([
+        api.getProfile(),
+        api.getLaunchScreen().catch((): LaunchScreen => 'ledger'),
+        api.emailPutOff() ? null : api.getAccountEmail().catch(() => null),
+      ])
       if (!active) return
       setWaiting(false)
       setLaunch(nextLaunch)
+      setNeedsEmail(email === '')
       if (launching.current) {
         launching.current = false
         const next: View = launchPeriod(nextLaunch) ? 'insights' : 'ledger'
@@ -172,6 +179,15 @@ function SignedApp() {
     return () => document.removeEventListener('visibilitychange', check)
   }, [profile?.id, view])
 
+  // Choosing a new password on another device signs this one out. That is noticed at the same moments.
+  useEffect(() => {
+    if (!profile) return
+    const check = () => { if (document.visibilityState === 'visible') api.checkStillSignedIn().catch((error) => console.error('Checking the sign-in failed', error)) }
+    check()
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [profile?.id, view])
+
   if (!ready) return <p className="config">Restoring your session…</p>
   if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
     return (
@@ -179,6 +195,8 @@ function SignedApp() {
     )
   }
   if (!profile) return <p className="config">{profileError || 'Loading your profile…'}</p>
+
+  if (needsEmail) return <AddEmail username={profile.username} onDone={() => setNeedsEmail(false)} />
 
   const go = (next: View) => { window.location.hash = `#/${next}`; setView(next) }
   const money = (value: string) => amountsHidden ? '₹ ••••••' : formatMoney(value || '0', profile.preferredCurrency)

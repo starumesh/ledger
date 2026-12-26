@@ -19,6 +19,16 @@ export function supabaseWithToken(token: string): SupabaseClient | null {
   return env && createClient(env.url, env.key, { accessToken: async () => token })
 }
 
+let signedOut: SupabaseClient | null = null
+
+/** A client that is never signed in, for requests that must look the same whoever is using the app. */
+export function supabaseSignedOut(): SupabaseClient | null {
+  const env = supabaseEnv()
+  if (!env) return null
+  signedOut ??= createClient(env.url, env.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'ledger-signed-out' } })
+  return signedOut
+}
+
 export function getSupabase(): SupabaseClient | null {
   const env = supabaseEnv()
   if (!env) return null

@@ -4,7 +4,7 @@
 
 Passwords are accepted by Supabase Auth and stored by GoTrue. There is no password column on `profiles` or any other app table.
 
-Registration collects username, password, and confirmation. The form checks length, a letter, a number, and the confirmation before calling the server. The person is not asked for an email.
+Registration collects username, contact email, password, and confirmation. The form checks length, a letter, a number, and the confirmation before calling the server. The contact email goes to `account_emails` and is never used to sign in.
 
 Supabase Auth still identifies a user by email. The app derives `normalized-username@users.ledger.invalid`. That address is not a mailbox, is never shown, and is not a public profile field the browser looks up. `profiles.email` stores the same internal address because the signup trigger copies `auth.users.email`. The display name defaults to the username.
 
@@ -12,7 +12,16 @@ Supabase Auth still identifies a user by email. The app derives `normalized-user
 
 `username-login` looks up the stored auth email with the service role and signs in. The browser never receives that address. An unknown username and a wrong password both return “Username or password is incorrect.” Duplicate username is reported only when creating an account. `username_available` is revoked from `anon` and `authenticated`, so a public read cannot probe whether a name exists.
 
-There is no password-reset screen. Sessions are persisted by the Supabase client and restored with `getSession`. App sections render only when a session has a user id. Sign-out calls `signOut`.
+Someone who cannot sign in asks for help, and the project owner emails them a temporary password by hand:
+
+- `ask_for_help` is the only function open to people who are not signed in. It returns nothing whether or not the account exists or the request was kept. Each account keeps at most 3 requests in 24 hours.
+- `account_emails`, `help_requests`, and `temporary_passwords` have no grants for a client. `my_account_email` returns only the caller's own email, with most of it hidden.
+- Saving an email needs the account's password, so an unlocked phone is not enough to redirect the help.
+- `temporary_password(username)` can be run only in the SQL editor. It returns the password once and stores a hash. The password has 80 random bits, lasts 24 hours, and is separate from the Supabase Auth password, which keeps working.
+- Signing in with a temporary password gives no session. `username-login` accepts it only together with a new password. It is marked used before the change, so it cannot be used twice.
+- Replacing the password ends every other session. An open device notices on its next screen or when it comes back into view. An access token someone copied out of a browser stays valid until it expires, one hour by default.
+
+Sessions are persisted by the Supabase client and restored with `getSession`. App sections render only when a session has a user id. Sign-out calls `signOut`.
 
 The unique index on `lower(username)` still rejects a second profile with the same name.
 

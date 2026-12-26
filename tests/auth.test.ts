@@ -6,9 +6,9 @@ import { mapSupabaseError } from '../src/services/errors'
 
 describe('auth validation', () => {
   it('rejects a short password and a mismatched confirmation', () => {
-    const errors = validateRegistration({ username: 'StarUmesh', password: 'secret12', confirmPassword: 'secret13' })
+    const errors = validateRegistration({ username: 'StarUmesh', password: 'secret12', confirmPassword: 'secret13', email: 'a@b.test' })
     expect(errors).toContain('Password confirmation does not match.')
-    expect(validateRegistration({ username: 'ab', password: 'short', confirmPassword: 'other' }).length).toBeGreaterThan(1)
+    expect(validateRegistration({ username: 'ab', password: 'short', confirmPassword: 'other', email: '' }).length).toBeGreaterThan(1)
     expect(validateUsernameLogin('good_name', '')).toContain('Enter your password.')
     expect(validateUsernameLogin('good_name', 'secret')).toEqual([])
   })

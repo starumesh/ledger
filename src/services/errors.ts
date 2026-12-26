@@ -32,6 +32,7 @@ export const RAISED: Record<string, string> = {
   'EMI due day must be between 1 and 28': 'Choose an EMI due day from 1 to 28.',
   'EMI due day must be between 1 and 31': 'Choose an EMI due day from 1 to 31.',
   'Enter a valid username': 'Enter their username. It has 3 to 30 letters, numbers or underscores.',
+  'Enter what went wrong': 'Tell us what went wrong.',
   'Enter what this is for': 'Choose what this is for.',
   'Enter the EMI, its due date and the EMIs left': 'Enter the EMI, its due date and the EMIs left.',
   'Expense not found': GONE,

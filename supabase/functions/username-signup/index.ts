@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return json({ ok: true }, 200)
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
-  let payload: { username?: unknown; password?: unknown }
+  let payload: { username?: unknown; password?: unknown; email?: unknown }
   try {
     payload = await req.json()
   } catch {
@@ -41,6 +41,11 @@ Deno.serve(async (req) => {
   if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
     return json({ error: 'Password must be at least 8 characters and include a letter and a number.' }, 400)
   }
+  // Where the person can be reached if they cannot sign in. It is never used to sign in.
+  const contact = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+  if (contact.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact)) {
+    return json({ error: 'Enter a valid email address.' }, 400)
+  }
 
   const url = Deno.env.get('SUPABASE_URL') ?? ''
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -49,7 +54,7 @@ Deno.serve(async (req) => {
 
   const email = `${username}@${DOMAIN}`
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } })
-  const { error: createError } = await admin.auth.admin.createUser({
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
     email,
     password,
     email_confirm: true,
@@ -62,6 +67,9 @@ Deno.serve(async (req) => {
     }
     return json({ error: 'Could not create the account.' }, 400)
   }
+  // The account is good without it, and the app asks again for an email that is missing.
+  const { error: contactError } = await admin.rpc('save_account_email', { p_user: created.user.id, p_email: contact })
+  if (contactError) console.error('Saving the contact email failed:', contactError)
 
   const anon = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } })
   const { data, error: signError } = await anon.auth.signInWithPassword({ email, password })

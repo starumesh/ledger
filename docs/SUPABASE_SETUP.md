@@ -12,10 +12,10 @@ No project URL or key is stored in this repository. The app is not connected to 
 
 In Authentication → Providers → Email:
 
-- Enable email sign-ups. The app never asks the person for an email. It derives a stable internal address from the username, `name@users.ledger.invalid`. That domain is reserved and is not a mailbox. The address is stored as the Auth identifier and is not shown in the interface.
+- Enable email sign-ups. The contact email someone enters is not used here. The app derives a stable internal address from the username, `name@users.ledger.invalid`. That domain is reserved and is not a mailbox. The address is stored as the Auth identifier and is not shown in the interface.
 - Turn **Confirm email** off. This app does not send a confirmation message and does not wait for one. Account creation also sets `email_confirm: true` on the server, so a new user is confirmed even if that toggle was left on, but the project should not require confirmation.
 - Set the site URL to your local or deployed origin, for example `http://localhost:5173`.
-- Add that origin to the redirect allow list. This app has no password-reset screen.
+- Add that origin to the redirect allow list. This app has no password-reset link.
 - Set the minimum password length to at least 8. The form also requires a letter and a number. Supabase’s own policy is what the API enforces if someone calls it directly.
 
 Auth rate limits for sign-up and sign-in are the built-in GoTrue limits in the project settings. This app does not add a client-side counter and call it rate limiting. See [SECURITY.md](SECURITY.md).
@@ -52,7 +52,7 @@ supabase functions deploy username-signup
 supabase functions deploy username-login
 ```
 
-Both functions read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from the function environment Supabase provides. `username-signup` creates the user with `email_confirm: true`, then signs in and returns a session. `username-login` reads the stored auth email with the service role and signs in with the anon key. The email is not returned to the browser. Those secrets are not bundled into the website. Until the functions are deployed, the screens say so. There is no email sign-in form.
+Both functions read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` from the function environment Supabase provides. `username-signup` creates the user with `email_confirm: true`, then signs in and returns a session. `username-login` reads the stored auth email with the service role and signs in with the anon key. `username-login` also saves the contact email and swaps a temporary password for a new one. The email is not returned to the browser. Deploy both again whenever their files change, because merging does not do it. Those secrets are not bundled into the website. Until the functions are deployed, the screens say so. There is no email sign-in form.
 
 ## 6. Approve new accounts
 
@@ -60,11 +60,19 @@ A new account sees "Your account has been sent for approval" and cannot use the 
 
 Accounts that existed when `20261231090000_account_approval.sql` first ran are already approved.
 
-## 7. Confirm isolation
+## 7. Help someone who cannot sign in
+
+1. In the Table Editor, open `help_requests`. It shows the username, what they wrote, and the email saved on the account.
+2. In the SQL editor, run `select * from temporary_password('their_username');`.
+3. Email the password to the address in `send_to`, never to one written in the request. If no email is saved, make sure it is really them first, for example by phone.
+
+The password is shown only that once, and works for 24 hours. They sign in with it and must choose a new one. Their old password keeps working until then. The status changes to `password created`, then to `done`. There is no alert when a request comes in.
+
+## 8. Confirm isolation
 
 Create two users through the app and approve them. Then run `supabase/tests/rls_isolation.sql` with their user ids, or rely on `tests/postgres.test.ts`, which already runs the same rules on an in-process database. A hosted run is still required before you treat production isolation as checked against your project.
 
-## 8. Host the website
+## 9. Host the website
 
 `npm run build` writes `dist`. For GitHub Pages, the `Deploy to GitHub Pages` workflow builds and publishes the site on pushes to `main`. In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**, then add Actions secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The workflow fails before building if either value is missing. It sets the correct asset base for project pages automatically.
 

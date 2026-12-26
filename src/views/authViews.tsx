@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { validateRegistration, validateUsernameLogin } from '../domain/authRules'
-import { Banner, BrandMark, Button, Field, FormError, onSubmit } from '../components/ui'
+import { Banner, BrandMark, Button, Field, FormError, PasswordInput, onSubmit } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
+import { AskForHelp, ChoosePassword } from './accountHelp'
 import * as api from '../services/repository'
 
 const HIGHLIGHTS: { icon: IconName; text: string }[] = [
@@ -27,9 +28,11 @@ function DataSafety() {
   )
 }
 
+export type AuthView = 'login' | 'register' | 'help'
+
 type AuthProps = {
-  mode: 'login' | 'register'
-  onMode: (mode: 'login' | 'register') => void
+  mode: AuthView
+  onMode: (mode: AuthView) => void
   /** The account just used, or just created, still waits for approval. */
   onWaiting: () => void
 }
@@ -60,22 +63,15 @@ export function AuthScreen({ waiting, ...props }: AuthProps & { waiting: boolean
   )
 }
 
-function PasswordInput({ value, onChange, autoComplete }: { value: string; onChange: (value: string) => void; autoComplete: string }) {
-  const [shown, setShown] = useState(false)
-  return (
-    <span className="password-input">
-      <input type={shown ? 'text' : 'password'} value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete} required />
-      <button type="button" aria-pressed={shown} aria-label="Show password" onClick={() => setShown(!shown)}><Icon name={shown ? 'eyeOff' : 'eye'} /></button>
-    </span>
-  )
-}
-
 function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [email, setEmail] = useState('')
+  /** Signed in with a temporary password, which is only good for choosing a new one. */
+  const [choosing, setChoosing] = useState(false)
   const [formErrors, setFormErrors] = useState<string[]>([])
 
   useEffect(() => {
@@ -83,13 +79,17 @@ function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
     setError('')
   }, [mode])
 
+  const signIn = () => { setPassword(''); setChoosing(false); onMode('login') }
+  if (mode === 'help') return <AskForHelp username={username} onUsername={setUsername} onSignIn={signIn} />
+  if (mode === 'login' && choosing) return <ChoosePassword username={username} temporary={password} onSignIn={signIn} onWaiting={onWaiting} />
+
   if (mode === 'register') {
     return (
       <form className="auth-card" onSubmit={onSubmit(async () => {
-        const errors = validateRegistration({ username, password, confirmPassword: confirm })
+        const errors = validateRegistration({ username, password, confirmPassword: confirm, email })
         setFormErrors(errors)
         if (errors.length) return
-        if (await api.signUp({ username, password }) === 'waiting') onWaiting()
+        if (await api.signUp({ username, password, email }) === 'waiting') onWaiting()
       }, setBusy, setError)}>
         <h1>Create your ledger</h1>
         <p className="lede">Choose a username and password. A new account is approved before it can be used.</p>
@@ -98,6 +98,10 @@ function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
         <div className="auth-fields">
           <Field label="Username">
             <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required />
+          </Field>
+          <Field label="Email">
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required />
+            <span className="hint">Only used to help you with your account.</span>
           </Field>
           <Field label="Password">
             <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
@@ -119,7 +123,9 @@ function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
       const errors = validateUsernameLogin(username, password)
       setFormErrors(errors)
       if (errors.length) return
-      if (await api.signInWithUsername(username, password) === 'waiting') onWaiting()
+      const result = await api.signInWithUsername(username, password)
+      if (result === 'waiting') onWaiting()
+      if (result === 'choose_password') setChoosing(true)
     }, setBusy, setError)}>
       <h1>Sign in</h1>
       <p className="lede">Use the username and password you chose for this ledger.</p>
@@ -136,6 +142,7 @@ function AuthForm({ mode, onMode, onWaiting }: AuthProps) {
       <div className="auth-actions">
         <Button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
         <button type="button" className="text-btn" onClick={() => onMode('register')}>Create an account</button>
+        <p className="auth-help">Can’t sign in? <button type="button" className="text-btn" onClick={() => onMode('help')}>Ask for help</button></p>
       </div>
     </form>
   )

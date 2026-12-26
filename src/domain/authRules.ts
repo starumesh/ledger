@@ -4,6 +4,13 @@ export type RegistrationInput = {
   username: string
   password: string
   confirmPassword: string
+  email: string
+}
+
+/** Checks only that it looks like an email. Whether it reaches the person cannot be known here. */
+export function emailError(email: string): string | null {
+  const value = email.trim()
+  return value.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value) ? null : 'Enter a valid email address.'
 }
 
 export function passwordError(password: string): string | null {
@@ -16,9 +23,23 @@ export function passwordError(password: string): string | null {
 export function validateRegistration(input: RegistrationInput): string[] {
   const errors: string[] = []
   if (!isUsername(input.username)) errors.push('Username must be 3–30 letters, numbers, or underscores.')
-  const password = passwordError(input.password)
-  if (password) errors.push(password)
-  if (input.password !== input.confirmPassword) errors.push('Password confirmation does not match.')
+  const email = emailError(input.email)
+  if (email) errors.push(email)
+  return [...errors, ...validateNewPassword(input.password, input.confirmPassword)]
+}
+
+export function validateNewPassword(password: string, confirmPassword: string): string[] {
+  const errors: string[] = []
+  const weak = passwordError(password)
+  if (weak) errors.push(weak)
+  if (password !== confirmPassword) errors.push('Password confirmation does not match.')
+  return errors
+}
+
+export function validateHelpRequest(username: string, concern: string): string[] {
+  const errors: string[] = []
+  if (!isUsername(username)) errors.push('Enter your username.')
+  if (!concern.trim()) errors.push('Tell us what went wrong.')
   return errors
 }
 
@@ -38,12 +59,12 @@ export type AuthFunctionBody = {
   code?: string | number
 } | null
 
-export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'legacy_account' | 'gateway' | 'unavailable' | 'failed'
+export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'legacy_account' | 'temporary_expired' | 'password_changed' | 'gateway' | 'unavailable' | 'failed'
 
 const LEGACY_MESSAGE = 'No account uses this username. Check it, or create an account.'
 const OFFLINE_MESSAGE = 'Could not reach Ledger. Check your connection and try again.'
 /** Replies from sign-up that are written for the person. Any other reply is not shown. */
-const SHOWN_REPLY = /^(Enter a username and password\.|Username must be [^.]*\.|Password must be [^.]*\.)$/
+const SHOWN_REPLY = /^(Enter a username and password\.|Username must be [^.]*\.|Password must be [^.]*\.|Enter a valid email address\.|Choose a password that is different from the temporary one\.|That password is too easy to guess\. Choose another one\.)$/
 
 export function classifyAuthFailure(input: {
   status?: number | null
@@ -61,6 +82,8 @@ export function classifyAuthFailure(input: {
   if (/legacy_account|create the account again|before username sign-in|no account uses this username/i.test(server)) {
     return { code: 'legacy_account', message: LEGACY_MESSAGE }
   }
+  if (payload?.code === 'temporary_expired') return { code: 'temporary_expired', message: 'This temporary password no longer works. Go back and ask for help again.' }
+  if (payload?.code === 'password_changed') return { code: 'password_changed', message: 'Your new password is saved. Go back and sign in with it.' }
   if (/invalid jwt|missing authorization header|unauthorized|jwt expired|invalid claim/i.test(text)) {
     return { code: 'gateway', message: later }
   }
