@@ -73,20 +73,6 @@ export function PasswordInput({ value, onChange, autoComplete }: { value: string
   )
 }
 
-export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
-  return (
-    <div className="modal-back" role="presentation" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
-        <header>
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">×</button>
-        </header>
-        {children}
-      </div>
-    </div>
-  )
-}
-
 export function FormError({ errors }: { errors: string[] }) {
   if (errors.length === 0) return null
   return <Banner tone="error">{errors.join(' ')}</Banner>

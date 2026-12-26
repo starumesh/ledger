@@ -1,0 +1,35 @@
+# Settings for running Supabase on a computer or in the checks on GitHub. None of this changes the live project, apart
+# from verify_jwt, which goes with each function when it is deployed.
+project_id = "ledger"
+
+[db]
+major_version = 17
+
+[auth]
+site_url = "http://127.0.0.1:5173"
+# As on the live project: accounts are only created by username-signup.
+enable_signup = false
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+
+[studio]
+enabled = false
+
+[storage]
+enabled = false
+
+[realtime]
+enabled = false
+
+[analytics]
+enabled = false
+
+# People reach these before they are signed in.
+[functions.username-login]
+verify_jwt = false
+
+[functions.username-signup]
+verify_jwt = false

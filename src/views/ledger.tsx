@@ -251,7 +251,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     try {
       await api.saveMonthOpeningBalance(month, openingEnabled ? amount : null)
       setOpeningEditor(false)
-      load()
+      void load()
     } catch (err) {
       setError(plainError(err, 'Could not save the opening balance.'))
     } finally {
@@ -469,7 +469,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       else if (line.key.startsWith('receivable-')) await api.deleteReceivable(id)
       else if (line.key.startsWith('card-pay-')) await api.deleteCardPayment(id)
       setConfirmKey(null)
-      load()
+      void load()
     } catch (err) {
       setError(plainError(err, 'Could not delete the entry.'))
     } finally {
@@ -725,7 +725,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
                 setNotice(entry && 'undo' in entry ? entry : note ? { text: note } : null)
                 setOpen(false)
                 setEditing(null)
-                load()
+                void load()
               } catch (err) {
                 const message = plainError(err, 'Could not save the entry.')
                 setFormErrors([message])

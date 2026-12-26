@@ -1,4 +1,4 @@
-import { formatPaise, parsePaise } from '../domain/money'
+import { parsePaise } from '../domain/money'
 
 export function formatMoney(amount: string, currency = 'INR'): string {
   try {
@@ -19,10 +19,6 @@ function groupIndian(whole: string): string {
   const head = whole.slice(0, whole.length - 3)
   const tail = whole.slice(-3)
   return `${head.replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${tail}`
-}
-
-export function formatPaiseDisplay(paise: bigint, currency = 'INR'): string {
-  return formatMoney(formatPaise(paise), currency)
 }
 
 export function todayIso(): string {

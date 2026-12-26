@@ -281,30 +281,3 @@ export function validateEntry(draft: EntryDraft): string[] {
   if (draft.investment === NEW_INVESTMENT && !draft.investmentName.trim()) errors.push('Enter a name for the new investment.')
   return errors
 }
-
-export type CashRole = 'cash_expense' | 'card_purchase' | 'card_payment' | 'emi' | 'lending' | 'repayment' | 'income' | 'other_out'
-
-export function cashRole(type: string): CashRole {
-  switch (canonicalType(type)) {
-    case 'Card Expense':
-      return 'card_purchase'
-    case 'Card Bill Payment':
-      return 'card_payment'
-    case 'Loan EMI':
-      return 'emi'
-    case 'Receivable':
-      return 'lending'
-    case 'Repayment Received':
-      return 'repayment'
-    case 'Income':
-    case 'Investment Credit':
-    case 'Refund':
-      return 'income'
-    case 'Other Payment':
-      return 'other_out'
-    default:
-      return 'cash_expense'
-  }
-}
-
-export const PROJECTION_LINE = 'Projected closing is the opening balance plus expected credits, minus expected cash outflows. A card purchase is not cash. Paying the card bill is cash, not a second expense. Lending is cash out and a receivable, not an expense. A repayment is cash in, not income. An EMI is cash out, not an expense.'
