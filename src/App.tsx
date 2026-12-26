@@ -8,10 +8,11 @@ import { Investments } from './views/investments'
 import { ReminderBell, loadReminders, useNewDay, type Reminders } from './views/reminders'
 import type { Reminder } from './domain/reminders'
 import type { FamilyStatus } from './domain/family'
-import { Family, FamilyGoals, FamilySwitch } from './views/family'
+import { Family, FamilyGoals } from './views/family'
 import { FamilyInsights } from './views/familyInsights'
 import { getFamilyStatus } from './services/family'
 import { Settings } from './views/settings'
+import { Visibility } from './views/visibility'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
@@ -192,15 +193,12 @@ function SignedApp() {
               </a>
             ))}
           </nav>
-          <div className="topbar-side">
-            <div className="topbar-tools">
-              <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
-              <button type="button" className="tool-btn" aria-pressed={amountsHidden} aria-label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} onClick={toggleAmounts}><Icon name={amountsHidden ? 'eyeOff' : 'eye'} /></button>
-              {/* On phones Settings is a tab in the bar at the bottom instead. */}
-              <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
-              <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
-            </div>
-            {family?.partner && view !== 'settings' && <FamilySwitch shown={shown} onShow={setShown} />}
+          <div className="topbar-tools">
+            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
+            <Visibility hidden={amountsHidden} onHidden={toggleAmounts} partner={family?.partner?.name ?? null} family={shown === 'family'} onFamily={(on) => setShown(on ? 'family' : 'mine')} />
+            {/* On phones Settings is a tab in the bar at the bottom instead. */}
+            <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
+            <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
           </div>
         </div>
       </header>

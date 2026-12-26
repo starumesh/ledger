@@ -738,12 +738,15 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .card-health-tip { display: flex; gap: 10px; padding: 12px 14px; color: var(--ink); background: var(--tint); border-radius: 12px; }
 .card-health-tip .icon { flex: none; margin-top: 1px; color: var(--accent); }
 
-.topbar-side { display: grid; gap: 2px; margin-left: auto; }
-.topbar-inner:has(.family-toggle) { height: 84px; }
-.family-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; background: var(--tint); border-radius: 9px; }
-.family-toggle button { min-height: 26px; padding: 0 10px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.family-toggle button:hover { color: var(--ink); }
-.family-toggle button[aria-pressed="true"] { color: var(--accent); background: var(--surface); box-shadow: var(--shadow); }
+.visibility { position: relative; }
+.visibility .tool-btn { position: relative; }
+.visibility .tool-btn[aria-expanded="true"] { color: var(--accent); background: var(--tint); }
+.visibility-family { position: absolute; right: 0; bottom: 2px; display: grid; place-items: center; width: 19px; height: 19px; color: #fff; background: var(--positive); border: 2px solid var(--surface); border-radius: 50%; }
+.visibility-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 13; width: 268px; padding: 6px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 60px; font-weight: 600; cursor: pointer; }
+.switch-row + .switch-row { border-top: 1px solid var(--line); }
+.switch-row span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.switch-row small { color: var(--muted); font-size: 13.5px; font-weight: 400; }
 .family-paid { display: flex; flex-wrap: wrap; gap: 10px 44px; margin: 0; padding: 18px 22px; color: #fff; background: var(--hero); border-radius: 18px; }
 .family-paid dt { color: var(--hero-muted); font-size: 14px; }
 .family-paid dd { margin: 2px 0 0; font-size: 25px; font-weight: 600; letter-spacing: -0.015em; }
@@ -769,11 +772,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .family-item { padding: 4px 0; border-bottom: 1px solid var(--line); }
 .family-switch { display: flex; align-items: center; gap: 11px; min-height: 40px; cursor: pointer; }
 .family-switch span { overflow-wrap: anywhere; }
-.family-switch input { position: relative; width: 38px; height: 22px; flex: none; margin: 0; appearance: none; background: var(--muted); border-radius: 11px; cursor: pointer; transition: background .15s ease; }
-.family-switch input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: #fff; border-radius: 50%; transition: transform .15s ease; }
-.family-switch input:checked { background: var(--positive); }
-.family-switch input:checked::after { transform: translateX(16px); }
-.family-switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.family-switch input, .switch-row input { position: relative; width: 38px; height: 22px; flex: none; margin: 0; appearance: none; background: var(--muted); border-radius: 11px; cursor: pointer; transition: background .15s ease; }
+.family-switch input::after, .switch-row input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: #fff; border-radius: 50%; transition: transform .15s ease; }
+.family-switch input:checked, .switch-row input:checked { background: var(--positive); }
+.family-switch input:checked::after, .switch-row input:checked::after { transform: translateX(16px); }
+.family-switch input:focus-visible, .switch-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .family-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 2px 0 12px 49px; }
 .family-options .field { margin: 0; }
 .family-month > div { display: flex; gap: 6px; }
@@ -800,8 +803,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 @media (max-width: 720px) {
   .topbar-inner { height: 56px; padding: 0 16px; }
-  .topbar-inner:has(.family-toggle) { height: 92px; }
-  .family-toggle button { min-height: 34px; }
+  .visibility-menu { right: -44px; }
   .main { padding: 18px 16px calc(206px + env(safe-area-inset-bottom)); }
   .main-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 12; justify-content: space-around; padding: 0 8px env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line); }
   .main-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 3px; height: 60px; padding: 0; font-size: 12.5px; }

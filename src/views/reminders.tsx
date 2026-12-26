@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AppError, plainError } from '../services/errors'
-import { Button, Field, FormError } from '../components/ui'
+import { Button, Field, FormError, usePopover } from '../components/ui'
 import { Icon } from '../components/icons'
 import { paymentsByCard } from '../domain/cardPurchase'
 import { formatPaise, parsePaise } from '../domain/money'
@@ -35,23 +35,7 @@ export function useNewDay(onNewDay: () => void) {
  * An invite still shows when payment reminders are off.
  */
 export function ReminderBell({ reminders: listed, invites, onAnswered, money, onPay }: { reminders: Reminders | null; invites: FamilyInvite[]; onAnswered: () => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
-  const [open, setOpen] = useState(false)
-  const area = useRef<HTMLDivElement>(null)
-  const bell = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (event: PointerEvent) => { if (!area.current?.contains(event.target as Node)) setOpen(false) }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setOpen(false)
-      bell.current?.focus()
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
-  }, [open])
-
+  const { open, setOpen, area, opener } = usePopover()
   const today = todayIso()
   const off = listed === 'off'
   const reminders = off ? [] : listed
@@ -61,7 +45,7 @@ export function ReminderBell({ reminders: listed, invites, onAnswered, money, on
   if (off && invites.length === 0) return null
   return (
     <div className="reminder-bell" ref={area}>
-      <button ref={bell} type="button" className="tool-btn" aria-label={label} title="Reminders" aria-expanded={open} aria-controls="reminder-list" onClick={() => setOpen(!open)}>
+      <button ref={opener} type="button" className="tool-btn" aria-label={label} title="Reminders" aria-expanded={open} aria-controls="reminder-list" onClick={() => setOpen(!open)}>
         <Icon name="bell" />
         {count > 0 && <span className="reminder-count" aria-hidden="true">{count > 9 ? '9+' : count}</span>}
       </button>

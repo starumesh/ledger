@@ -14,16 +14,6 @@ const ICONS: Record<ShareKind, IconName> = { account: 'bank', card: 'card', loan
 const BALANCES: Record<ShareKind, string> = { account: 'balance', card: 'owed', loan: 'left to pay', pot: 'saved', bill: '' }
 const INCOME_TYPES = ['Salary', 'Refund', 'Income']
 
-/** Chooses between a person's own money and what is shared, on every screen but Settings. It is there only while two people are linked. */
-export function FamilySwitch({ shown, onShow }: { shown: 'mine' | 'family'; onShow: (shown: 'mine' | 'family') => void }) {
-  return (
-    <div className="family-toggle" role="group" aria-label="Whose money to show">
-      <button type="button" aria-pressed={shown === 'mine'} onClick={() => onShow('mine')}>Mine</button>
-      <button type="button" aria-pressed={shown === 'family'} onClick={() => onShow('family')}>Family</button>
-    </div>
-  )
-}
-
 /** The Investments screen of Family: the goals the two share. It keeps its own month, because what is saved is known only as of today. */
 export function FamilyGoals(props: Omit<Parameters<typeof Family>[0], 'month' | 'onMonth' | 'goals'>) {
   const [month, setMonth] = useState(currentMonthStart())
