@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { Investment } from '../src/domain/investments'
-import { accountBalances, accountUse, dueDays, monthsLeft, potFigures, potPace, shortAccounts, unlockWarning, type Pot, type PotBook, type PotMove } from '../src/domain/pots'
+import { accountBalances, accountUse, monthsLeft, potFigures, potPace, shortAccounts, unlockWarning, type Pot, type PotBook, type PotMove } from '../src/domain/pots'
 import type { RecurringRule } from '../src/domain/recurring'
 
 const today = '2026-12-26'
@@ -49,7 +49,6 @@ describe('staying on track', () => {
 
   it('counts whole months, and at least one', () => {
     expect([monthsLeft(today, '2027-03-31'), monthsLeft(today, '2027-03-25'), monthsLeft(today, '2026-12-28')]).toEqual([3, 2, 1])
-    expect(dueDays(31, '2027-01-31', '2027-04-30')).toEqual(['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30'])
   })
 
   it('rounds the monthly figure up, so that it is enough', () => {

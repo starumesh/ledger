@@ -4,11 +4,24 @@ import { investmentKindOf, isInvestmentReturn } from './investments'
 import { resolveType, type Flow } from './ledger'
 import { formatPaise, parsePaise } from './money'
 
-/** Something that adds its own entry each month. Older ones can also be weekly or yearly. */
+/** How often something repeats. Weekly is only on older ones. */
+export type Cadence = 'weekly' | 'monthly' | 'quarterly' | 'half_yearly' | 'yearly'
+
+export const CADENCES: { id: Exclude<Cadence, 'weekly'>; name: string; label: string; months: number }[] = [
+  { id: 'monthly', name: 'Monthly', label: 'Every month', months: 1 },
+  { id: 'quarterly', name: 'Quarterly', label: 'Every 3 months', months: 3 },
+  { id: 'half_yearly', name: 'Half-yearly', label: 'Every 6 months', months: 6 },
+  { id: 'yearly', name: 'Yearly', label: 'Every year', months: 12 },
+]
+
+/** "Every 3 months". */
+export const everyLabel = (cadence: Cadence) => CADENCES.find((item) => item.id === cadence)?.label ?? 'Every week'
+
+/** Something that adds its own entry each time it falls due. */
 export type RecurringRule = {
   id: string
   kind: 'expense' | 'income'
-  cadence: 'weekly' | 'monthly' | 'yearly'
+  cadence: Cadence
   startDate: string
   endDate: string | null
   dayOfMonth: number | null
@@ -51,6 +64,53 @@ export function nextOnDay(day: number, from: string): string {
     return new Date(Date.UTC(year, month - 1 + offset, Math.min(day, last))).toISOString().slice(0, 10)
   }
   return inMonth(0) >= from ? inMonth(0) : inMonth(1)
+}
+
+type Schedule = Pick<RecurringRule, 'cadence' | 'dayOfMonth' | 'startDate'>
+
+/** The dates it falls on, from one day through another. Mirrors add_recurring_entries in the database. */
+export function occurrences(rule: Schedule, from: string, through: string, most = 1200): string[] {
+  const [year, month, start] = rule.startDate.split('-').map(Number)
+  const day = rule.dayOfMonth ?? start
+  const months = CADENCES.find((item) => item.id === rule.cadence)?.months
+  const at = (step: number) => {
+    if (!months) return new Date(Date.UTC(year, month - 1, start + 7 * step)).toISOString().slice(0, 10)
+    const last = new Date(Date.UTC(year, month + months * step, 0)).getUTCDate()
+    return new Date(Date.UTC(year, month - 1 + months * step, Math.min(day, last))).toISOString().slice(0, 10)
+  }
+  const days: string[] = []
+  for (let step = 0; days.length < most; step += 1) {
+    const next = at(step)
+    if (next > through) break
+    if (next >= from) days.push(next)
+  }
+  return days
+}
+
+/** The next day it falls on, today included. */
+export function nextDue(rule: Schedule, today: string): string {
+  return occurrences(rule, today, '9999-12-31', 1)[0]
+}
+
+/** How often and when, as the person fills it in. Monthly ones ask for a day, and the others for their next date. */
+export type ScheduleDraft = { cadence: Cadence; day: string; next: string }
+
+export function startSchedule(rule: Schedule, today: string): ScheduleDraft {
+  return { cadence: rule.cadence, day: String(rule.dayOfMonth ?? Number(rule.startDate.slice(8, 10))), next: nextDue(rule, today) }
+}
+
+export function scheduleError(draft: ScheduleDraft, today: string): string {
+  if (draft.cadence === 'monthly') return /^\d{1,2}$/.test(draft.day) && Number(draft.day) >= 1 && Number(draft.day) <= 31 ? '' : 'Choose a day from 1 to 31.'
+  if (draft.cadence === 'weekly') return ''
+  return !draft.next ? 'Enter the next payment date.' : draft.next < today ? 'Choose a next payment date that is not in the past.' : ''
+}
+
+/** What to save for a changed schedule. `next` is null when it carries on from the dates it already has. */
+export function changedSchedule(rule: Schedule, draft: ScheduleDraft, today: string): { cadence: Cadence; next: string | null; dayOfMonth: number | null } {
+  const before = startSchedule(rule, today)
+  if (draft.cadence === 'monthly') return { cadence: 'monthly', dayOfMonth: Number(draft.day), next: rule.cadence === 'monthly' ? null : nextOnDay(Number(draft.day), today) }
+  if (draft.cadence === rule.cadence && draft.next === before.next) return { cadence: rule.cadence, dayOfMonth: rule.dayOfMonth, next: null }
+  return { cadence: draft.cadence, dayOfMonth: Number(draft.next.slice(8, 10)), next: draft.next }
 }
 
 /** What goes into a holding each month: its repeating payments, or the monthly amount typed in for it when none has been set up. */
@@ -137,9 +197,14 @@ function ordinal(day: number): string {
   return `${day}${suffix}`
 }
 
-/** "Every month on the 5th". Days past the 28th fall on the last day of shorter months. */
+/** "Every month on the 5th", or "Every 6 months on 10 Mar and 10 Sep". Days past the 28th fall on the last day of shorter months. */
 export function repeatsOn(rule: Pick<RecurringRule, 'cadence' | 'dayOfMonth' | 'startDate'>): string {
   if (rule.cadence === 'weekly') return 'Every week'
-  if (rule.cadence === 'yearly') return `Every year on ${formatDate(rule.startDate, rule.startDate)}`
+  if (rule.cadence !== 'monthly') {
+    // The dates within one year, in calendar order.
+    const year = Number(rule.startDate.slice(0, 4)) + 1
+    const dates = occurrences(rule, `${year}-01-01`, `${year}-12-31`).map((date) => formatDate(date, date))
+    return `Every ${rule.cadence === 'yearly' ? 'year' : rule.cadence === 'half_yearly' ? '6 months' : '3 months'} on ${dates.slice(0, -1).join(', ')}${dates.length > 1 ? ' and ' : ''}${dates.at(-1)}`
+  }
   return `Every month on the ${ordinal(rule.dayOfMonth ?? Number(rule.startDate.slice(8, 10)))}`
 }

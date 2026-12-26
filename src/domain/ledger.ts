@@ -14,6 +14,7 @@ export const EXPENSE_KINDS = [
   'Shopping',
   'Subscription',
   'Medical',
+  'Insurance',
   'Education',
   'Household',
   'Other expense',

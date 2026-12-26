@@ -72,7 +72,7 @@ async function saveSource(id: string, input: { kind: InvestmentKind; name: strin
   await api.payExpense(expense, pay.amount, pay.date, pay.account)
 }
 
-export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, holdings, accounts, cards, money, onClose, onSaved }: {
+export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, holdings, accounts, cards, canChoose, money, onClose, onSaved }: {
   kind: InvestmentKind
   editing: { investment: Investment; figures: HoldingFigures } | null
   linkedCount: number
@@ -83,6 +83,8 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
   holdings: Investment[]
   accounts: Account[]
   cards: CardRow[]
+  /** Whether payments can also repeat every 3, 6 or 12 months. */
+  canChoose: boolean
   money: (value: string) => string
   onClose: () => void
   /** `problem` is true when the investment was saved but its ledger entry or monthly payment was not. */
@@ -153,7 +155,7 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
       onSaved(`${name} updated.`)
     } catch (err) {
       console.error('Saving the payments of an investment failed', err)
-      onSaved(`${name} was updated, but its monthly payment was not fully saved. Open it again to check.`, true)
+      onSaved(`${name} was updated, but its repeating payment was not fully saved. Open it again to check.`, true)
     }
   }
 
@@ -187,7 +189,7 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
       onSaved(source === 'pay' ? `${name} added, and its payment is in your ledger.` : `${name} added.`)
     } catch (err) {
       console.error('Saving the payments of an investment failed', err)
-      onSaved(`${name} was added, but its monthly payment was not fully saved. Open it again to check.`, true)
+      onSaved(`${name} was added, but its repeating payment was not fully saved. Open it again to check.`, true)
     }
   }
 
@@ -248,7 +250,7 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
               : source === 'pay' ? 'The payment is added to your ledger as paid, so it leaves your account. Your Wealth counts it once.'
               : 'The entries you tick are linked to this investment and are not added to its value again.'}</p>
           </fieldset>}
-          {rules && draft.enabled && <PaymentFields drafts={payments} maturesOn={draft.maturesOn} from={payFrom} accounts={accounts} cards={cards} onChange={setPayments} />}
+          {rules && draft.enabled && <PaymentFields drafts={payments} maturesOn={draft.maturesOn} from={payFrom} accounts={accounts} cards={cards} canChoose={canChoose} onChange={setPayments} />}
           <h3 className="invest-details-title">Details <span>All optional</span></h3>
           <div className="entry-secondary-grid invest-details">
             {FIELD_ORDER.map((field) => chosen.fields[field] && !(rules && field === 'monthlyAmount') && (

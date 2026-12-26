@@ -1,5 +1,5 @@
 import type { Pot, PotBook, PotMove } from '../domain/pots'
-import type { RecurringMarks, RecurringRule } from '../domain/recurring'
+import type { Cadence, RecurringMarks, RecurringRule } from '../domain/recurring'
 import { readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { owedEmis, type UnpaidEmi } from '../domain/reminders'
@@ -1003,6 +1003,17 @@ export async function addRecurringEntries(): Promise<void> {
   await call(db().rpc('add_recurring_entries', { p_today: todayIso() }))
 }
 
+let hasFrequencies = false
+
+/** Whether entries can also repeat every 3, 6 or 12 months. Until then only the earlier choices are shown. */
+export async function canChooseFrequency(): Promise<boolean> {
+  if (hasFrequencies) return true
+  const { error } = await db().rpc('recurring_cadences')
+  if (error) console.warn('How often entries repeat cannot be chosen:', error)
+  hasFrequencies = !error
+  return hasFrequencies
+}
+
 /** Null while recurring entries cannot be stored yet. */
 export async function listRecurring(): Promise<RecurringRule[] | null> {
   const { data, error } = await db().from('recurring_rules').select('id, kind, cadence, start_date, end_date, day_of_month, name, amount, notes, account_id, card_id, investment_id, enabled').order('name')
@@ -1041,16 +1052,22 @@ export async function listRecurringMarks(): Promise<RecurringMarks | null> {
   return { expenses: marks(expenses.data), income: marks(income.data) }
 }
 
-/** Makes a saved entry repeat every month from its own date, up to the end date if there is one. */
-export async function repeatEntry(table: 'expense' | 'income', id: string, endDate: string): Promise<void> {
+/** Makes a saved entry repeat from its own date, up to the end date if there is one. */
+export async function repeatEntry(table: 'expense' | 'income', id: string, cadence: Cadence, endDate: string): Promise<void> {
+  if (cadence !== 'monthly') return void await call(db().rpc('repeat_entry_every', { p_kind: table, p_id: id, p_cadence: cadence, p_end: endDate || null, p_today: todayIso() }))
   await call(db().rpc('repeat_entry', { p_kind: table, p_id: id, p_end: endDate || null, p_today: todayIso() }))
 }
 
 /** Adds a payment that repeats. Its entries start from its first payment, or from this month when that is further back. */
-export async function addRepeating(input: { type: string; notes: string; investmentId?: string; amount: string; cadence: 'monthly' | 'yearly'; firstPayment: string; dayOfMonth?: number; endDate: string; accountId: string | null; cardId: string | null }): Promise<void> {
+export async function addRepeating(input: { type: string; notes: string; investmentId?: string; amount: string; cadence: Cadence; firstPayment: string; dayOfMonth?: number; endDate: string; accountId: string | null; cardId: string | null }): Promise<void> {
   const wanted = input.type.toLowerCase()
   // Everyone starts with a category called Subscriptions, while the entry type is Subscription.
-  const category = (await listCategories()).find((item) => item.kind === 'expense' && [wanted, `${wanted}s`].includes(item.name.trim().toLowerCase()))
+  const findCategory = async () => (await listCategories()).find((item) => item.kind === 'expense' && [wanted, `${wanted}s`].includes(item.name.trim().toLowerCase()))
+  let category = await findCategory()
+  if (!category) {
+    await saveCategory({ name: input.type, kind: 'expense', enabled: true })
+    category = await findCategory()
+  }
   const from = input.firstPayment > currentMonthStart() ? input.firstPayment : currentMonthStart()
   const { error } = await db().from('recurring_rules').insert({
     kind: 'expense',
@@ -1072,12 +1089,13 @@ export async function addRepeating(input: { type: string; notes: string; investm
   await addRecurringEntries()
 }
 
-/** Changes a recurring entry, and what it has added from today on that is not confirmed yet. */
-export async function changeRecurring(rule: Pick<RecurringRule, 'id' | 'amount' | 'dayOfMonth' | 'notes' | 'accountId' | 'cardId' | 'investmentId' | 'endDate' | 'enabled'>): Promise<void> {
+/** Changes a recurring entry, and what it has added from today on that is not confirmed yet. `next` is set when it moves to other dates. */
+export async function changeRecurring(rule: Pick<RecurringRule, 'id' | 'cadence' | 'amount' | 'dayOfMonth' | 'notes' | 'accountId' | 'cardId' | 'investmentId' | 'endDate' | 'enabled'> & { next?: string | null }): Promise<void> {
   // Saved first, so that the entries added again below belong to the right investment.
   const { error } = await db().from('recurring_rules').update({ investment_id: rule.investmentId }).eq('id', rule.id)
   if (error) throw mapSupabaseError(error)
-  await call(db().rpc('change_recurring', {
+  await call(db().rpc(rule.next ? 'change_recurring_every' : 'change_recurring', {
+    ...(rule.next ? { p_cadence: rule.cadence, p_next: rule.next } : {}),
     p_rule_id: rule.id, p_amount: rule.amount, p_day: rule.dayOfMonth, p_notes: rule.notes ?? '', p_account_id: rule.accountId, p_card_id: rule.cardId,
     p_end: rule.endDate, p_enabled: rule.enabled, p_today: todayIso(),
   }))

@@ -1,8 +1,8 @@
 import type { IconName } from '../components/icons'
 import { INVESTMENT_KINDS, type Investment } from './investments'
 import { parsePaise } from './money'
-import { accountMonth, monthEnd, type AccountMovement } from './monthCards'
-import { hasEnded, nextOnDay, type RecurringRule } from './recurring'
+import { accountMonth, type AccountMovement } from './monthCards'
+import { hasEnded, occurrences, type RecurringRule } from './recurring'
 
 /** One goal, and what is tagged with it. Tags only track progress: they are not payments or entries, and no balance changes. */
 export type Pot = {
@@ -97,20 +97,6 @@ export function shortAccounts(balances: Map<string, bigint | null>, book: PotBoo
   return used.map((accountId) => accountUse(accountId, balances, book)).filter((use) => use.short > 0n)
 }
 
-/** Every date a payment on this day of the month falls on, from one day through another. */
-export function dueDays(day: number, from: string, through: string): string[] {
-  const days: string[] = []
-  for (let next = nextOnDay(day, from); next <= through && days.length < 1200;) {
-    days.push(next)
-    next = nextOnDay(day, dayAfter(monthEnd(next.slice(0, 7))))
-  }
-  return days
-}
-
-function dayAfter(iso: string): string {
-  return new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
-}
-
 /** Whole months from today to a later date. A target date this close still counts as one month of saving. */
 export function monthsLeft(today: string, targetDate: string): number {
   const [year, month, day] = today.split('-').map(Number)
@@ -125,7 +111,7 @@ export type PotPace = {
 }
 
 /**
- * How a pot with a target date is doing. When its investments have monthly payments, it is on track
+ * How a pot with a target date is doing. When its investments have repeating payments, it is on track
  * when those reach the target in time. Without any, it is compared with saving evenly since the pot was made.
  */
 export function potPace(pot: Pot, figures: PotFigures, rules: RecurringRule[], today: string): PotPace | null {
@@ -141,11 +127,11 @@ export function potPace(pot: Pot, figures: PotFigures, rules: RecurringRule[], t
   return { perMonth, state: Number(figures.saved) >= Number(figures.target) * share ? 'on-track' : 'behind' }
 }
 
-/** What an investment's monthly payments add to it by a date. */
+/** What an investment's repeating payments add to it by a date. */
 function comingIn(investment: Investment, rules: RecurringRule[], by: string, today: string): bigint {
-  const own = rules.filter((rule) => rule.investmentId === investment.id && rule.kind === 'expense' && rule.cadence === 'monthly' && rule.enabled && !hasEnded(rule, today))
+  const own = rules.filter((rule) => rule.investmentId === investment.id && rule.kind === 'expense' && rule.enabled && !hasEnded(rule, today))
   if (own.length) {
-    return total(own.map((rule) => parsePaise(rule.amount) * BigInt(dueDays(rule.dayOfMonth ?? Number(rule.startDate.slice(8, 10)), rule.startDate > today ? rule.startDate : today, rule.endDate && rule.endDate < by ? rule.endDate : by).length)))
+    return total(own.map((rule) => parsePaise(rule.amount) * BigInt(occurrences(rule, today, rule.endDate && rule.endDate < by ? rule.endDate : by).length)))
   }
   return investment.monthlyAmount && !rules.some((rule) => rule.investmentId === investment.id) ? parsePaise(investment.monthlyAmount) * BigInt(monthsLeft(today, by)) : 0n
 }
