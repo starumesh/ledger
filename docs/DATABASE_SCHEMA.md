@@ -20,7 +20,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
 | `receivables` / `receivable_repayments` | Money lent and each amount paid back. |
 | `investments` | One row for each holding: its kind, the amount invested and value as on a date, and its terms. `expenses.investment_id` and `income_entries.investment_id` link ledger entries to it. |
-| `recurring_rules` | Weekly, monthly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. |
+| `recurring_rules` | Weekly, monthly, quarterly, half-yearly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. |
 | `dashboard_preferences` | Which dashboard widgets are visible. |
 
 `card_statements`, `card_statement_payments`, and `expense_payments` are extra tables. Statement settlement and partial or late payments cannot be stored honestly without them.
@@ -68,6 +68,7 @@ The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule
 - Confirming a cash entry records its payment, and confirming income marks it received. A card purchase has no payment of its own, so confirming it only clears `to_confirm`.
 - `added_through` remembers how far a rule has got. An entry that is deleted, or skipped, is not added again.
 - An entry already typed in for the same thing in the same month becomes the rule's own instead of a second one being added. A looser match is pointed out on the screen.
+- Every cadence but weekly steps in whole months from `start_date` and falls on `day_of_month`, or the last day of a shorter month. `change_recurring_every` moves a rule to another cadence or next date, and `repeat_entry_every` starts one from an entry.
 - `change_recurring` replaces unconfirmed entries from today on. Confirmed ones stay.
 - Subscriptions in Settings are rules named `Subscription`, with the service in `notes`.
 - Rules that belong to an investment, or have an investment type, are set up in the investment itself on the Investments screen. A closed or deleted investment stops adding entries.
