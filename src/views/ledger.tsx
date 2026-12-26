@@ -10,6 +10,8 @@ import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type
 import { formatPaise, parsePaise } from '../domain/money'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
 import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
+import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
+import { ConfirmList } from './confirmList'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
@@ -35,6 +37,8 @@ type Line = {
   locked: string | null
   draft: EntryDraft
   incomeRecord?: IncomeRow
+  /** Set on an entry that repeats every month. 'waiting' until the person confirms it. */
+  recurring?: 'waiting' | 'repeats'
   /** The uploaded statement this line comes from. */
   upload?: string
   /** Amounts shown with the description, kept apart so that they can be hidden. */
@@ -121,6 +125,13 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   const [notice, setNotice] = useState<{ text: string; undo?: () => Promise<void> } | null>(null)
   /** Null while the database cannot store investments yet. */
   const [investments, setInvestments] = useState<Investment[] | null>(null)
+  /** Null while recurring entries cannot be stored yet. */
+  const [marks, setMarks] = useState<RecurringMarks | null>(null)
+  const [waiting, setWaiting] = useState<WaitingEntry[]>([])
+  const [repeat, setRepeat] = useState(false)
+  const [repeatUntil, setRepeatUntil] = useState('')
+  /** The day this month's recurring entries were last added, so that it is done once a day and not on every load. */
+  const recurringDay = useRef('')
   const [uploading, setUploading] = useState(false)
   const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
   const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
@@ -128,11 +139,23 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
 
+  /** The ledger still opens if they cannot be added. They are then tried again on the next load. */
+  const addRecurring = async () => {
+    const today = todayIso()
+    if (recurringDay.current === today) return
+    try {
+      await api.addRecurringEntries()
+      recurringDay.current = today
+    } catch (err) {
+      console.error('Adding recurring entries failed', err)
+    }
+  }
+
   /** `asked` is true when the person taps Calculate. Any other load can only blank the projected closing. */
   const load = (asked = false) => {
     const turn = ++newestLoad.current
     setError('')
-    return Promise.all([
+    return addRecurring().then(() => Promise.all([
       api.monthReport(month),
       api.listExpenses(),
       api.listIncome(),
@@ -152,7 +175,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       api.getWidgets().catch((): Widgets => ({})),
       api.listStatementUploads(),
       loadInvestments(),
-    ]).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held]) => {
+      api.listRecurringMarks(),
+    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks]) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
       onClosing((current) => nextClosing(current, month, nextReport, asked))
@@ -171,7 +195,9 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       setDirectoryPeople(savedPeople)
       setCategories(nextCategories)
       setAccounts(nextAccounts)
-      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links))
+      setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links, nextMarks))
+      setMarks(nextMarks)
+      setWaiting(nextMarks ? waitingEntries(expenses, income, nextMarks, held?.links, month, todayIso()) : [])
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
       setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
       setUploads(nextUploads)
@@ -234,6 +260,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
         setDraft(emptyDraft('Expense', todayIso()))
         setEditing(null)
         setFormErrors([])
+        setRepeat(false)
+        setRepeatUntil('')
         setOpen(true)
       }
     }
@@ -246,6 +274,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     setDraft({ ...line.draft })
     setEditing(line.edit)
     setFormErrors([])
+    setRepeat(false)
+    setRepeatUntil('')
     setOpen(true)
   }
 
@@ -253,6 +283,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     setDraft(emptyDraft('Expense', todayIso()))
     setEditing(null)
     setFormErrors([])
+    setRepeat(false)
+    setRepeatUntil('')
     setOpen(true)
   }
 
@@ -297,7 +329,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   const updateIncomeStatus = (line: Line, status: 'expected' | 'received' | 'delayed') => {
     const income = line.incomeRecord
     if (!income) return
-    const write = (status: 'expected' | 'received' | 'delayed') => api.saveIncome({
+    const write = async (status: 'expected' | 'received' | 'delayed') => { await api.saveIncome({
         id: income.id,
         source: income.source,
         description: income.description ?? '',
@@ -310,7 +342,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
         actualAmount: status === 'received' ? (income.actualAmount ?? income.expectedAmount) : null,
         actualDate: status === 'received' ? (income.actualDate || todayIso()) : null,
         ledgerKind: income.ledgerKind,
-      })
+      }) }
     // Income past its expected date reads as delayed even when it was saved as expected.
     const before = income.status === 'delayed' && income.expectedDate < todayIso() ? 'expected' : income.status as 'expected' | 'received' | 'delayed'
     void changeStatus(line.key, async () => {
@@ -349,6 +381,41 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     })
   }
 
+  /** Records the money of a recurring entry on its own day. */
+  const confirmWaiting = (entry: WaitingEntry) => {
+    const name = entry.notes || entry.type
+    void changeStatus(entry.id, async () => {
+      if (entry.cardId) {
+        await api.markCardPurchaseConfirmed(entry.id, true)
+        return { text: `${name} confirmed. It is paid through the bill for ${cards.find((card) => card.id === entry.cardId)?.name ?? 'your card'}.`, undo: () => api.markCardPurchaseConfirmed(entry.id, false) }
+      }
+      const date = confirmDate(entry, todayIso())
+      const accountId = await ensureAccount(accounts, entry.accountId ?? '')
+      const accountName = accounts.find((account) => account.id === accountId)?.name ?? 'your account'
+      if (entry.table === 'income') {
+        await api.settleIncome(entry.id, accountId, { amount: entry.amount, date })
+        return { text: `${name} confirmed, received in ${accountName} on ${formatDate(date)}.`, undo: () => api.settleIncome(entry.id, entry.accountId, null) }
+      }
+      await api.payExpense(entry.id, entry.amount, date, accountId)
+      const added = (await api.listRecordedPayments('expense', entry.id)).map((payment) => payment.id)
+      return { text: `${name} confirmed, paid from ${accountName} on ${formatDate(date)}.`, undo: () => api.deleteRecordedPayments('expense', added) }
+    })
+  }
+
+  const skipWaiting = (entry: WaitingEntry) => {
+    void changeStatus(entry.id, async () => {
+      const undo = await api.skipEntry(entry.table, entry.id)
+      return { text: `${entry.notes || entry.type} skipped for ${monthLabel(`${entry.date.slice(0, 7)}-01`)}.`, undo }
+    })
+  }
+
+  const editWaiting = (entry: WaitingEntry) => {
+    const line = lines?.find((item) => item.key === `${entry.table}-${entry.id}`)
+    if (line) beginInline(line)
+    // An entry left from an earlier month is edited in that month.
+    else onMonth(`${entry.date.slice(0, 7)}-01`)
+  }
+
   const removeLine = async (line: Line) => {
     const id = line.key.startsWith('card-pay-') ? line.key.slice('card-pay-'.length) : line.key.slice(line.key.indexOf('-') + 1)
     setInlineBusy(true)
@@ -369,6 +436,9 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   }
 
   const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => field !== 'investment' || investments !== null)
+  const editedLine = editing && lines?.find((line) => line.edit === editing)
+  const repeatable = marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
+  const repeatingLoan = repeat ? loanAlreadyRepeating(loans, draft) : undefined
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
   const hasLinkedPeople = lines?.some((line) => line.person) ?? false
@@ -384,7 +454,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   const query = search.trim().toLowerCase()
   const activeFilter = FILTERS.find((item) => item.id === filter) ?? FILTERS[0]
   const shown = (lines ?? []).filter((line) => activeFilter.test(line) && (!query || [line.type, line.description, line.person, line.who, line.amount, ...(line.figures ?? []).map((figure) => figure.amount)].some((text) => text.toLowerCase().includes(query))))
-  const bills = (lines ?? []).filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
+  const bills = (lines ?? []).filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && line.recurring !== 'waiting' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
   const tools = (line: Line) => <RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void removeLine(line)} />
   const showActivity = (nextFilter: Filter, nextSearch: string) => {
     setFilter(nextFilter)
@@ -444,7 +514,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
               ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
               : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
           </div>
-          {shows('upcoming') && (bills.length > 0 || !hasDueCards) && <section className="bills" aria-label="Other bills to pay">
+          <ConfirmList entries={waiting} accounts={accounts} cards={cards} investments={investments ?? []} busy={statusBusyKey !== ''} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting} />
+          {shows('upcoming') && (bills.length > 0 || (!hasDueCards && waiting.length === 0)) && <section className="bills" aria-label="Other bills to pay">
             <header>
               <h2>{hasDueCards ? 'Other bills to pay' : 'Still to pay'}</h2>
               {bills.length > BILLS_SHOWN && <button type="button" className="text-btn" onClick={() => showActivity('unpaid', '')}>See all {bills.length}</button>}
@@ -553,6 +624,9 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
             <form className="entry-form" onSubmit={async (event) => {
               event.preventDefault()
               const errors = validateEntry(draft)
+              const repeats = repeat && repeatable
+              if (repeats && fields.includes('account') && !draft.account && accounts.filter((account) => account.enabled).length > 1) errors.push('Choose the account, so that it can repeat every month.')
+              if (repeats && repeatUntil && repeatUntil < (draft.dueDate || draft.date)) errors.push('Choose an end date after the date of this entry.')
               setFormErrors(errors)
               if (errors.length || busy) return
               setBusy(true)
@@ -575,8 +649,18 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
                   setInvestments(await api.listInvestments())
                 }
                 api.takeSaveNote()
-                await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments)
-                const note = api.takeSaveNote()
+                const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments)
+                let note = api.takeSaveNote()
+                if (repeats && entry) {
+                  // The entry is already saved, so a failure here must not send the person back to save it twice.
+                  try {
+                    await api.repeatEntry(entry.table, entry.id, repeatUntil)
+                    note ||= `${saved.notes.trim() || saved.type.trim()} will be added every month for you to confirm.`
+                  } catch (err) {
+                    console.error('Repeating an entry failed', err)
+                    note = 'The entry was saved, but it was not set to repeat. Edit it to try again.'
+                  }
+                }
                 setNotice(note ? { text: note } : null)
                 setOpen(false)
                 setEditing(null)
@@ -607,6 +691,14 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
                   </div>
                 </details>
               )}
+              {repeatable && <div className="entry-repeat">
+                <label className="manual-opening-toggle"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} />Repeat every month</label>
+                {repeat && <Field label="End date (optional)"><input type="date" value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></Field>}
+                {repeat && <p className="hint">{repeatingLoan
+                  ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
+                  : 'A new entry is added each month for you to confirm, up to the end date if you set one. Change or stop it in Settings.'}</p>}
+              </div>}
+              {editedLine?.recurring && <p className="hint">This entry repeats every month. Changes here are for this month only. To change every month, go to Recurring entries in Settings.</p>}
               {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
               <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add entry'}</Button></div>
             </form>
@@ -770,6 +862,7 @@ function StatusValue({ line, busy, onChange }: { line: Line; busy: boolean; onCh
       </select>
     )
   }
+  if (line.recurring === 'waiting') return <span className={`status status-${line.status}`} title="Added by itself this month. Confirm it once it has gone through.">To confirm</span>
   return <span className={`status status-${line.status}`} title="Status follows its linked payments or schedule.">{line.status}</span>
 }
 
@@ -1071,10 +1164,11 @@ function buildDeck(month: string, cards: CardRow[], loans: LoanRow[], accounts: 
   ]
 }
 
-function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[], uploads: StatementUpload[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[], links?: EntryLinks): Line[] {
+function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[], uploads: StatementUpload[], income: IncomeRow[], emis: EmiTrackerRow[], receivables: ReceivableRow[], cards: CardRow[], loans: LoanRow[], statements: { id: string; cardId: string; statementDate: string; dueDate: string; totalDue: string }[], payments: { id: string; statementId: string; accountId: string; amount: string; paymentDate: string; updatedAt: string }[], accounts: Account[], links?: EntryLinks, marks?: RecurringMarks | null): Line[] {
   const monthKey = month.slice(0, 7)
   const within = (date: string | null) => Boolean(date && date.startsWith(monthKey))
   const lines: Line[] = []
+  const recurring = (mark: boolean | undefined, open: boolean) => mark === undefined ? undefined : mark && open ? 'waiting' as const : 'repeats' as const
   const cardPayments = paymentsByCard(statements, payments)
   const balances = cardPurchaseBalances(billed, cardPayments)
   const monthUploads = uploads.filter((upload) => upload.month === month)
@@ -1161,6 +1255,7 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
       positive: false,
       edit: { table: 'expense', id: expense.id, amountPaid: expense.amountPaid },
       locked: null,
+      recurring: recurring(marks?.expenses.get(expense.id), Number(expense.amountPaid) === 0),
       draft: expenseDraft,
     })
   }
@@ -1192,6 +1287,7 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
       positive: true,
       edit: { table: 'income', id: entry.id, amountPaid: '0' },
       locked: null,
+      recurring: recurring(marks?.income.get(entry.id), entry.status !== 'received'),
       draft: incomeDraft,
       incomeRecord: entry,
     })
@@ -1289,7 +1385,8 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
   return lines.sort((left, right) => right.sortAt.localeCompare(left.sortAt))
 }
 
-async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null) {
+/** Saves the entry and gives back where it went, or null for one that cannot repeat. */
+async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null): Promise<{ table: 'expense' | 'income'; id: string } | null> {
   const investmentId = investments ? draft.investment || null : undefined
   const investmentIncluded = alreadyIncluded(draft, investments?.find((investment) => investment.id === draft.investment))
   const amount = Number(draft.amount).toFixed(2)
@@ -1300,7 +1397,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     const category = await categoryId(draft.category || name, 'income', categories)
     const received = draft.status === 'received' || draft.status === 'paid'
     const accountId = received ? await ensureAccount(accounts, draft.account) : (draft.account || accounts.find((account) => account.enabled)?.id || null)
-    await api.saveIncome({
+    const id = await api.saveIncome({
       id: editing?.table === 'income' ? editing.id : undefined,
       source: draft.source.trim() || name,
       description: draft.notes,
@@ -1315,7 +1412,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
       investmentId,
       investmentIncluded,
     })
-    return
+    return { table: 'income', id }
   }
   if (kind === 'Receivable') {
     if (!draft.person.trim()) throw new AppError('Enter a person or vendor for this receivable.')
@@ -1323,24 +1420,24 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     const receivableEdit = editing?.table === 'receivable' ? people.find((person) => person.id === editing.id) : undefined
     if (receivableEdit && Number(amount) < Number(receivableEdit.amountRepaid)) throw new AppError('Amount lent cannot be less than repayments already received.')
     await api.saveReceivable({ id: editing?.table === 'receivable' ? editing.id : undefined, personName: draft.person, accountId, amount, dateLent: date, expectedDate: draft.dueDate, notes: draft.notes })
-    return
+    return null
   }
   if (kind === 'Repayment Received') {
     const receivable = people.find((person) => person.id === draft.receivable) ?? people.find((person) => person.personName.toLowerCase() === draft.person.toLowerCase())
     if (!receivable) throw new AppError('Choose the receivable this repayment settles.')
     await api.repayReceivable(receivable.id, amount, date, receivable.accountId, draft.notes)
-    return
+    return null
   }
   if (kind === 'Loan EMI') {
     const existing = loans.find((loan) => (draft.loan && loan.name.toLowerCase() === draft.loan.toLowerCase()) || (draft.lender && loan.lender === draft.lender && loan.name.toLowerCase() === (draft.loan || draft.lender).toLowerCase()))
     if (!existing) throw new AppError('Choose an existing loan. Add loans in Settings.')
-    return
+    return null
   }
   if (kind === 'Card Expense' || kind === 'Card Bill Payment') {
     if (kind === 'Card Bill Payment' && editing?.table === 'card-payment') {
       const accountId = await ensureAccount(accounts, draft.account)
       await api.updateCardPayment(editing.id, amount, date, accountId)
-      return
+      return null
     }
     const card = cards.find((item) => item.name.toLowerCase() === draft.card.toLowerCase())
     if (!card) throw new AppError('Choose an existing card. Add cards in Settings.')
@@ -1348,10 +1445,10 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
       const statementId = await api.saveStatement({ cardId: card.id, statementDate: date, dueDate: date, totalDue: amount, minimumDue: '0', reference: draft.statementRef })
       const accountId = await ensureAccount(accounts, draft.account)
       await api.payStatement(statementId, amount, date, accountId)
-      return
+      return null
     }
     if (draft.status === 'paid') throw new AppError('A card purchase is not marked paid on its own. Record a card bill payment. Until then a past due date stays overdue.')
-    await api.saveExpense({
+    const id = await api.saveExpense({
       id: editing?.table === 'expense' ? editing.id : undefined,
       name: name || card.name,
       categoryId: null,
@@ -1365,7 +1462,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
       dueDate: draft.dueDate,
       notes: draft.notes,
     })
-    return
+    return { table: 'expense', id }
   }
   const category = await categoryId(draft.category || name, 'expense', categories)
   const alreadyPaid = Number(editing?.table === 'expense' ? editing.amountPaid : 0)
@@ -1389,6 +1486,7 @@ async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Ac
     const accountId = await ensureAccount(accounts, draft.account)
     await api.payExpense(expenseId, remaining.toFixed(2), todayIso(), accountId)
   }
+  return { table: 'expense', id: expenseId }
 }
 
 async function ensureAccount(accounts: Account[], preferred: string): Promise<string> {

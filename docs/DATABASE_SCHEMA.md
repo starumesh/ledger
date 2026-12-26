@@ -20,7 +20,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
 | `receivables` / `receivable_repayments` | Money lent and each amount paid back. |
 | `investments` | One row for each holding: its kind, the amount invested and value as on a date, and its terms. `expenses.investment_id` and `income_entries.investment_id` link ledger entries to it. |
-| `recurring_rules` | Weekly, monthly, or yearly templates. `materialize_recurring` creates future rows and skips ones that already exist. |
+| `recurring_rules` | Weekly, monthly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. |
 | `dashboard_preferences` | Which dashboard widgets are visible. |
 
 `card_statements`, `card_statement_payments`, and `expense_payments` are extra tables. Statement settlement and partial or late payments cannot be stored honestly without them.
@@ -71,6 +71,18 @@ Wealth is the sum of the active holdings. It leaves out account balances, loans,
 - A dividend or interest entry is a return. It is cash in an account, not part of a holding's value.
 
 An investment entry is still cash out in the monthly report.
+
+## Recurring entries
+
+The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule adds its entries through the end of next month, and never after its `end_date`.
+
+- An added entry has `to_confirm` set. It is an ordinary unpaid expense or expected income, so it counts once in projected closing before and after it is confirmed.
+- Confirming a cash entry records its payment, and confirming income marks it received. A card purchase has no payment of its own, so confirming it only clears `to_confirm`.
+- `added_through` remembers how far a rule has got. An entry that is deleted, or skipped, is not added again.
+- An entry already typed in for the same thing in the same month becomes the rule's own instead of a second one being added. A looser match is pointed out on the screen.
+- `change_recurring` replaces unconfirmed entries from today on. Confirmed ones stay.
+- Subscriptions in Settings are rules named `Subscription`, with the service in `notes`.
+- Loan EMIs come from `loan_installments`, not from rules. `set_loan_end` trims the unpaid schedule or carries it on to a new end date.
 
 ## Analytics
 

@@ -8,6 +8,9 @@ import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
+import { isSubscription, type RecurringRule } from '../domain/recurring'
+import { RecurringPanel } from './recurringPanel'
+import { Subscriptions } from './subscriptions'
 
 export function Settings({ profile, launch, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -15,6 +18,8 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
   const [cards, setCards] = useState<CardRow[]>([])
   const [loans, setLoans] = useState<LoanRow[]>([])
   const [people, setPeople] = useState<Person[]>([])
+  /** Null while loading, or while recurring entries cannot be stored yet. */
+  const [rules, setRules] = useState<RecurringRule[] | null>(null)
   const [confirm, setConfirm] = useState('')
   const [widgets, setWidgets] = useState<Widgets | null>(null)
   const latestWidgets = useRef<Widgets>({})
@@ -97,6 +102,9 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
     section?.scrollIntoView({ block: 'start' })
   }
 
+  useEffect(() => { api.listRecurring().then(setRules).catch((err) => setError(plainError(err))) }, [profile.id])
+  useEffect(() => { if (rules && window.location.hash.endsWith('/recurring')) goToSection('settings-recurring') }, [rules !== null])
+
   return (
     <section className="settings-page">
       <header className="settings-heading">
@@ -113,7 +121,8 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
           ['settings-widgets', 'Dashboard'],
           ['settings-categories', 'Categories'],
           ['settings-accounts', 'Accounts'],
-          ['settings-directory', 'Cards, people / vendors & loans'],
+          ...(rules ? [['settings-recurring', 'Recurring entries']] : []),
+          ['settings-directory', 'Cards, people / vendors, loans & subscriptions'],
           ['settings-export', 'Export'],
           ['settings-import', 'Import'],
         ].map(([id, label]) => <button key={id} type="button" onClick={() => goToSection(id)}>{label}</button>)}
@@ -260,8 +269,9 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAccountName(''); setAccountKind('bank'); setOpening('0'); setOpeningOn(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
         </div>
       </details>
+      {rules && <RecurringPanel rules={rules} onRules={setRules} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
       <details className="panel settings-card settings-disclosure" id="settings-directory">
-        <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
+        <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors, loans & subscriptions</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}{rules && ` · ${count(rules.filter(isSubscription).length, 'subscription', 'subscriptions')}`}</small></span></summary>
         <div className="settings-disclosure-content">
       <Directory
         money={money}
@@ -276,6 +286,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         onLoans={setLoans}
         onPeople={setPeople}
       />
+      {rules && <Subscriptions rules={rules.filter(isSubscription)} accounts={accounts} cards={cards} money={money} onRules={setRules} onError={setError} onInfo={setInfo} />}
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-export">
@@ -313,11 +324,11 @@ function blockedDelete(err: unknown): string {
   return plainError(err)
 }
 
-function SectionIcon({ name }: { name: IconName }) {
+export function SectionIcon({ name }: { name: IconName }) {
   return <span className="kind-icon"><Icon name={name} size={18} /></span>
 }
 
-function Pencil({ label, onClick }: { label: string; onClick: () => void }) {
+export function Pencil({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" className="edit-icon" aria-label={label} onClick={onClick}>
       <Icon name="edit" size={18} />
@@ -325,7 +336,7 @@ function Pencil({ label, onClick }: { label: string; onClick: () => void }) {
   )
 }
 
-function Trash({ label, confirm, onAsk, onConfirm }: { label: string; confirm: boolean; onAsk: () => void; onConfirm: () => void }) {
+export function Trash({ label, confirm, onAsk, onConfirm }: { label: string; confirm: boolean; onAsk: () => void; onConfirm: () => void }) {
   return confirm ? (
     <button type="button" className="delete-confirm" aria-label={`Confirm ${label}`} onClick={onConfirm}>
       Delete
@@ -362,6 +373,7 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
   const [principal, setPrincipal] = useState('')
   const [emi, setEmi] = useState('')
   const [editLoan, setEditLoan] = useState('')
+  const [loanEnd, setLoanEnd] = useState('')
   const [addingCard, setAddingCard] = useState(false)
   const [addingLoan, setAddingLoan] = useState(false)
   const fail = (err: unknown) => onError(blockedDelete(err))
@@ -430,31 +442,33 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
       <h3>Loans <span>{loans.length}</span></h3>
       <div className="ledger-table">
         <table>
-          <thead><tr><th>Name</th><th>Lender</th><th>EMI</th><th className="actions-head"></th></tr></thead>
+          <thead><tr><th>Name</th><th>Lender</th><th>EMI</th><th>End date</th><th className="actions-head"></th></tr></thead>
           <tbody>
             {loans.map((loan) => (
               <tr key={loan.id}>
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="Loan name" value={loanName} onChange={(event) => setLoanName(event.target.value)} /> : loan.name}</td>
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="Lender" value={lender} onChange={(event) => setLender(event.target.value)} /> : loan.lender}</td>
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="EMI" value={emi} onChange={(event) => setEmi(event.target.value)} /> : money(loan.emiAmount)}</td>
+                <td>{editLoan === loan.id && loan.status === 'active' ? <input className="inline-input" type="date" aria-label="End date" value={loanEnd} onChange={(event) => setLoanEnd(event.target.value)} /> : loan.endDate ? formatDate(loan.endDate) : '—'}</td>
                 <td>
                   <div className="row-actions">
                     {editLoan === loan.id
-                      ? <button type="button" className="edit-icon" aria-label="Save loan" onClick={() => api.updateLoan({ id: loan.id, name: loanName, lender, emi }).then(async () => { setEditLoan(''); onLoans(await api.listLoans()); onInfo('Loan updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
-                      : <Pencil label="Edit loan" onClick={() => { setEditLoan(loan.id); setLoanName(loan.name); setLender(loan.lender); setEmi(loan.emiAmount) }} />}
+                      ? <button type="button" className="edit-icon" aria-label="Save loan" onClick={() => api.updateLoan({ id: loan.id, name: loanName, lender, emi }).then(() => loanEnd && loanEnd !== loan.endDate ? api.setLoanEnd(loan.id, loanEnd) : undefined).then(async () => { setEditLoan(''); onLoans(await api.listLoans()); onInfo('Loan updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
+                      : <Pencil label="Edit loan" onClick={() => { setEditLoan(loan.id); setLoanName(loan.name); setLender(loan.lender); setEmi(loan.emiAmount); setLoanEnd(loan.endDate ?? '') }} />}
                     <Trash label="Delete loan" confirm={confirm === loan.id} onAsk={() => onConfirm(loan.id)} onConfirm={() => api.deleteLoan(loan.id).then(async () => { onConfirm(''); onLoans(await api.listLoans()); onInfo('Loan deleted.') }).catch(fail)} />
                   </div>
                 </td>
               </tr>
             ))}
             {addingLoan && (
-              <tr><td colSpan={4}>
+              <tr><td colSpan={5}>
                 <div className="settings-loan-form">
                   <Field label="Loan name"><input value={loanName} onChange={(event) => setLoanName(event.target.value)} /></Field>
                   <Field label="Lender (optional)"><input value={lender} onChange={(event) => setLender(event.target.value)} /></Field>
                   <Field label="Original amount"><input inputMode="decimal" placeholder="e.g. 1200000" value={principal} onChange={(event) => setPrincipal(event.target.value)} /></Field>
                   <Field label="Monthly EMI"><input inputMode="decimal" placeholder="e.g. 25000" value={emi} onChange={(event) => setEmi(event.target.value)} /></Field>
-                  <p className="hint">This creates a 12 month, 0% schedule. You can update the loan terms after adding it.</p>
+                  <Field label="End date (optional)"><input type="date" value={loanEnd} onChange={(event) => setLoanEnd(event.target.value)} /></Field>
+                  <p className="hint">EMIs are added every month until the end date, or for 12 months without one. You can change it later.</p>
                   <div className="row-actions">
                     <Button type="button" tone="ghost" onClick={() => setAddingLoan(false)}>Cancel</Button>
                     <Button type="button" onClick={() => {
@@ -465,15 +479,17 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
                       if (!monthlyEmi) { onError('Enter a valid monthly EMI greater than zero.'); return }
                       const today = new Date().toISOString().slice(0, 10)
                       const due = `${today.slice(0, 8)}01`
+                      if (loanEnd && loanEnd < due) { onError('Choose an end date that is not in the past.'); return }
                       api.createLoan({ name: loanName, lender: lender || loanName, loanAccount: '', loanType: 'other', originalAmount, rate: '0', startDate: due, tenure: 12, emi: monthlyEmi, firstDue: due })
-                        .then(async () => { setAddingLoan(false); setLoanName(''); setLender(''); setPrincipal(''); setEmi(''); onLoans(await api.listLoans()); onInfo('Loan added.') })
+                        .then((id) => loanEnd ? api.setLoanEnd(id, loanEnd).then(() => true, () => false) : true)
+                        .then(async (ended) => { setAddingLoan(false); setLoanName(''); setLender(''); setPrincipal(''); setEmi(''); onLoans(await api.listLoans()); onInfo(ended ? 'Loan added.' : 'The loan was added, but its end date was not saved. Edit the loan to try again.') })
                         .catch(fail)
                     }}>Save loan</Button>
                   </div>
                 </div>
               </td></tr>
             )}
-            <tr><td colSpan={4}><button type="button" className="add-row" onClick={() => { setAddingLoan(true); setEditLoan(''); setLoanName(''); setLender(''); setPrincipal(''); setEmi('') }}><Icon name="plus" size={18} />Add loan</button></td></tr>
+            <tr><td colSpan={5}><button type="button" className="add-row" onClick={() => { setAddingLoan(true); setEditLoan(''); setLoanEnd(''); setLoanName(''); setLender(''); setPrincipal(''); setEmi('') }}><Icon name="plus" size={18} />Add loan</button></td></tr>
           </tbody>
         </table>
       </div>

@@ -26,8 +26,11 @@ const VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
+/** The screen named in the address. Anything after it names a part of that screen, as in #/settings/recurring. */
+const screenName = () => window.location.hash.replace('#/', '').split('/')[0]
+
 function readView(): View {
-  const name = window.location.hash.replace('#/', '')
+  const name = screenName()
   if (name === 'insights' || name === 'analytics') return 'insights'
   if (name === 'investments') return 'investments'
   if (name === 'settings') return 'settings'
@@ -36,7 +39,7 @@ function readView(): View {
 
 /** True when the address names one of the screens, as a link or a reload does. */
 function namesView(): boolean {
-  return ['ledger', 'investments', 'insights', 'analytics', 'settings'].includes(window.location.hash.replace('#/', ''))
+  return ['ledger', 'investments', 'insights', 'analytics', 'settings'].includes(screenName())
 }
 
 export function App() {
