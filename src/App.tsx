@@ -12,7 +12,7 @@ import { Family, FamilyGoals } from './views/family'
 import { FamilyInsights } from './views/familyInsights'
 import { getFamilyStatus } from './services/family'
 import { Settings } from './views/settings'
-import { Visibility } from './views/visibility'
+import { TopSwitch } from './components/topSwitch'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
@@ -181,7 +181,7 @@ function SignedApp() {
     <div className="app">
       <header className="topbar">
         <div className="topbar-inner">
-          <a className="topbar-brand" href="#/ledger" onClick={(event) => { event.preventDefault(); go('ledger') }}>
+          <a className="topbar-brand" href="#/ledger" aria-label="Ledger" onClick={(event) => { event.preventDefault(); go('ledger') }}>
             <BrandMark />
             <span>Ledger</span>
           </a>
@@ -195,7 +195,8 @@ function SignedApp() {
           </nav>
           <div className="topbar-tools">
             <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
-            <Visibility hidden={amountsHidden} onHidden={toggleAmounts} partner={family?.partner?.name ?? null} family={shown === 'family'} onFamily={(on) => setShown(on ? 'family' : 'mine')} />
+            <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
+            {family?.partner && view !== 'settings' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => setShown(on ? 'family' : 'mine')} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
             <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
             <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>

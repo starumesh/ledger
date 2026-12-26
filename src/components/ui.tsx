@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { plainError } from '../services/errors'
 import { Icon, kindIcon } from './icons'
 import { monthLabel, shiftMonth } from '../lib/format'
@@ -95,26 +95,4 @@ export function onSubmit(handler: () => Promise<void>, setBusy: (busy: boolean) 
       setBusy(false)
     }
   }
-}
-
-/** A panel that opens from a button in the top bar. A tap outside or Escape closes it. */
-export function usePopover() {
-  const [open, setOpen] = useState(false)
-  const area = useRef<HTMLDivElement>(null)
-  const opener = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (event: PointerEvent) => { if (!area.current?.contains(event.target as Node)) setOpen(false) }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setOpen(false)
-      opener.current?.focus()
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
-  }, [open])
-
-  return { open, setOpen, area, opener }
 }

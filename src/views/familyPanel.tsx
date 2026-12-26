@@ -147,7 +147,7 @@ export function FamilyPanel({ status, accounts, cards, loans, rules, onStatus, o
           )}
         </>}
         {partner && <>
-          <p>You are linked with <strong>{partner.name}</strong> (username {partner.username}). They see only what you switch on here, and nothing tells them that anything else exists. To see what they see, tap the eye icon at the top and switch on Family.</p>
+          <p>You are linked with <strong>{partner.name}</strong> (username {partner.username}). They see only what you switch on here, and nothing tells them that anything else exists. To see what they see, turn on the Family switch at the top of the Ledger, Investments or Insights screen.</p>
           {!shares ? <p>Loading what you share…</p> : items.length === 0 ? <p>Add an account, card, loan, pot or recurring bill first. Then you can share it here.</p> : GROUPS.map((group) => {
             const inGroup = items.filter((item) => item.kind === group.kind)
             return inGroup.length > 0 && (
