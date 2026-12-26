@@ -2,12 +2,12 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { Investment } from '../src/domain/investments'
-import { accountBalances, accountUse, dueDays, monthsLeft, potFigures, potPace, shortAccounts, unlockWarning, waitingPotMonths, type Pot, type PotBook, type PotMove } from '../src/domain/pots'
+import { accountBalances, accountUse, dueDays, monthsLeft, potFigures, potPace, shortAccounts, unlockWarning, type Pot, type PotBook, type PotMove } from '../src/domain/pots'
 import type { RecurringRule } from '../src/domain/recurring'
 
 const today = '2026-12-26'
-const pot = (extra: Partial<Pot> = {}): Pot => ({ id: 'trip', name: 'Trip', icon: 'plane', target: '1000.00', targetDate: '', monthlyAmount: '', monthlyDay: null, monthlyAccountId: null, monthlyFrom: '', status: 'saving', keepSaving: false, createdOn: today, endedOn: '', ...extra })
-const move = (amount: string, extra: Partial<PotMove> = {}): PotMove => ({ id: 'm', potId: 'trip', kind: 'in', accountId: 'bank', amount, otherPotId: null, investmentName: '', month: '', on: today, ...extra })
+const pot = (extra: Partial<Pot> = {}): Pot => ({ id: 'trip', name: 'Trip', icon: 'plane', target: '1000.00', targetDate: '', status: 'saving', keepSaving: false, createdOn: today, endedOn: '', ...extra })
+const move = (amount: string, extra: Partial<PotMove> = {}): PotMove => ({ id: 'm', potId: 'trip', kind: 'in', accountId: 'bank', amount, otherPotId: null, investmentName: '', on: today, ...extra })
 const book = (pots: Pot[], moves: PotMove[] = [], links: [string, string][] = []): PotBook => ({ pots, moves, links: new Map(links) })
 const holding = (id: string, value: bigint, extra: Partial<Investment> = {}) => ({ value, investment: { id, kind: 'sip', section: '', name: id, institution: '', invested: '0', currentValue: null, valuedOn: today, valuedAt: '', units: '', annualRate: '', monthlyAmount: '', startedOn: '', maturesOn: '', maturityAmount: '', notes: '', enabled: true, ...extra } as Investment })
 const rule = (extra: Partial<RecurringRule>): RecurringRule => ({ id: 'r', kind: 'expense', cadence: 'monthly', startDate: '2026-12-05', endDate: null, dayOfMonth: 5, name: 'Mutual fund / SIP', amount: '100.00', notes: null, accountId: null, cardId: null, investmentId: 'fund', enabled: true, ...extra })
@@ -44,7 +44,7 @@ describe('staying on track', () => {
   const pace = (own: Partial<Pot>, moves: PotMove[] = [], links: [string, string][] = [], holdings: ReturnType<typeof holding>[] = [], rules: RecurringRule[] = []) => {
     const one = pot({ targetDate: '2027-03-31', ...own })
     const kept = book([one], moves, links)
-    return potPace(one, potFigures(one, kept, holdings), kept, rules, today)
+    return potPace(one, potFigures(one, kept, holdings), rules, today)
   }
 
   it('counts whole months, and at least one', () => {
@@ -59,14 +59,6 @@ describe('staying on track', () => {
     expect(pace({ targetDate: '2026-12-25' })).toEqual({ perMonth: 100000n, state: 'late' })
   })
 
-  it('compares the monthly amounts still to come with what is left', () => {
-    const monthly = (amount: string) => ({ monthlyAmount: amount, monthlyDay: 5, monthlyFrom: '2027-01-05' })
-    expect(pace(monthly('334.00'))!.state).toBe('on-track')
-    expect(pace(monthly('300.00'))!.state).toBe('behind')
-    // A skipped month no longer brings anything in.
-    expect(pace(monthly('334.00'), [move('0', { kind: 'skipped', accountId: null, month: '2027-01-01' })])!.state).toBe('behind')
-  })
-
   it('counts what a linked SIP brings in, until it ends', () => {
     const withSip = (extra: Partial<RecurringRule>) => pace({}, [move('700.00')], [['fund', 'trip']], [holding('fund', 0n)], [rule(extra)])!.state
     expect(withSip({})).toBe('on-track')
@@ -77,25 +69,6 @@ describe('staying on track', () => {
     const since = { createdOn: '2026-10-01', targetDate: '2027-03-31' }
     expect(pace(since, [move('300.00')])!.state).toBe('behind')
     expect(pace(since, [move('600.00')])!.state).toBe('on-track')
-  })
-})
-
-describe('monthly amounts under To confirm', () => {
-  const monthly = pot({ monthlyAmount: '400.00', monthlyDay: 5, monthlyAccountId: 'bank', monthlyFrom: '2026-11-05' })
-  const asked = (one: Pot, moves: PotMove[] = [], month = '2026-12-01') => waitingPotMonths(book([one], moves), [], month, today).map((item) => `${item.date} ${item.amount}`)
-
-  it('asks for each month once, and lists earlier ones in the current month', () => {
-    expect(asked(monthly)).toEqual(['2026-11-05 400.00', '2026-12-05 400.00'])
-    expect(asked(monthly, [move('400.00', { month: '2026-11-01' })])).toEqual(['2026-12-05 400.00'])
-    expect(asked(monthly, [], '2026-11-01')).toEqual(['2026-11-05 400.00'])
-    expect(asked(monthly, [], '2026-10-01')).toEqual([])
-  })
-
-  it('asks only for what is missing, and stops at the target', () => {
-    expect(asked(monthly, [move('900.00', { month: '2026-11-01' })])).toEqual(['2026-12-05 100.00'])
-    expect(asked(monthly, [move('1000.00')])).toEqual([])
-    expect(asked({ ...monthly, keepSaving: true }, [move('1000.00', { month: '2026-11-01' })])).toEqual(['2026-12-05 400.00'])
-    expect(asked({ ...monthly, status: 'achieved' })).toEqual([])
   })
 })
 
@@ -148,16 +121,6 @@ describe('pots in the database', () => {
     expect(await kinds(trip)).toEqual(['in', 'moved', 'reduced'])
     await expect(db.exec(`select take_from_pot('${trip}', '${bank}', 1, '${trip}')`)).rejects.toThrow('Choose a different pot')
     await expect(db.exec(`select set_aside('${trip}', '${bank}', -5)`)).rejects.toThrow('Payment must be positive')
-  })
-
-  it('takes one answer for each month, which can be undone', async () => {
-    await db.exec(`select set_aside('${trip}', '${bank}', 100, '2026-12-01')`)
-    await expect(db.exec(`select set_aside('${trip}', '${bank}', 100, '2026-12-01')`)).rejects.toThrow('already answered')
-    await expect(db.exec(`select skip_pot_month('${trip}', '2026-12-01')`)).rejects.toThrow('already answered')
-    await db.exec(`select undo_pot_month('${trip}', '2026-12-01'); select skip_pot_month('${trip}', '2026-12-01')`)
-    expect([await held(trip), await kinds(trip)]).toEqual(['0.00', ['skipped']])
-    await db.exec(`select set_aside('${trip}', '${bank}', 100, '2027-01-01'); select take_from_pot('${trip}', '${bank}', 60)`)
-    await expect(db.exec(`select undo_pot_month('${trip}', '2027-01-01')`)).rejects.toThrow('The pot does not hold that much')
   })
 
   it('keeps an investment in one pot, and notes when it comes and goes', async () => {

@@ -1,22 +1,16 @@
 import type { IconName } from '../components/icons'
 import { INVESTMENT_KINDS, type Investment } from './investments'
-import { formatPaise, parsePaise } from './money'
+import { parsePaise } from './money'
 import { accountMonth, monthEnd, type AccountMovement } from './monthCards'
 import { hasEnded, nextOnDay, type RecurringRule } from './recurring'
 
-/** Money the person already has, set aside for one goal. It is a label on that money, so no balance changes. */
+/** One goal, and what is tagged with it. Tags only track progress: they are not payments or entries, and no balance changes. */
 export type Pot = {
   id: string
   name: string
   icon: IconName
   target: string
   targetDate: string
-  /** Asked about each month under To confirm. Empty when there is none. */
-  monthlyAmount: string
-  monthlyDay: number | null
-  monthlyAccountId: string | null
-  /** The first day to ask about. */
-  monthlyFrom: string
   status: 'saving' | 'achieved' | 'closed'
   /** The person chose to go on saving past the target. */
   keepSaving: boolean
@@ -27,14 +21,12 @@ export type Pot = {
 export type PotMove = {
   id: string
   potId: string
-  kind: 'in' | 'out' | 'reduced' | 'moved' | 'skipped' | 'linked' | 'unlinked'
+  kind: 'in' | 'out' | 'reduced' | 'moved' | 'linked' | 'unlinked'
   accountId: string | null
   /** Below zero when money leaves the pot. */
   amount: string
   otherPotId: string | null
   investmentName: string
-  /** The month a monthly amount was confirmed or skipped for, such as 2027-01-01. */
-  month: string
   on: string
 }
 
@@ -91,7 +83,7 @@ export function accountBalances(accounts: { id: string; openingBalance: string; 
 
 export type AccountUse = { accountId: string; balance: bigint; setAside: bigint; free: bigint; short: bigint }
 
-/** How much of an account is set aside in pots, what is free to spend, and what is missing when it holds less than that. */
+/** How much of an account is tagged with pots, what is not tagged yet, and what is missing when it holds less than that. */
 export function accountUse(accountId: string, balances: Map<string, bigint | null>, book: PotBook): AccountUse {
   const balance = balances.get(accountId) ?? 0n
   const holds = balance > 0n ? balance : 0n
@@ -132,22 +124,17 @@ export type PotPace = {
   state: 'on-track' | 'behind' | 'late'
 }
 
-const answeredMonths = (pot: Pot, book: PotBook) => new Set(book.moves.filter((move) => move.potId === pot.id && move.month).map((move) => move.month.slice(0, 7)))
-
 /**
- * How a pot with a target date is doing. With monthly amounts, of its own or going into its investments, it is on track
- * when they reach the target in time. Without any, it is compared with saving evenly since the pot was made.
+ * How a pot with a target date is doing. When its investments have monthly payments, it is on track
+ * when those reach the target in time. Without any, it is compared with saving evenly since the pot was made.
  */
-export function potPace(pot: Pot, figures: PotFigures, book: PotBook, rules: RecurringRule[], today: string): PotPace | null {
+export function potPace(pot: Pot, figures: PotFigures, rules: RecurringRule[], today: string): PotPace | null {
   if (!pot.targetDate || figures.reached || pot.status !== 'saving') return null
   if (pot.targetDate < today) return { perMonth: figures.left, state: 'late' }
   const months = BigInt(monthsLeft(today, pot.targetDate))
   const perMonth = ((figures.left + months * 100n - 1n) / (months * 100n)) * 100n
-  const answered = answeredMonths(pot, book)
-  const own = pot.monthlyAmount ? parsePaise(pot.monthlyAmount) * BigInt(dueDays(pot.monthlyDay!, pot.monthlyFrom, pot.targetDate).filter((day) => !answered.has(day.slice(0, 7))).length) : 0n
-  const invested = total(figures.holdings.filter((holding) => holding.investment.enabled).map(({ investment }) => comingIn(investment, rules, pot.targetDate, today)))
-  const planned = own + invested
-  if (planned > 0n || pot.monthlyAmount) return { perMonth, state: planned >= figures.left ? 'on-track' : 'behind' }
+  const planned = total(figures.holdings.filter((holding) => holding.investment.enabled).map(({ investment }) => comingIn(investment, rules, pot.targetDate, today)))
+  if (planned > 0n) return { perMonth, state: planned >= figures.left ? 'on-track' : 'behind' }
   const start = Date.parse(pot.createdOn)
   const length = Date.parse(pot.targetDate) - start
   const share = length > 0 ? Math.min(1, (Date.parse(today) - start) / length) : 1
@@ -161,28 +148,6 @@ function comingIn(investment: Investment, rules: RecurringRule[], by: string, to
     return total(own.map((rule) => parsePaise(rule.amount) * BigInt(dueDays(rule.dayOfMonth ?? Number(rule.startDate.slice(8, 10)), rule.startDate > today ? rule.startDate : today, rule.endDate && rule.endDate < by ? rule.endDate : by).length)))
   }
   return investment.monthlyAmount && !rules.some((rule) => rule.investmentId === investment.id) ? parsePaise(investment.monthlyAmount) * BigInt(monthsLeft(today, by)) : 0n
-}
-
-export type PotMonth = { pot: Pot; month: string; date: string; amount: string; accountId: string | null }
-
-/**
- * Monthly amounts that wait for an answer, oldest first. The current month also lists what is left from earlier ones.
- * A pot that has reached its target asks no more, unless the person chose to go on saving.
- */
-export function waitingPotMonths(book: PotBook, holdings: PotHolding[], month: string, today: string): PotMonth[] {
-  const monthKey = month.slice(0, 7)
-  return book.pots.flatMap((pot): PotMonth[] => {
-    if (pot.status !== 'saving' || !pot.monthlyAmount) return []
-    const figures = potFigures(pot, book, holdings)
-    if (figures.reached && !pot.keepSaving) return []
-    const answered = answeredMonths(pot, book)
-    const monthly = parsePaise(pot.monthlyAmount)
-    // The last one only asks for what is still missing.
-    const amount = formatPaise(!pot.keepSaving && figures.left < monthly ? figures.left : monthly)
-    return dueDays(pot.monthlyDay!, pot.monthlyFrom, monthEnd(monthKey))
-      .filter((date) => !answered.has(date.slice(0, 7)) && (date.startsWith(monthKey) || monthKey === today.slice(0, 7)))
-      .map((date) => ({ pot, month: `${date.slice(0, 7)}-01`, date, amount, accountId: pot.monthlyAccountId }))
-  }).sort((left, right) => left.date.localeCompare(right.date) || left.pot.name.localeCompare(right.pot.name))
 }
 
 /** Whether an investment's money can be out by the target date. Null when there is nothing to warn about. */

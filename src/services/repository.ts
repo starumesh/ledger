@@ -1349,7 +1349,7 @@ const PAGE = 1000
 async function listPotMoves(): Promise<PotMove[]> {
   const moves: PotMove[] = []
   for (;;) {
-    const { data, error } = await db().from('pot_moves').select('id, pot_id, kind, account_id, amount, other_pot_id, investment_name, for_month, created_at')
+    const { data, error } = await db().from('pot_moves').select('id, pot_id, kind, account_id, amount, other_pot_id, investment_name, created_at')
       .order('created_at', { ascending: false }).order('id').range(moves.length, moves.length + PAGE - 1)
     if (error) throw mapSupabaseError(error)
     moves.push(...(data ?? []).map((row): PotMove => ({
@@ -1360,7 +1360,6 @@ async function listPotMoves(): Promise<PotMove[]> {
       amount: String(row.amount),
       otherPotId: row.other_pot_id,
       investmentName: row.investment_name ?? '',
-      month: row.for_month ?? '',
       on: localDay(row.created_at),
     })))
     if ((data ?? []).length < PAGE) return moves
@@ -1369,7 +1368,7 @@ async function listPotMoves(): Promise<PotMove[]> {
 
 /** Null while savings pots cannot be stored yet. */
 export async function listPots(): Promise<PotBook | null> {
-  const { data, error } = await db().from('savings_pots').select('id, name, icon, target, target_date, monthly_amount, monthly_day, monthly_account_id, monthly_from, status, keep_saving, ended_at, created_at').order('created_at')
+  const { data, error } = await db().from('savings_pots').select('id, name, icon, target, target_date, status, keep_saving, ended_at, created_at').order('created_at')
   if (error && ['PGRST205', '42P01'].includes((error as { code?: string }).code ?? '')) {
     console.warn('Savings pots cannot be stored:', error)
     return null
@@ -1384,10 +1383,6 @@ export async function listPots(): Promise<PotBook | null> {
       icon: row.icon,
       target: String(row.target),
       targetDate: row.target_date ?? '',
-      monthlyAmount: row.monthly_amount === null ? '' : String(row.monthly_amount),
-      monthlyDay: row.monthly_day,
-      monthlyAccountId: row.monthly_account_id,
-      monthlyFrom: row.monthly_from ?? '',
       status: row.status,
       keepSaving: row.keep_saving,
       createdOn: localDay(row.created_at),
@@ -1404,10 +1399,6 @@ export async function savePot(input: Omit<Pot, 'id' | 'createdOn' | 'endedOn' | 
     icon: input.icon,
     target: input.target,
     target_date: input.targetDate || null,
-    monthly_amount: input.monthlyAmount || null,
-    monthly_day: input.monthlyAmount ? input.monthlyDay : null,
-    monthly_account_id: input.monthlyAmount ? input.monthlyAccountId : null,
-    monthly_from: input.monthlyAmount ? input.monthlyFrom : null,
     status: input.status,
     keep_saving: input.keepSaving,
   }
@@ -1430,22 +1421,14 @@ export async function deletePot(id: string): Promise<void> {
   if (error) throw mapSupabaseError(error)
 }
 
-/** Use setMoneyAside in potData.ts, which first checks that the account has the money free. */
-export async function recordSetAside(potId: string, accountId: string, amount: string, month: string): Promise<void> {
-  await call(db().rpc('set_aside', { p_pot: potId, p_account: accountId, p_amount: amount, p_month: month || null }))
+/** Use setMoneyAside in potData.ts, which first checks that the account holds the money. */
+export async function recordSetAside(potId: string, accountId: string, amount: string): Promise<void> {
+  await call(db().rpc('set_aside', { p_pot: potId, p_account: accountId, p_amount: amount }))
 }
 
 /** Takes money out of a pot, or moves it to another one when `toPotId` is given. */
 export async function takeFromPot(potId: string, accountId: string, amount: string, options: { toPotId?: string; reduced?: boolean } = {}): Promise<void> {
   await call(db().rpc('take_from_pot', { p_pot: potId, p_account: accountId, p_amount: amount, p_to: options.toPotId ?? null, p_reduced: options.reduced ?? false }))
-}
-
-export async function skipPotMonth(potId: string, month: string): Promise<void> {
-  await call(db().rpc('skip_pot_month', { p_pot: potId, p_month: month }))
-}
-
-export async function undoPotMonth(potId: string, month: string): Promise<void> {
-  await call(db().rpc('undo_pot_month', { p_pot: potId, p_month: month }))
 }
 
 /** Sets which pot investments count towards. Each one belongs to a single pot, so this takes it out of any other. */

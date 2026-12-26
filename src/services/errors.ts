@@ -50,7 +50,6 @@ export const RAISED: Record<string, string> = {
   'Statement not found': GONE,
   'The loan end date is out of range': 'Choose an end date after the first EMI, and within 50 years of it.',
   'The pot does not hold that much from this account': 'This is more than the pot holds from that account.',
-  'This month is already answered for the pot': 'You have already confirmed or skipped this month for the pot.',
   'This pot is closed': 'This pot is closed, so it can no longer be changed.',
   'Use prepay or foreclose for that payment': 'Record this as a prepayment or as closing the loan.',
 }

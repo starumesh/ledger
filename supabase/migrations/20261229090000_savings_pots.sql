@@ -1,4 +1,5 @@
--- Savings pots: money the person already has, set aside for a goal. Nothing here moves money or changes a balance.
+-- Savings pots: money and investments the person already has, tagged with a goal to track its progress.
+-- Nothing here is a payment or an entry, and no balance changes.
 -- Paste this into the Supabase SQL editor after 20261227090000_investments.sql. Running it twice is harmless.
 
 do $$
@@ -15,12 +16,6 @@ create table if not exists public.savings_pots (
   icon text not null default 'target' check (char_length(icon) between 1 and 30),
   target numeric(14,2) not null check (target > 0),
   target_date date,
-  -- The amount to ask about each month. It is only set aside once the person confirms it.
-  monthly_amount numeric(14,2) check (monthly_amount > 0),
-  monthly_day integer check (monthly_day between 1 and 31),
-  monthly_account_id uuid,
-  -- The first day to ask about.
-  monthly_from date,
   status text not null default 'saving' check (status in ('saving', 'achieved', 'closed')),
   -- True once the person chose to go on saving past the target.
   keep_saving boolean not null default false,
@@ -28,10 +23,7 @@ create table if not exists public.savings_pots (
   ended_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (id, user_id),
-  constraint pots_account_user_fk foreign key (monthly_account_id, user_id)
-    references public.financial_accounts (id, user_id) on delete set null (monthly_account_id),
-  constraint pots_monthly_complete check (monthly_amount is null or (monthly_day is not null and monthly_from is not null))
+  unique (id, user_id)
 );
 create index if not exists savings_pots_user_idx on public.savings_pots (user_id);
 
@@ -40,7 +32,7 @@ create table if not exists public.pot_moves (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles (id) on delete cascade,
   pot_id uuid not null,
-  kind text not null check (kind in ('in', 'out', 'reduced', 'moved', 'skipped', 'linked', 'unlinked')),
+  kind text not null check (kind in ('in', 'out', 'reduced', 'moved', 'linked', 'unlinked')),
   account_id uuid,
   -- Above zero when money goes into the pot, below zero when it leaves.
   amount numeric(14,2) not null default 0,
@@ -48,10 +40,7 @@ create table if not exists public.pot_moves (
   other_pot_id uuid,
   -- Kept as text, so that the history still reads well after the investment is gone.
   investment_name text,
-  -- The first day of the month that a monthly amount was confirmed or skipped for.
-  for_month date check (extract(day from for_month) = 1),
   created_at timestamptz not null default clock_timestamp(),
-  unique (pot_id, for_month),
   constraint pot_moves_pot_user_fk foreign key (pot_id, user_id) references public.savings_pots (id, user_id) on delete cascade,
   constraint pot_moves_other_user_fk foreign key (other_pot_id, user_id)
     references public.savings_pots (id, user_id) on delete set null (other_pot_id),
@@ -73,6 +62,17 @@ for each row execute function public.touch_updated_at();
 drop trigger if exists pot_moves_user on public.pot_moves;
 create trigger pot_moves_user before insert on public.pot_moves
 for each row execute function public.set_user_id();
+
+-- An earlier version of this file also had monthly amounts. These lines clear them where it was run, and do nothing otherwise.
+drop function if exists public.skip_pot_month(uuid, date);
+drop function if exists public.undo_pot_month(uuid, date);
+drop function if exists public.set_aside(uuid, uuid, numeric, date);
+delete from public.pot_moves where kind = 'skipped';
+alter table public.pot_moves drop constraint if exists pot_moves_kind_check;
+alter table public.pot_moves add constraint pot_moves_kind_check check (kind in ('in', 'out', 'reduced', 'moved', 'linked', 'unlinked'));
+alter table public.pot_moves drop column if exists for_month;
+alter table public.savings_pots
+  drop column if exists monthly_amount, drop column if exists monthly_day, drop column if exists monthly_account_id, drop column if exists monthly_from;
 
 alter table public.savings_pots enable row level security;
 alter table public.savings_pots force row level security;
@@ -141,8 +141,8 @@ begin
 end;
 $fn$;
 
--- Sets money aside. The app checks that the account has it free, because an account's balance is worked out there.
-create or replace function public.set_aside(p_pot uuid, p_account uuid, p_amount numeric, p_month date default null)
+-- Tags money with a pot. The app checks that the account holds it, because an account's balance is worked out there.
+create or replace function public.set_aside(p_pot uuid, p_account uuid, p_amount numeric)
 returns void
 language plpgsql
 security invoker
@@ -153,10 +153,7 @@ begin
   if p_amount is null or p_amount <= 0 then
     raise exception 'Payment must be positive';
   end if;
-  if exists (select 1 from public.pot_moves where pot_id = p_pot and for_month = p_month) then
-    raise exception 'This month is already answered for the pot';
-  end if;
-  insert into public.pot_moves (pot_id, kind, account_id, amount, for_month) values (p_pot, 'in', p_account, p_amount, p_month);
+  insert into public.pot_moves (pot_id, kind, account_id, amount) values (p_pot, 'in', p_account, p_amount);
 end;
 $fn$;
 
@@ -193,43 +190,6 @@ begin
 end;
 $fn$;
 
-create or replace function public.skip_pot_month(p_pot uuid, p_month date)
-returns void
-language plpgsql
-security invoker
-set search_path = public
-as $fn$
-begin
-  perform public.lock_pot(p_pot);
-  if exists (select 1 from public.pot_moves where pot_id = p_pot and for_month = p_month) then
-    raise exception 'This month is already answered for the pot';
-  end if;
-  insert into public.pot_moves (pot_id, kind, for_month) values (p_pot, 'skipped', p_month);
-end;
-$fn$;
-
--- Takes back the answer for a month, so that the app asks again.
-create or replace function public.undo_pot_month(p_pot uuid, p_month date)
-returns void
-language plpgsql
-security invoker
-set search_path = public
-as $fn$
-declare
-  v_move public.pot_moves%rowtype;
-begin
-  perform public.lock_pot(p_pot);
-  select * into v_move from public.pot_moves where pot_id = p_pot and for_month = p_month;
-  if not found then
-    return;
-  end if;
-  if v_move.amount > 0 and v_move.amount > (select sum(amount) from public.pot_moves where pot_id = p_pot and account_id = v_move.account_id) then
-    raise exception 'The pot does not hold that much from this account';
-  end if;
-  delete from public.pot_moves where id = v_move.id;
-end;
-$fn$;
-
 -- Frees everything in a pot and keeps its history.
 create or replace function public.close_pot(p_pot uuid)
 returns void
@@ -247,9 +207,9 @@ begin
 end;
 $fn$;
 
-revoke all on function public.lock_pot(uuid), public.set_aside(uuid, uuid, numeric, date), public.take_from_pot(uuid, uuid, numeric, uuid, boolean),
-  public.skip_pot_month(uuid, date), public.undo_pot_month(uuid, date), public.close_pot(uuid) from public, anon;
-grant execute on function public.lock_pot(uuid), public.set_aside(uuid, uuid, numeric, date), public.take_from_pot(uuid, uuid, numeric, uuid, boolean),
-  public.skip_pot_month(uuid, date), public.undo_pot_month(uuid, date), public.close_pot(uuid) to authenticated;
+revoke all on function public.lock_pot(uuid), public.set_aside(uuid, uuid, numeric), public.take_from_pot(uuid, uuid, numeric, uuid, boolean),
+  public.close_pot(uuid) from public, anon;
+grant execute on function public.lock_pot(uuid), public.set_aside(uuid, uuid, numeric), public.take_from_pot(uuid, uuid, numeric, uuid, boolean),
+  public.close_pot(uuid) to authenticated;
 
 notify pgrst, 'reload schema';

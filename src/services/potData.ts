@@ -20,11 +20,11 @@ export async function loadPotData(): Promise<PotData | null> {
   return { book, accounts, balances: accountBalances(accounts, [...movements, ...statementMovements(uploads ?? [], movements, accounts)], todayIso()) }
 }
 
-/** Sets money aside, after checking against the latest figures that the account has it free. */
-export async function setMoneyAside(potId: string, accountId: string, amount: string, month = ''): Promise<void> {
+/** Tags money with a pot, after checking against the latest figures that the account holds it. */
+export async function setMoneyAside(potId: string, accountId: string, amount: string): Promise<void> {
   const latest = await loadPotData()
   if (!latest || parsePaise(amount) > accountUse(accountId, latest.balances, latest.book).free) {
-    throw new AppError('That account does not have this much free to spend. Choose a smaller amount or another account.')
+    throw new AppError('That account does not have this much left to add. Choose a smaller amount or another account.')
   }
-  await api.recordSetAside(potId, accountId, amount, month)
+  await api.recordSetAside(potId, accountId, amount)
 }

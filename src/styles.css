@@ -570,10 +570,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .pot-start > div { flex: 1; }
 .pot-start strong { font-weight: 600; }
 .pot-start p { margin: 2px 0 0; font-size: 14px; }
-.pot-free { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0 0 14px; }
-.pot-free dt { color: var(--muted); font-size: 13.5px; }
-.pot-free dd { margin: 0; font-weight: 600; }
-.pot-free small { color: var(--muted); font-size: 13px; font-weight: 500; }
 .pot-card header { gap: 12px; }
 .pot-bar { height: 8px; margin-top: 10px; overflow: hidden; background: var(--tint); border-radius: 4px; }
 .pot-bar i { display: block; height: 100%; background: var(--positive); border-radius: 4px; }
@@ -603,7 +599,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .pot-history ul { margin-top: 6px; }
 .pot-closed { margin-top: 16px; }
 .pot-short { margin: 0 0 14px; padding: 14px 18px; background: var(--pending-bg); border-radius: var(--radius); }
-.ledger-home .pot-short { margin: 18px 0 0; }
 .pot-short h3 { margin: 0; color: var(--pending); font-size: 16px; }
 .pot-short p { margin: 3px 0 0; color: var(--ink); font-size: 14px; }
 .pot-short ul { margin-top: 8px; }
@@ -802,8 +797,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .pot-start { flex-wrap: wrap; }
   .pot-start > div { flex: 1 0 70%; }
   .pot-start .btn { width: 100%; }
-  .pot-free { display: grid; gap: 8px; }
-  .auth-wrap { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .auth-wrap { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .auth-aside { gap: 18px; padding: 24px; }
   .auth-aside ul { display: none; }
   .auth-tagline { margin: 0; font-size: 25px; }
