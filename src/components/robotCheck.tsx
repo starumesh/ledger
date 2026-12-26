@@ -45,7 +45,7 @@ export function RobotCheck({ onToken }: { onToken: (token: string) => void }) {
       turnstile = loaded
       widget = loaded.render(box.current, {
         sitekey: SITE_KEY,
-        theme: 'light',
+        theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
         size: 'flexible',
         callback: (token: string) => { setFailed(false); tell.current(token) },
         'expired-callback': () => tell.current(''),
