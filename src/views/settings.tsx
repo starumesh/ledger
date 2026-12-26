@@ -6,6 +6,7 @@ import { formatDate, parseNonNegativeAmount, parsePositiveAmount } from '../lib/
 import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } from '../services/repository'
 import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
+import { savedLimit } from '../domain/cardHealth'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
 import type { RecurringRule } from '../domain/recurring'
@@ -363,6 +364,7 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
   const [cardBank, setCardBank] = useState('')
   const [cardBill, setCardBill] = useState('1')
   const [cardDue, setCardDue] = useState('1')
+  const [cardLimit, setCardLimit] = useState('')
   const [editCard, setEditCard] = useState('')
   const [personName, setPersonName] = useState('')
   const [editPerson, setEditPerson] = useState('')
@@ -375,12 +377,21 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
   const [addingCard, setAddingCard] = useState(false)
   const [addingLoan, setAddingLoan] = useState(false)
   const fail = (err: unknown) => onError(blockedDelete(err))
+  /** The limit can be left blank. It is then saved as zero, which stands for not entered. */
+  const saveCard = (card?: CardRow) => {
+    const creditLimit = parseNonNegativeAmount(cardLimit.replace(/[,\s]/g, ''))
+    if (!creditLimit) { onError('Enter a valid credit limit, or leave it blank.'); return }
+    onError('')
+    api.saveCard({ id: card?.id, name: cardName, bank: cardBank, creditLimit, billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: card?.enabled ?? true })
+      .then(async () => { if (card) setEditCard(''); else setAddingCard(false); onCards(await api.listCards()); onInfo(card ? 'Card updated.' : 'Card added.') })
+      .catch(fail)
+  }
   return (
     <div className="settings-directory">
       <h3>Cards <span>{cards.length}</span></h3>
       <div className="ledger-table">
         <table>
-          <thead><tr><th>Name</th><th>Bank</th><th>Bill day</th><th>Due day</th><th className="actions-head"></th></tr></thead>
+          <thead><tr><th>Name</th><th>Bank</th><th>Bill day</th><th>Due day</th><th>Limit</th><th className="actions-head"></th></tr></thead>
           <tbody>
             {cards.map((card) => (
               <tr key={card.id}>
@@ -388,11 +399,12 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
                 <td>{editCard === card.id ? <input className="inline-input" aria-label="Bank" value={cardBank} onChange={(event) => setCardBank(event.target.value)} /> : (card.bank === card.name ? '—' : card.bank)}</td>
                 <td>{editCard === card.id ? <input className="inline-input" aria-label="Bill day" inputMode="numeric" value={cardBill} onChange={(event) => setCardBill(event.target.value)} /> : card.billingDay}</td>
                 <td>{editCard === card.id ? <input className="inline-input" aria-label="Due day" inputMode="numeric" value={cardDue} onChange={(event) => setCardDue(event.target.value)} /> : card.dueDay}</td>
+                <td>{editCard === card.id ? <input className="inline-input" aria-label="Credit limit" inputMode="decimal" placeholder="Optional" value={cardLimit} onChange={(event) => setCardLimit(event.target.value)} /> : savedLimit(card.creditLimit) === null ? '—' : money(card.creditLimit)}</td>
                 <td>
                   <div className="row-actions">
                     {editCard === card.id
-                      ? <button type="button" className="edit-icon" aria-label="Save card" onClick={() => api.saveCard({ id: card.id, name: cardName, bank: cardBank, creditLimit: card.creditLimit, billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: card.enabled }).then(async () => { setEditCard(''); onCards(await api.listCards()); onInfo('Card updated.') }).catch(fail)}><Icon name="check" size={18} /></button>
-                      : <Pencil label="Edit card" onClick={() => { setEditCard(card.id); setCardName(card.name); setCardBank(card.bank === card.name ? '' : card.bank); setCardBill(String(card.billingDay)); setCardDue(String(card.dueDay)) }} />}
+                      ? <button type="button" className="edit-icon" aria-label="Save card" onClick={() => saveCard(card)}><Icon name="check" size={18} /></button>
+                      : <Pencil label="Edit card" onClick={() => { setEditCard(card.id); setCardName(card.name); setCardBank(card.bank === card.name ? '' : card.bank); setCardBill(String(card.billingDay)); setCardDue(String(card.dueDay)); setCardLimit(savedLimit(card.creditLimit) === null ? '' : card.creditLimit) }} />}
                     <Trash label="Delete card" confirm={confirm === card.id} onAsk={() => onConfirm(card.id)} onConfirm={() => api.deleteCard(card.id).then(async () => { onConfirm(''); onCards(await api.listCards()); onInfo('Card deleted.') }).catch(fail)} />
                   </div>
                 </td>
@@ -404,15 +416,16 @@ function Directory({ money, cards, loans, people, confirm, onConfirm, onError, o
                 <td><input className="inline-input" aria-label="Bank" value={cardBank} onChange={(event) => setCardBank(event.target.value)} /></td>
                 <td><input className="inline-input" aria-label="Bill day" inputMode="numeric" value={cardBill} onChange={(event) => setCardBill(event.target.value)} /></td>
                 <td><input className="inline-input" aria-label="Due day" inputMode="numeric" value={cardDue} onChange={(event) => setCardDue(event.target.value)} /></td>
+                <td><input className="inline-input" aria-label="Credit limit" inputMode="decimal" placeholder="Optional" value={cardLimit} onChange={(event) => setCardLimit(event.target.value)} /></td>
                 <td>
                   <div className="row-actions">
-                    <button type="button" className="edit-icon" aria-label="Save card" onClick={() => api.saveCard({ name: cardName, bank: cardBank, creditLimit: '0.00', billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: true }).then(async () => { setAddingCard(false); setCardName(''); setCardBank(''); setCardBill('1'); setCardDue('1'); onCards(await api.listCards()); onInfo('Card added.') }).catch(fail)}><Icon name="check" size={18} /></button>
+                    <button type="button" className="edit-icon" aria-label="Save card" onClick={() => saveCard()}><Icon name="check" size={18} /></button>
                     <button type="button" className="edit-icon" aria-label="Cancel" onClick={() => setAddingCard(false)}><Icon name="close" size={18} /></button>
                   </div>
                 </td>
               </tr>
             )}
-            <tr><td colSpan={5}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setEditCard(''); setCardName(''); setCardBank(''); setCardBill('1'); setCardDue('1') }}><Icon name="plus" size={18} />Add card</button></td></tr>
+            <tr><td colSpan={6}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setEditCard(''); setCardName(''); setCardBank(''); setCardBill('1'); setCardDue('1'); setCardLimit('') }}><Icon name="plus" size={18} />Add card</button></td></tr>
           </tbody>
         </table>
       </div>

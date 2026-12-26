@@ -9,7 +9,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `profiles` | Username, email copy, display name, currency (INR), timezone (`Asia/Kolkata`). No password column. |
 | `categories` | Income and expense categories. System rows can be disabled, not deleted. |
 | `financial_accounts` | Cash, bank, and UPI accounts with an opening balance on an opening date. |
-| `credit_cards` | Limit, statement day, due day. |
+| `credit_cards` | Limit (0 means not entered), statement day, due day. |
 | `card_statements` | A bill: statement date, due date, total due, minimum due. |
 | `card_statement_payments` | Cash paid toward a statement. Not an expense. |
 | `expenses` | One-time or generated bills, including card purchases. |
