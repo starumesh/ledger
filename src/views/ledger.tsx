@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetSta
 import { AppError, plainError } from '../services/errors'
 import { NEW_INVESTMENT, canonicalType, defaultStatus, emptyDraft, entryOptions, investmentEntry, resolveType, validateEntry, visibleFields, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../domain/ledger'
 import { closingShown, nextClosing, type Closing } from '../domain/closing'
-import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
+import { cardBillsDue, cardCycle, cardPurchaseBalances, expenseInMonth, paymentsByCard, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { Banner, Button, Field, FormError, KindIcon, MonthNavigator } from '../components/ui'
 import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Icon, kindIcon } from '../components/icons'
@@ -12,6 +12,8 @@ import { statementMovements, withCardStatements, type StatementUpload } from '..
 import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
 import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, whereToManage, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
 import { ConfirmList } from './confirmList'
+import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
+import { EmiPaymentSheet, useNewDay, type Reminders } from './reminders'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
@@ -93,7 +95,7 @@ type DeckItem =
 
 const BILLS_SHOWN = 4
 
-export function Ledger({ month, onMonth, closing, onClosing, name, currency, money }: { month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, currency, money }: { paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
   const [report, setReport] = useState<Report | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
   const [deck, setDeck] = useState<DeckItem[]>([])
@@ -136,6 +138,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   const [uploads, setUploads] = useState<StatementUpload[] | null>(null)
   const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
 
+  const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
   const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
 
@@ -176,7 +179,8 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       api.listStatementUploads(),
       loadInvestments(),
       api.listRecurringMarks(),
-    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks]) => {
+      api.listUnpaidEmis(addDays(todayIso(), REMINDER_DAYS)),
+    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks, unpaidEmis]) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
       onClosing((current) => nextClosing(current, month, nextReport, asked))
@@ -200,6 +204,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
       setWaiting(nextMarks ? waitingEntries(expenses, income, nextMarks, held?.links, month, todayIso()) : [])
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
       setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
+      onReminders(widgetShown(nextWidgets, 'reminders') ? dueReminders({ purchases: billed, cardPayments, cards: nextCards, emis: unpaidEmis, today: todayIso() }) : 'off')
       setUploads(nextUploads)
       setEntered({ expenses, movements, cardPayments })
     }).catch((err) => {
@@ -220,6 +225,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
   }, [columns])
 
   useEffect(() => { void load() }, [month])
+  useNewDay(() => void load())
 
   const saveOpening = async () => {
     const amount = openingDraft.trim()
@@ -254,7 +260,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
         setConfirmKey(null)
         return
       }
-      if (open || uploading || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (open || uploading || payingEmi || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         setDraft(emptyDraft('Expense', todayIso()))
@@ -267,7 +273,7 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, uploading])
+  }, [open, uploading, payingEmi])
 
   const beginInline = (line: Line) => {
     if (!line.edit) return
@@ -287,6 +293,25 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
     setRepeatUntil('')
     setOpen(true)
   }
+
+  /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
+  const payReminder = (reminder: Reminder) => {
+    setOpen(false)
+    setPayingEmi(null)
+    setUploading(false)
+    if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
+    const card = cards.find((item) => item.id === reminder.cardId)
+    setDraft({ ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.name ?? '', bank: card?.bank ?? '', account: accounts.find((account) => account.enabled)?.id ?? '' })
+    setEditing(null)
+    setFormErrors([])
+    setOpen(true)
+  }
+  // A reminder picked under the bell on another screen waits here until the cards and accounts are in.
+  useEffect(() => {
+    if (!paying || !lines) return
+    payReminder(paying)
+    onPaying()
+  }, [paying, lines])
 
   const options = entryOptions(categories)
   /** A type picked from the list brings its flow. A typed one takes the flow of the option it names, if any. */
@@ -614,6 +639,17 @@ export function Ledger({ month, onMonth, closing, onClosing, name, currency, mon
             setNotice({ text: saved.text, undo: saved.undo })
             if (saved.month === month) void load()
             else onMonth(saved.month)
+          }}
+        />
+      )}
+      {payingEmi && (
+        <EmiPaymentSheet
+          emi={payingEmi.emi} name={payingEmi.name} accounts={accounts} currency={currency}
+          onClose={() => setPayingEmi(null)}
+          onSaved={(saved) => {
+            setPayingEmi(null)
+            setNotice(saved)
+            void load()
           }}
         />
       )}
@@ -1136,13 +1172,6 @@ function LedgerSkeleton() {
       <i />
     </div>
   )
-}
-
-function paymentsByCard(statements: { id: string; cardId: string }[], payments: { statementId: string; amount: string; paymentDate: string }[]): CardPayment[] {
-  return payments.flatMap((payment) => {
-    const cardId = statements.find((item) => item.id === payment.statementId)?.cardId
-    return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
-  })
 }
 
 /** Whatever is due comes first, soonest date first, then the other cards and loans, then accounts. */
