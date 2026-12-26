@@ -8,10 +8,12 @@ import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Icon, kindIcon } from '../components/icons'
 import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
+import { cardHealth } from '../domain/cardHealth'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
 import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
 import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from './reminders'
+import { CardHealthSheet } from './cardHealth'
 import { StatementSheet } from './statementSheet'
 import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso, greeting } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
@@ -37,6 +39,8 @@ type Line = {
   locked: string | null
   draft: EntryDraft
   incomeRecord?: IncomeRow
+  /** The card whose bill this line is. */
+  billCard?: string
   /** The uploaded statement this line comes from. */
   upload?: string
   /** Amounts shown with the description, kept apart so that they can be hidden. */
@@ -128,6 +132,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const [entered, setEntered] = useState<{ expenses: ExpenseRow[]; movements: AccountMovement[]; cardPayments: CardPayment[] }>({ expenses: [], movements: [], cardPayments: [] })
 
   const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
+  /** The card whose health is open. */
+  const [healthOf, setHealthOf] = useState<string | null>(null)
   const [calculating, setCalculating] = useState(false)
   const newestLoad = useRef(0)
 
@@ -234,7 +240,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         setConfirmKey(null)
         return
       }
-      if (open || uploading || payingEmi || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (open || uploading || payingEmi || healthOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         setDraft(emptyDraft('Expense', todayIso()))
@@ -245,7 +251,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, uploading, payingEmi])
+  }, [open, uploading, payingEmi, healthOf])
 
   const beginInline = (line: Line) => {
     if (!line.edit) return
@@ -266,6 +272,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const payReminder = (reminder: Reminder) => {
     setOpen(false)
     setPayingEmi(null)
+    setHealthOf(null)
     setUploading(false)
     if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
     const card = cards.find((item) => item.id === reminder.cardId)
@@ -410,7 +417,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const activeFilter = FILTERS.find((item) => item.id === filter) ?? FILTERS[0]
   const shown = (lines ?? []).filter((line) => activeFilter.test(line) && (!query || [line.type, line.description, line.person, line.who, line.amount, ...(line.figures ?? []).map((figure) => figure.amount)].some((text) => text.toLowerCase().includes(query))))
   const bills = (lines ?? []).filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
-  const tools = (line: Line) => <RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void removeLine(line)} />
+  const tools = (line: Line) => <RowTools line={line} confirming={confirmKey === line.key} busy={inlineBusy} onHealth={line.billCard ? () => setHealthOf(line.billCard ?? null) : undefined} onEdit={() => beginInline(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void removeLine(line)} />
   const showActivity = (nextFilter: Filter, nextSearch: string) => {
     setFilter(nextFilter)
     setSearch(nextSearch)
@@ -422,10 +429,11 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const deckShows = { card: shows('cards'), loan: shows('emi'), account: shows('accounts') }
   const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
     const entries = () => showActivity('all', item.source.name)
-    if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} onEntries={entries} /> }
+    if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} /> }
     if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
     return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
   })
+  const healthCard = cards.find((card) => card.id === healthOf)
   const described = (line: Line) => [line.description, ...(line.figures ?? []).map((figure) => `${figure.label} ${money(figure.amount)}`)].filter(Boolean).join(' · ')
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
 
@@ -569,6 +577,12 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
             if (saved.month === month) void load()
             else onMonth(saved.month)
           }}
+        />
+      )}
+      {healthCard && (
+        <CardHealthSheet
+          name={healthCard.name} month={month} money={money} onClose={() => setHealthOf(null)}
+          health={cardHealth({ card: healthCard, purchases: withCardStatements(entered.expenses, uploads ?? []), payments: entered.cardPayments, uploads: uploads ?? [], monthKey: month.slice(0, 7), today: todayIso() })}
         />
       )}
       {payingEmi && (
@@ -749,7 +763,7 @@ function canDelete(line: Line): boolean {
   return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-')
 }
 
-function RowTools({ line, confirming, busy, onEdit, onAsk, onCancel, onConfirm }: { line: Line; confirming: boolean; busy: boolean; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
+function RowTools({ line, confirming, busy, onHealth, onEdit, onAsk, onCancel, onConfirm }: { line: Line; confirming: boolean; busy: boolean; onHealth?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
   if (confirming) {
     return (
       <div className="row-actions">
@@ -760,6 +774,7 @@ function RowTools({ line, confirming, busy, onEdit, onAsk, onCancel, onConfirm }
   }
   return (
     <div className="row-actions">
+      {onHealth && <button type="button" className="edit-icon" aria-label={`Card health for ${line.who}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button>}
       {line.edit && <button type="button" className="edit-icon" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="edit" size={18} /></button>}
       {canDelete(line) && <button type="button" className="edit-icon" aria-label="Delete" title="Delete" onClick={onAsk}><Icon name="trash" size={18} /></button>}
     </div>
@@ -1015,14 +1030,14 @@ function pendingDues(lines: Line[]): number {
   return lines.reduce((sum, line) => sum + stillToPay(line), 0)
 }
 
-function CreditCardFace({ card, figures, money, onEntries }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; onEntries: () => void }) {
+function CreditCardFace({ card, figures, money, onEntries, onHealth }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; onEntries: () => void; onHealth: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
   const note = figures.due > 0n
     ? `${dueHint(figures.dueDate)}${figures.due < figures.billed ? `, part paid of ${money(figures.billed)}` : ''}`
     : figures.billed > 0n ? 'Bill paid' : 'No bill due this month'
   return (
     <>
-      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}</span></div><button type="button" className="deck-info" aria-label={`Card health for ${card.name}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main"><span>Due this month</span><b>{money(figures.due)}</b><em className={late ? 'is-late' : ''}>{note}</em></div>
       <dl>
         <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
@@ -1130,6 +1145,7 @@ function buildLines(month: string, expenses: ExpenseRow[], billed: CardPurchase[
       edit: null,
       locked: 'This is the unpaid total of the card purchases on this bill.',
       draft: emptyDraft('Card bill payment', bill.dueDate),
+      billCard: bill.cardId,
       upload: upload?.id,
       figures: upload?.kind === 'card' && upload.outstanding ? [{ label: 'Outstanding', amount: upload.outstanding }] : undefined,
     })
