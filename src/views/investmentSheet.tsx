@@ -68,8 +68,7 @@ async function saveSource(id: string, input: { kind: InvestmentKind; name: strin
   if (source !== 'pay') return
   const type = INVESTMENT_KINDS.find((item) => item.id === input.kind)!.entry
   const category = (await api.listCategories()).find((item) => item.kind === 'expense' && item.name.trim().toLowerCase() === type.toLowerCase())
-  const expense = await api.saveExpense({ name: type, categoryId: category?.id ?? null, accountId: pay.account, cardId: null, amount: pay.amount, paymentMethod: 'bank', billingDate: pay.date, dueDate: pay.date, notes: input.name.trim(), investmentId: id, investmentIncluded: true })
-  await api.payExpense(expense, pay.amount, pay.date, pay.account)
+  await api.saveExpense({ name: type, categoryId: category?.id ?? null, accountId: pay.account, cardId: null, amount: pay.amount, paymentMethod: 'bank', billingDate: pay.date, dueDate: pay.date, notes: input.name.trim(), investmentId: id, investmentIncluded: true, paid: { on: pay.date, accountId: pay.account } })
 }
 
 export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, holdings, accounts, cards, canChoose, money, onClose, onSaved }: {
