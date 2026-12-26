@@ -120,6 +120,15 @@ Two people can link and share chosen items. It needs the recurring entries and s
 
 The access rules are in `SECURITY.md`.
 
+## Recording payments
+
+Every function that records a payment locks what is being paid first, so a second payment sent at the same moment sees what is really left and is refused if that is too little.
+
+- `save_expense(p_id, p_new, p_entry, p_paid_on, p_account_id)` saves an expense and pays what is left of it in one step. The app picks the id of a new expense once, so trying again after a lost connection does not add it twice.
+- `pay_card_bill(p_id, p_card_id, p_amount, p_date, p_account_id)` records a card bill payment, with an id used the same way.
+
+A request returns at most 1,000 rows. Lists that keep growing are read with `everyRow` in `src/services/repository.ts`, which asks until it has them all.
+
 ## Analytics
 
 The screen chooses a start and end date:

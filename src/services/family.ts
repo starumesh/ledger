@@ -1,6 +1,6 @@
 import type { FamilyItem, FamilyStatus, Share, ShareKind } from '../domain/family'
 import { mapSupabaseError } from './errors'
-import { call, db } from './repository'
+import { call, db, everyRow } from './repository'
 
 const COLUMNS: Record<ShareKind, string> = { account: 'account_id', card: 'card_id', loan: 'loan_id', pot: 'pot_id', bill: 'rule_id' }
 
@@ -73,7 +73,7 @@ export async function removeShare(id: string): Promise<void> {
 
 /** Who added each entry that the owner did not add, by the entry's line in the ledger. Empty while sharing cannot be stored yet. */
 export async function listAddedBy(): Promise<Map<string, string>> {
-  const [expenses, income] = await Promise.all((['expenses', 'income_entries'] as const).map((table) => db().from(table).select('id, added_by_name').not('added_by_name', 'is', null)))
+  const [expenses, income] = await Promise.all((['expenses', 'income_entries'] as const).map((table) => everyRow<{ id: string; added_by_name: string }>(() => db().from(table).select('id, added_by_name').not('added_by_name', 'is', null))))
   if (expenses.error || income.error) {
     console.warn('Who added an entry could not be read:', expenses.error ?? income.error)
     return new Map()

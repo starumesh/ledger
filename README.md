@@ -36,7 +36,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs Vitest, including an in-process Postgres check of the migrations. It does not call a hosted Supabase project.
+`npm test` runs Vitest, including an in-process Postgres check of the migrations. It does not call a hosted Supabase project. The same tests run on every pull request and before each publish.
 
 ## GitHub Pages deployment
 
