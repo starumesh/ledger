@@ -85,6 +85,16 @@ The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule
 - Rules that belong to an investment, or have an investment type, are set up in the investment itself on the Investments screen. A closed or deleted investment stops adding entries.
 - Loan EMIs come from `loan_installments`, not from rules. `set_loan_end` trims the unpaid schedule or carries it on to a new end date.
 
+## Savings pots
+
+A pot labels money the person already has. No balance, report, Wealth or net worth figure reads these tables, so nothing is counted twice. `src/domain/pots.ts` works out the figures:
+
+- What a pot holds from an account is the sum of its `pot_moves`. A linked investment (`investments.pot_id`) adds its latest value while it is still held.
+- An account is free to spend by its balance today less everything set aside from it. The app checks this before it sets money aside, because the balance is worked out there. The database checks that a pot never gives out more than it holds.
+- An account that later holds less than what is set aside from it is short, and the app asks which pot to reduce.
+- A monthly amount is a question, not an entry. `pot_moves.for_month` records that a month was confirmed or skipped, one answer for each month.
+- `close_pot` frees the money and the investments and keeps the history. Deleting a pot removes its history too.
+
 ## Analytics
 
 The screen chooses a start and end date:

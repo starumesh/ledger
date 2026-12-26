@@ -9,9 +9,12 @@ import { Icon, kindIcon } from '../components/icons'
 import { accountMonth, accountMovements, balanceDate, cardMonth, loanMonth, type AccountMonth, type AccountMovement, type CardMonth, type LoanMonth } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
-import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
+import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, holdingFigures, investmentEntries, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
 import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, whereToManage, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
+import { accountBalances, accountUse, waitingPotMonths, type AccountUse, type Pot, type PotBook, type PotHolding, type PotMonth } from '../domain/pots'
 import { ConfirmList } from './confirmList'
+import { PotShortfalls } from './pots'
+import { SetAsideSheet } from './potSheets'
 import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from './reminders'
 import { StatementSheet } from './statementSheet'
@@ -20,6 +23,7 @@ import { widgetShown } from '../domain/widgets'
 import type { Widgets } from '../services/repository'
 import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report } from '../services/repository'
 import * as api from '../services/repository'
+import { setMoneyAside, type PotData } from '../services/potData'
 
 type EditTarget = { table: 'expense' | 'income' | 'receivable'; id: string; amountPaid: string } | { table: 'card-payment'; id: string }
 
@@ -130,6 +134,9 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   /** Null while recurring entries cannot be stored yet. */
   const [marks, setMarks] = useState<RecurringMarks | null>(null)
   const [waiting, setWaiting] = useState<WaitingEntry[]>([])
+  /** Null while pots cannot be stored or read. */
+  const [pots, setPots] = useState<(PotData & { holdings: PotHolding[] }) | null>(null)
+  const [potMonth, setPotMonth] = useState<PotMonth | null>(null)
   const [repeat, setRepeat] = useState(false)
   const [repeatUntil, setRepeatUntil] = useState('')
   /** The day this month's recurring entries were last added, so that it is done once a day and not on every load. */
@@ -180,7 +187,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       loadInvestments(),
       api.listRecurringMarks(),
       api.listUnpaidEmis(addDays(todayIso(), REMINDER_DAYS)),
-    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks, unpaidEmis]) => {
+      loadPots(),
+    ])).then(([nextReport, expenses, income, emis, receivables, nextCards, nextLoans, nextCategories, nextAccounts, statements, payments, savedPeople, monthOpening, expensePayments, loanPayments, repayments, nextWidgets, nextUploads, held, nextMarks, unpaidEmis, nextPots]) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
       onClosing((current) => nextClosing(current, month, nextReport, asked))
@@ -202,8 +210,11 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       setLines(buildLines(month, expenses, billed, saved, income, emis, receivables, nextCards, nextLoans, statements, payments, nextAccounts, held?.links, nextMarks))
       setMarks(nextMarks)
       setWaiting(nextMarks ? waitingEntries(expenses, income, nextMarks, held?.links, month, todayIso()) : [])
+      const intoHoldings = held ? investmentEntries(expenses, income, expensePayments, held.links).movements : []
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments })
-      setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, [...movements, ...statementMovements(saved, movements, nextAccounts)]))
+      const allMovements = [...movements, ...statementMovements(saved, movements, nextAccounts)]
+      setDeck(buildDeck(month, nextCards, nextLoans, nextAccounts, billed, emis, cardPayments, allMovements))
+      setPots(nextPots && { book: nextPots, balances: accountBalances(nextAccounts, allMovements, todayIso()), holdings: (held?.investments ?? []).map((investment) => ({ investment, value: holdingFigures(investment, intoHoldings).value })) })
       onReminders(widgetShown(nextWidgets, 'reminders') ? dueReminders({ purchases: billed, cardPayments, cards: nextCards, emis: unpaidEmis, today: todayIso() }) : 'off')
       setUploads(nextUploads)
       setEntered({ expenses, movements, cardPayments })
@@ -260,7 +271,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         setConfirmKey(null)
         return
       }
-      if (open || uploading || payingEmi || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (open || uploading || payingEmi || potMonth || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         setDraft(emptyDraft('Expense', todayIso()))
@@ -273,7 +284,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, uploading, payingEmi])
+  }, [open, uploading, payingEmi, potMonth])
 
   const beginInline = (line: Line) => {
     if (!line.edit) return
@@ -332,7 +343,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   }
 
   /** Runs a status change from the list, then offers to undo it. */
-  const changeStatus = async (key: string, change: () => Promise<{ text: string; undo: () => Promise<void> } | null>) => {
+  const changeStatus = async (key: string, change: () => Promise<{ text: string; undo?: () => Promise<void> } | null>) => {
     if (statusBusyKey) return
     setStatusBusyKey(key)
     setError('')
@@ -434,6 +445,29 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     })
   }
 
+  const confirmPotMonth = ({ pot, month: potFor, amount, accountId }: PotMonth) => {
+    void changeStatus(`pot-${pot.id}-${potFor}`, async () => {
+      const account = accounts.find((item) => item.id === accountId && item.enabled)
+      if (!account) throw new AppError(`Choose the account for ${pot.name} with Edit.`)
+      await setMoneyAside(pot.id, account.id, amount, potFor)
+      return { text: `${money(amount)} from ${account.name} set aside for ${pot.name}.`, undo: () => api.undoPotMonth(pot.id, potFor) }
+    })
+  }
+
+  const skipPotMonth = ({ pot, month: potFor }: PotMonth) => {
+    void changeStatus(`pot-${pot.id}-${potFor}`, async () => {
+      await api.skipPotMonth(pot.id, potFor)
+      return { text: `${pot.name} skipped for ${monthLabel(potFor)}.`, undo: () => api.undoPotMonth(pot.id, potFor) }
+    })
+  }
+
+  const reducePot = (pot: Pot, accountId: string, amount: string) => {
+    void changeStatus(`pot-${pot.id}`, async () => {
+      await api.takeFromPot(pot.id, accountId, amount, { reduced: true })
+      return { text: `${pot.name} reduced by ${money(amount)}.` }
+    })
+  }
+
   const editWaiting = (entry: WaitingEntry) => {
     const line = lines?.find((item) => item.key === `${entry.table}-${entry.id}`)
     if (line) beginInline(line)
@@ -489,12 +523,14 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const hasDueCards = deck.some((item) => item.kind !== 'account' && item.month.due > 0n)
   const paise = (value: bigint) => money(formatPaise(value))
   const shows = (key: string) => widgetShown(widgets, key)
+  const usesPots = pots !== null && pots.book.pots.some((pot) => pot.status !== 'closed')
+  const waitingPots = pots ? waitingPotMonths(pots.book, pots.holdings, month, todayIso()) : []
   const deckShows = { card: shows('cards'), loan: shows('emi'), account: shows('accounts') }
   const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
     const entries = () => showActivity('all', item.source.name)
     if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} onEntries={entries} /> }
     if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
-    return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
+    return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} use={usesPots && month === currentMonthStart() ? accountUse(item.source.id, pots.balances, pots.book) : null} money={paise} onEntries={entries} /> }
   })
   const described = (line: Line) => [line.description, ...(line.figures ?? []).map((figure) => `${figure.label} ${money(figure.amount)}`)].filter(Boolean).join(' · ')
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
@@ -539,8 +575,9 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
               ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
               : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
           </div>
-          <ConfirmList entries={waiting} accounts={accounts} cards={cards} investments={investments ?? []} busy={statusBusyKey !== ''} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting} />
-          {shows('upcoming') && (bills.length > 0 || (!hasDueCards && waiting.length === 0)) && <section className="bills" aria-label="Other bills to pay">
+          {pots && month === currentMonthStart() && <PotShortfalls data={pots} holdings={pots.holdings} accounts={accounts} busy={statusBusyKey !== ''} money={money} onReduce={reducePot} />}
+          <ConfirmList entries={waiting} pots={waitingPots} onConfirmPot={confirmPotMonth} onEditPot={setPotMonth} onSkipPot={skipPotMonth} accounts={accounts} cards={cards} investments={investments ?? []} busy={statusBusyKey !== ''} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting} />
+          {shows('upcoming') && (bills.length > 0 || (!hasDueCards && waiting.length + waitingPots.length === 0)) && <section className="bills" aria-label="Other bills to pay">
             <header>
               <h2>{hasDueCards ? 'Other bills to pay' : 'Still to pay'}</h2>
               {bills.length > BILLS_SHOWN && <button type="button" className="text-btn" onClick={() => showActivity('unpaid', '')}>See all {bills.length}</button>}
@@ -639,6 +676,18 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
             setNotice({ text: saved.text, undo: saved.undo })
             if (saved.month === month) void load()
             else onMonth(saved.month)
+          }}
+        />
+      )}
+      {potMonth && pots && (
+        <SetAsideSheet
+          pot={potMonth.pot} data={pots} accounts={accounts.filter((account) => account.enabled)} month={potMonth.month} amount={potMonth.amount} accountId={potMonth.accountId ?? ''} money={money}
+          onClose={() => setPotMonth(null)}
+          onSaved={(text) => {
+            const { pot, month: potFor } = potMonth
+            setPotMonth(null)
+            setNotice({ text, undo: () => api.undoPotMonth(pot.id, potFor) })
+            void load()
           }}
         />
       )}
@@ -931,6 +980,16 @@ async function loadInvestments(): Promise<{ investments: Investment[]; links: En
   }
 }
 
+/** The ledger still opens if pots cannot be read. */
+async function loadPots(): Promise<PotBook | null> {
+  try {
+    return await api.listPots()
+  } catch (err) {
+    console.error('Loading savings pots failed', err)
+    return null
+  }
+}
+
 /** The holdings an entry can belong to: those of its own kind, then the rest. */
 function holdingsFor(investments: Investment[], type: string): { own: Investment[]; rest: Investment[] } {
   const active = investments.filter((investment) => investment.enabled)
@@ -1146,7 +1205,7 @@ function LoanFace({ loan, figures, money, onEntries }: { loan: LoanRow; figures:
 
 const ACCOUNT_KINDS: Record<Account['kind'], string> = { bank: 'Bank account', cash: 'Cash', upi: 'UPI' }
 
-function AccountFace({ account, figures, balanceOn, money, onEntries }: { account: Account; figures: AccountMonth; balanceOn: string; money: (value: bigint) => string; onEntries: () => void }) {
+function AccountFace({ account, figures, balanceOn, use, money, onEntries }: { account: Account; figures: AccountMonth; balanceOn: string; use: AccountUse | null; money: (value: bigint) => string; onEntries: () => void }) {
   return (
     <>
       <header><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} /><div><strong>{account.name}</strong><span>{ACCOUNT_KINDS[account.kind]}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
@@ -1154,6 +1213,7 @@ function AccountFace({ account, figures, balanceOn, money, onEntries }: { accoun
         <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
         <b>{figures.balance === null ? '—' : money(figures.balance)}</b>
         {figures.balance === null && <em>Opened on {formatDate(account.openingOn)}</em>}
+        {use && figures.balance !== null && <em>{money(use.free)} free to spend</em>}
       </div>
       <dl>
         <div><dt>Spent</dt><dd>{money(figures.spent)}</dd></div>
