@@ -127,6 +127,23 @@ Every function that records a payment locks what is being paid first, so a secon
 - `save_expense(p_id, p_new, p_entry, p_paid_on, p_account_id)` saves an expense and pays what is left of it in one step. The app picks the id of a new expense once, so trying again after a lost connection does not add it twice.
 - `pay_card_bill(p_id, p_card_id, p_amount, p_date, p_account_id)` records a card bill payment, with an id used the same way.
 
+## Loading a screen
+
+Each screen makes one request for its entries, from `src/services/screens.ts`. The database gives the entries of the month on screen and adds up the rest.
+
+| Function | Screen |
+| --- | --- |
+| `ledger_screen(p_month, p_today, p_through)` | Ledger |
+| `reminder_activity(p_today, p_through)` | The bell, on the other screens |
+| `balance_activity(p_today)` | What the accounts hold, for savings pots |
+| `investment_activity(p_paid_in, p_returns)` | Investments |
+| `insights_activity(p_start, p_end, p_paid_in)` | Insights breakdowns |
+
+- Card purchases come one by one for the bills that touch the month, and as one total for each other bill. Account movements come as one total for each account and month. The same code in `src/domain` then works out balances, bills and card health from them.
+- `tests/screens.test.ts` loads every screen this way and by reading every entry, from the same random entries, and compares what they show. A change to one side has to be made on the other.
+- Until `20261231180000_lighter_loading.sql` has been run, the app reads every entry as before.
+- The Ledger keeps the months already looked at until something changes, so that going back to one shows it at once. It then checks for newer entries.
+
 A request returns at most 1,000 rows. Lists that keep growing are read with `everyRow` in `src/services/repository.ts`, which asks until it has them all.
 
 ## Analytics

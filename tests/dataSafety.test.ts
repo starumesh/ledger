@@ -24,9 +24,10 @@ describe('what the sign-in screen promises', () => {
     const tables = await names(`select relname as name from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')`)
     expect(tables.length).toBeGreaterThan(15)
     expect(await names(`select relname as name from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not (relrowsecurity and relforcerowsecurity)`)).toEqual([])
+    // Asked for as (select auth.uid()), because the indexes cannot be used otherwise. See 20261231180000_lighter_loading.sql.
     const open = await names(`
       select tablename || '.' || policyname as name from pg_policies where schemaname = 'public' and permissive = 'PERMISSIVE'
-      and not (coalesce(qual, with_check) ~ '^\\(*(user_id|id) = auth\\.uid\\(\\)' and coalesce(with_check, qual) ~ '^\\(*(user_id|id) = auth\\.uid\\(\\)' and coalesce(qual, '') || coalesce(with_check, '') !~* '\\mor\\M')`)
+      and not (coalesce(qual, with_check) ~* '^\\(*(user_id|id) = \\( select auth\\.uid\\(\\)' and coalesce(with_check, qual) ~* '^\\(*(user_id|id) = \\( select auth\\.uid\\(\\)' and coalesce(qual, '') || coalesce(with_check, '') !~* '\\mor\\M')`)
     expect(open).toEqual([])
   })
 
