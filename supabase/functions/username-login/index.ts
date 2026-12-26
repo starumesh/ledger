@@ -7,7 +7,7 @@
 // A temporary password alone never gives a session. The reply only says that a new password must be chosen.
 //
 // Wrong passwords are limited for each username and each network address. See 20261231160000_sign_in_limits.sql.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.120.1'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 
 const DOMAIN = '@users.ledger.invalid'
 

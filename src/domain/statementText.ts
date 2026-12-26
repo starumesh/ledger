@@ -16,7 +16,7 @@ export function readDate(text: string): string {
   const value = text.trim().toLowerCase()
   let match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   if (match) return iso(match[1], match[2], match[3])
-  match = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})$/.exec(value)
+  match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(value)
   if (match) return iso(match[3], match[2], match[1])
   match = /^(\d{1,2})(?:st|nd|rd|th)?[\s\-/,]*([a-z]{3,9})[\s\-/,.']*(\d{4}|\d{2})$/.exec(value)
   if (match) return iso(match[3], monthNumber(match[2]), match[1])

@@ -8,3 +8,7 @@ dist
 *.log
 coverage
 .supabase
+test-results
+playwright-report
+supabase/.temp
+supabase/.branches

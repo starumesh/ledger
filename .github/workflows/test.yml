@@ -26,8 +26,48 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Look for mistakes in the code
+        run: npm run lint
+
       - name: Run tests
         run: npm test
 
       - name: Check types and build
         run: npm run build
+
+  # Clicks through the app in a browser, against a Supabase that exists only for this run. Starting it also runs every
+  # database file from the first to the last, as a new project would.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Start Supabase
+        run: |
+          npx --yes supabase@3.8.0 start -x mailpit,postgres-meta
+          npx supabase@3.8.0 status -o env | tr -d '"' | grep -E '^(API_URL|PUBLISHABLE_KEY|SECRET_KEY)=' >> "$GITHUB_ENV"
+
+      - name: Click through the app
+        run: npm run test:browser
+
+      - name: Keep the report of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-report
+          path: playwright-report
+          retention-days: 7

@@ -90,16 +90,6 @@ export type CardRow = {
   statementDues: string
 }
 
-export type StatementRow = {
-  id: string
-  cardId: string
-  statementDate: string
-  dueDate: string
-  totalDue: string
-  minimumDue: string
-  amountPaid: string
-}
-
 export type LoanRow = {
   id: string
   name: string
@@ -793,27 +783,6 @@ export async function saveCard(input: { id?: string; name: string; bank: string;
   return data.id as string
 }
 
-export async function listStatements(cardId: string): Promise<StatementRow[]> {
-  const { data, error } = await db().from('card_statements').select('id, card_id, statement_date, due_date, total_due, minimum_due').eq('card_id', cardId).order('due_date', { ascending: false })
-  if (error) throw mapSupabaseError(error)
-  const payments = await everyRow(() => db().from('card_statement_payments').select('id, statement_id, amount'))
-  if (payments.error) throw mapSupabaseError(payments.error)
-  return (data ?? []).map((row) => {
-    const paid = (payments.data ?? [])
-      .filter((payment) => payment.statement_id === row.id)
-      .reduce((sum, payment) => sum + parsePaise(String(payment.amount)), 0n)
-    return {
-      id: row.id,
-      cardId: row.card_id,
-      statementDate: row.statement_date,
-      dueDate: row.due_date,
-      totalDue: String(row.total_due),
-      minimumDue: String(row.minimum_due),
-      amountPaid: formatPaise(paid),
-    }
-  })
-}
-
 export async function saveStatement(input: { cardId: string; statementDate: string; dueDate: string; totalDue: string; minimumDue: string; reference?: string }): Promise<string> {
   const { data, error } = await db().from('card_statements').insert({
     card_id: input.cardId,
@@ -859,11 +828,6 @@ export async function listLoans(): Promise<LoanRow[]> {
 
 export async function emiTracker(month: string): Promise<EmiTrackerRow[]> {
   return call<EmiTrackerRow[]>(db().rpc('emi_tracker', { p_month: month }))
-}
-
-export async function previewEmi(principal: string, rate: string, months: number): Promise<string> {
-  const value = await call<string | number>(db().rpc('preview_emi', { p_principal: principal, p_annual_rate: rate, p_months: months }))
-  return Number(value).toFixed(2)
 }
 
 export async function createLoan(input: {
@@ -967,18 +931,6 @@ export async function recordEmiPayment(emi: UnpaidEmi, amount: string, date: str
   }
 }
 
-export async function prepayLoan(id: string, amount: string, date: string, accountId: string): Promise<void> {
-  await call(db().rpc('prepay_loan', { p_loan_id: id, p_amount: amount, p_date: date, p_account_id: accountId }))
-}
-
-export async function forecloseLoan(id: string, amount: string, date: string, accountId: string): Promise<void> {
-  await call(db().rpc('foreclose_loan', { p_loan_id: id, p_amount: amount, p_date: date, p_account_id: accountId }))
-}
-
-export async function updateLoanTerms(id: string, emi: string, rate: string, remainingMonths: number): Promise<void> {
-  await call(db().rpc('update_loan_terms', { p_loan_id: id, p_emi: emi, p_rate: rate, p_remaining_months: remainingMonths }))
-}
-
 export const toReceivable = (row: any): ReceivableRow => ({
   id: row.id,
   personName: row.person_name,
@@ -1051,36 +1003,6 @@ export async function repayReceivable(id: string, amount: string, date: string, 
     p_account_id: accountId,
     p_notes: notes,
   }))
-}
-
-export async function saveRecurring(input: {
-  kind: 'expense' | 'income'
-  cadence: 'weekly' | 'monthly' | 'yearly'
-  startDate: string
-  name: string
-  amount: string
-  categoryId: string | null
-  accountId: string | null
-  cardId: string | null
-  paymentMethod: string | null
-  personName?: string | null
-  notes: string
-}): Promise<void> {
-  const { error } = await db().from('recurring_rules').insert({
-    kind: input.kind,
-    cadence: input.cadence,
-    start_date: input.startDate,
-    name: input.name.trim(),
-    amount: input.amount,
-    category_id: input.categoryId,
-    account_id: input.accountId,
-    card_id: input.cardId,
-    payment_method: input.paymentMethod,
-    person_name: input.kind === 'expense' ? input.personName?.trim() || null : null,
-    notes: input.notes.trim() || null,
-  })
-  if (error) throw mapSupabaseError(error)
-  await addRecurringEntries()
 }
 
 export async function importLegacyPayload(raw: unknown): Promise<{ inserted: number; skipped: number; message: string }> {
@@ -1344,11 +1266,6 @@ export async function savePerson(input: { id?: string; name: string }): Promise<
 
 export async function deletePerson(id: string): Promise<void> {
   const { error } = await db().from('people').delete().eq('id', id)
-  if (error) throw mapSupabaseError(error)
-}
-
-export async function deleteRepayment(id: string): Promise<void> {
-  const { error } = await db().from('receivable_repayments').delete().eq('id', id)
   if (error) throw mapSupabaseError(error)
 }
 

@@ -127,7 +127,7 @@ export function EmailPanel({ username, onInfo }: { username: string; onInfo: (me
   const [email, setEmail] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const load = () => api.getAccountEmail().then(setEmail).catch((error) => console.error('Loading the email failed', error))
-  useEffect(() => { load() }, [username])
+  useEffect(() => { void load() }, [username])
   if (email === null) return null
   return (
     <div className="panel settings-card settings-email" id="settings-email">
@@ -138,7 +138,7 @@ export function EmailPanel({ username, onInfo }: { username: string; onInfo: (me
         </div>
         {!editing && <button type="button" className="text-btn" onClick={() => setEditing(true)}>{email ? 'Change email' : 'Add email'}</button>}
       </div>
-      {editing && <EmailForm username={username} cancel="Cancel" onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); load(); onInfo('Email saved.') }} />}
+      {editing && <EmailForm username={username} cancel="Cancel" onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); onInfo('Email saved.') }} />}
     </div>
   )
 }

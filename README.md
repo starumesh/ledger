@@ -38,6 +38,21 @@ npm run build
 
 `npm test` runs Vitest, including an in-process Postgres check of the migrations. It does not call a hosted Supabase project. The same tests run on every pull request and before each publish.
 
+`npm run lint` looks for likely mistakes, such as a save that nothing waits for. It leaves formatting alone.
+
+### Browser tests
+
+`tests/browser` clicks through the real app: signing up, adding, paying and deleting an entry, and opening each screen. They need Docker, and run against a Supabase on your own computer, never the live project:
+
+```
+npx supabase@3.8.0 start
+export $(npx supabase@3.8.0 status -o env | tr -d '"' | grep -E '^(API_URL|PUBLISHABLE_KEY|SECRET_KEY)=')
+npm run test:browser
+npx supabase@3.8.0 stop
+```
+
+They run on every pull request too. Starting that Supabase also runs every file in `supabase/migrations` in order, so a database file that does not work is noticed there.
+
 ## GitHub Pages deployment
 
 The `Deploy to GitHub Pages` workflow builds and publishes the site when changes reach `main`. It derives the asset path from the GitHub repository name, so project pages work under `/<repository>/`.

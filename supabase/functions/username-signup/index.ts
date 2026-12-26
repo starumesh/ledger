@@ -2,7 +2,7 @@
 // The email is an internal Auth identifier, not a mailbox. It is random, so that nobody can work out the address of a
 // username and guess passwords at Supabase Auth directly.
 // How many accounts can be created in an hour is limited. See 20261231160000_sign_in_limits.sql.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.120.1'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 
 const DOMAIN = '@users.ledger.invalid'
 
