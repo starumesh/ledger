@@ -22,6 +22,7 @@ const PATHS = {
   trash: <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.5 11v5m3-5v5" />,
   columns: <path d="M4 5h16v14H4zM9.5 5v14m5-14v14" />,
   search: <path d="M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm4.8 11.3L20 20" />,
+  bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15L6 16.5ZM10 20.5h4" />,
   calendar: <path d="M4.5 6h15v13.5h-15zM4.5 10.5h15M8.5 3.5V8m7-4.5V8" />,
   home: <path d="M4 11l8-6.5 8 6.5M6 9.5V19.5h12V9.5M10 19.5V14h4v5.5" />,
   bolt: <path d="M13 3.5 5.5 13.5H11l-1 7 8-10.5h-5.5l.5-6.5Z" />,
