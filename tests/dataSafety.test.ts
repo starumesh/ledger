@@ -37,7 +37,13 @@ describe('what the sign-in screen promises', () => {
   it('has no view or function that steps around those rules', async () => {
     expect(await names(`select relname as name from pg_class where relnamespace = 'public'::regnamespace and (relkind = 'm' or (relkind = 'v' and not coalesce(reloptions::text, '') ~ 'security_invoker=(true|on)'))`)).toEqual([])
     // These run only when an account is made or changed, except the last, which nobody signed in or out may call.
-    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual(['handle_new_user', 'sync_profile_email', 'username_available'])
+    const accounts = ['handle_new_user', 'sync_profile_email', 'username_available']
+    // Family sharing. These check who is asking and what is shared. tests/family.test.ts tries to get past them.
+    const family = ['add_family_entry', 'answer_family_invite', 'cancel_family_invite', 'family_status', 'family_view', 'invite_family', 'remove_family_entry', 'stop_family']
+    // Used by the ones above. Nobody can call them directly.
+    const helpers = ['family_account_balance', 'family_card_owed', 'family_loan_left', 'family_partner', 'family_pot_saved']
+    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...helpers].sort())
+    expect(await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and proname in (${helpers.map((name) => `'${name}'`)}) and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
     expect(await names(`select proname as name from pg_proc where proname = 'username_available' and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
   })
 

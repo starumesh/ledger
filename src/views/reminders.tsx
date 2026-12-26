@@ -4,6 +4,8 @@ import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
 import { paymentsByCard } from '../domain/cardPurchase'
 import { formatPaise, parsePaise } from '../domain/money'
+import type { FamilyInvite } from '../domain/family'
+import { InviteList } from './familyPanel'
 import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { withCardStatements } from '../domain/statements'
 import { widgetShown } from '../domain/widgets'
@@ -28,8 +30,11 @@ export function useNewDay(onNewDay: () => void) {
   })
 }
 
-/** The bell in the top bar. Its number is how many payments need attention, and its list opens on a tap. */
-export function ReminderBell({ reminders, money, onPay }: { reminders: Reminder[] | null; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
+/**
+ * The bell in the top bar. Its number is how many payments and invites need attention, and its list opens on a tap.
+ * An invite still shows when payment reminders are off.
+ */
+export function ReminderBell({ reminders: listed, invites, onAnswered, money, onPay }: { reminders: Reminders | null; invites: FamilyInvite[]; onAnswered: () => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
   const [open, setOpen] = useState(false)
   const area = useRef<HTMLDivElement>(null)
   const bell = useRef<HTMLButtonElement>(null)
@@ -48,8 +53,12 @@ export function ReminderBell({ reminders, money, onPay }: { reminders: Reminder[
   }, [open])
 
   const today = todayIso()
-  const count = reminders?.length ?? 0
-  const label = count === 0 ? 'Reminders' : `Reminders, ${count} ${count === 1 ? 'payment' : 'payments'} due`
+  const off = listed === 'off'
+  const reminders = off ? [] : listed
+  const due = reminders?.length ?? 0
+  const count = due + invites.length
+  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, invites.length > 0 && `${invites.length} ${invites.length === 1 ? 'invite' : 'invites'}`].filter(Boolean).join(', ')
+  if (off && invites.length === 0) return null
   return (
     <div className="reminder-bell" ref={area}>
       <button ref={bell} type="button" className="tool-btn" aria-label={label} title="Reminders" aria-expanded={open} aria-controls="reminder-list" onClick={() => setOpen(!open)}>
@@ -58,8 +67,9 @@ export function ReminderBell({ reminders, money, onPay }: { reminders: Reminder[
       </button>
       {open && (
         <section className="reminders" id="reminder-list" aria-label="Reminders">
-          <h2>Reminders</h2>
-          {!reminders ? <p>Checking what is due…</p> : count === 0 ? <p>No card bills or EMIs are due in the next {REMINDER_DAYS} days.</p> : (
+          {invites.length > 0 && <><h2>{invites.length === 1 ? 'Invite' : 'Invites'}</h2><InviteList invites={invites} onAnswered={onAnswered} /></>}
+          {!off && <h2>Reminders</h2>}
+          {off ? null : !reminders ? <p>Checking what is due…</p> : due === 0 ? <p>No card bills or EMIs are due in the next {REMINDER_DAYS} days.</p> : (
             <ul>
               {reminders.map((item) => (
                 <li key={item.key}>

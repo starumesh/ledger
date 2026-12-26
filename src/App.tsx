@@ -7,7 +7,12 @@ import { Analytics } from './views/analytics'
 import { Investments } from './views/investments'
 import { ReminderBell, loadReminders, useNewDay, type Reminders } from './views/reminders'
 import type { Reminder } from './domain/reminders'
+import type { FamilyStatus } from './domain/family'
+import { Family, FamilyGoals } from './views/family'
+import { FamilyInsights } from './views/familyInsights'
+import { getFamilyStatus } from './services/family'
 import { Settings } from './views/settings'
+import { TopSwitch } from './components/topSwitch'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
@@ -69,6 +74,9 @@ function SignedApp() {
   const [reminders, setReminders] = useState<Reminders | null>(null)
   /** The reminder whose payment is being recorded. The Ledger has the forms for it. */
   const [paying, setPaying] = useState<Reminder | null>(null)
+  /** Null until it is known, and while sharing cannot be stored yet. */
+  const [family, setFamily] = useState<FamilyStatus | null>(null)
+  const [shown, setShown] = useState<'mine' | 'family'>('mine')
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
   useEffect(() => {
@@ -103,6 +111,8 @@ function SignedApp() {
       setProfile(null)
       setReminders(null)
       setPaying(null)
+      setFamily(null)
+      setShown('mine')
       return
     }
     signedIn.current = true
@@ -132,6 +142,23 @@ function SignedApp() {
   useEffect(checkReminders, [profile?.id, view])
   useNewDay(checkReminders)
 
+  const userId = useRef('')
+  userId.current = profile?.id ?? ''
+  const checkFamily = async () => {
+    const asked = userId.current
+    if (!asked) return
+    const next = await getFamilyStatus()
+    // Someone else may have signed in while this was on its way.
+    if (asked === userId.current) setFamily(next)
+  }
+  // An invite, or the other person leaving, is noticed on the next screen or when the app comes back into view.
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible') checkFamily().catch((error) => console.error('Checking sharing failed', error)) }
+    check()
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [profile?.id, view])
+
   if (!ready) return <p className="config">Restoring your session…</p>
   if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
     return (
@@ -147,11 +174,14 @@ function SignedApp() {
     setAmountsHidden(!amountsHidden)
   }
   const name = profile.displayName || profile.username
+  /** The other person, while Family is what the screens show. */
+  const partner = shown === 'family' ? family?.partner : null
+  const endFamily = () => { setShown('mine'); checkFamily().catch(() => undefined) }
   return (
     <div className="app">
       <header className="topbar">
         <div className="topbar-inner">
-          <a className="topbar-brand" href="#/ledger" onClick={(event) => { event.preventDefault(); go('ledger') }}>
+          <a className="topbar-brand" href="#/ledger" aria-label="Ledger" onClick={(event) => { event.preventDefault(); go('ledger') }}>
             <BrandMark />
             <span>Ledger</span>
           </a>
@@ -164,8 +194,9 @@ function SignedApp() {
             ))}
           </nav>
           <div className="topbar-tools">
-            {reminders !== 'off' && <ReminderBell reminders={reminders} money={money} onPay={(reminder) => { setPaying(reminder); go('ledger') }} />}
-            <button type="button" className="tool-btn" aria-pressed={amountsHidden} aria-label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} onClick={toggleAmounts}><Icon name={amountsHidden ? 'eyeOff' : 'eye'} /></button>
+            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
+            <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
+            {family?.partner && view !== 'settings' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => setShown(on ? 'family' : 'mine')} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
             <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
             <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
@@ -173,10 +204,16 @@ function SignedApp() {
         </div>
       </header>
       <main className="main">
-        {view === 'ledger' && <Ledger paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
-        {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
-        {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
-        {view === 'settings' && <Settings profile={profile} launch={launch} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
+        {partner ? <>
+          {view === 'ledger' && <Family key={partner.username} partner={partner} month={month} onMonth={setMonth} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
+          {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
+          {view === 'insights' && <FamilyInsights key={partner.username} partner={partner} period={launchPeriod(launch) ?? 'financial'} money={money} onEnded={endFamily} />}
+        </> : <>
+          {view === 'ledger' && <Ledger paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
+          {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
+          {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
+        </>}
+        {view === 'settings' && <Settings profile={profile} launch={launch} family={family} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>
     </div>
   )

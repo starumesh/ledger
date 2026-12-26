@@ -11,8 +11,10 @@ import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
 import type { RecurringRule } from '../domain/recurring'
 import { RecurringPanel } from './recurringPanel'
+import type { FamilyStatus } from '../domain/family'
+import { FamilyPanel } from './familyPanel'
 
-export function Settings({ profile, launch, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
+export function Settings({ profile, launch, family, onFamily, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; family: FamilyStatus | null; onFamily: () => Promise<void>; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardRow[]>([])
@@ -104,6 +106,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
 
   useEffect(() => { api.listRecurring().then(setRules).catch((err) => setError(plainError(err))) }, [profile.id])
   useEffect(() => { if (rules && window.location.hash.endsWith('/recurring')) goToSection('settings-recurring') }, [rules !== null])
+  useEffect(() => { if (family && window.location.hash.endsWith('/family')) goToSection('settings-family') }, [family !== null, rules !== null])
 
   return (
     <section className="settings-page">
@@ -122,6 +125,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
           ['settings-categories', 'Categories'],
           ['settings-accounts', 'Accounts'],
           ...(rules ? [['settings-recurring', 'Recurring entries']] : []),
+          ...(family ? [['settings-family', 'Family']] : []),
           ['settings-directory', 'Cards, people / vendors & loans'],
           ['settings-export', 'Export'],
           ['settings-import', 'Import'],
@@ -270,6 +274,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         </div>
       </details>
       {rules && <RecurringPanel rules={rules} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
+      {family && <FamilyPanel status={family} accounts={accounts} cards={cards} loans={loans} rules={rules ?? []} onStatus={onFamily} onError={setError} onInfo={setInfo} />}
       <details className="panel settings-card settings-disclosure" id="settings-directory">
         <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
         <div className="settings-disclosure-content">

@@ -224,13 +224,13 @@ export type Report = {
   upcoming: { kind: string; label: string; amount: string; dueDate: string; status: string }[]
 }
 
-function db(): SupabaseClient {
+export function db(): SupabaseClient {
   const client = getSupabase()
   if (!client) throw new AppError('Ledger is not available right now. Please try again later.', 'config')
   return client
 }
 
-async function call<T>(query: unknown): Promise<T> {
+export async function call<T>(query: unknown): Promise<T> {
   const result = await (query as Promise<{ data: T | null; error: { message?: string; code?: string } | null }>)
   if (result.error) throw mapSupabaseError(result.error)
   return result.data as T

@@ -20,6 +20,17 @@ The unique index on `lower(username)` still rejects a second profile with the sa
 
 Row level security is enabled and forced. Policies allow `authenticated` users to read and write rows where `user_id = auth.uid()` (or `profiles.id = auth.uid()`). Inserts overwrite `user_id` with `auth.uid()` when a session exists. Composite foreign keys reject a category, account, card, loan, or receivable owned by someone else.
 
+Family view is the only way one account sees anything of another, and it does not widen any policy. Two people link by an invite that one sends and the other accepts, and each then chooses what to share:
+
+- `family_links` and `family_payments` have no table grants. `family_shares` is limited to a person's own rows.
+- The other person's data is reached only through `security definer` functions (`family_view`, `add_family_entry`, `remove_family_entry`). Each call checks the caller, the link, the shared item, what they may do with it, and the shared months. Their helper functions cannot be called by a client.
+- Entries outside the shared months are not returned. Balances are returned only when shared. A payment for something that is not shared is returned as "Other payment", without its note or name.
+- `invite_family` gives the same answer whether the username exists, has not answered, or declined. One invite can be open at a time, with 10 a day at most, and each ends after 30 days.
+- An entry the other person adds to a shared account or card belongs to the owner and records who added it. `set_user_id` lets only these functions name another owner.
+- Either person can stop. That deletes both people's shares at once, and each keeps their own data.
+
+`tests/family.test.ts` checks these limits as two users.
+
 Unauthenticated requests have no table privileges. Reports are `security invoker` functions, so they run as the caller and see only that caller’s rows.
 
 ## Secrets
@@ -36,7 +47,7 @@ Gap: `username-signup` and `username-login` call Auth from the function, so the 
 
 ## Privacy and other limits
 
-- A user who can sign in can read and change everything in their own ledger. There are no separate roles inside an account.
+- A user who can sign in can read and change everything in their own ledger. There are no separate roles inside an account. Someone they share with in Family sees or adds only what was shared.
 - `username_available` no longer has execute grants for `anon` or `authenticated`. Signup reports a taken username from the server function only.
 - Dates are civil dates as entered. The profile timezone is stored and is not used to shift those dates.
 - The publishable key can be extracted from the built site. RLS is what keeps other users’ rows private. A bug in a policy would be visible to anyone with the key.

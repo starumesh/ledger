@@ -104,6 +104,18 @@ A pot tracks progress towards a goal by tagging money and investments the person
 - An account that later holds less than what is tagged is pointed out, and the app asks which pot to reduce.
 - `close_pot` takes the tags off and keeps the history. Deleting a pot removes its history too.
 
+## Family
+
+Two people can link and share chosen items. It needs the recurring entries and savings pots migrations first.
+
+- `family_links` holds invites and the one accepted link between two people.
+- `family_shares` has a row for each shared item: view or add, the first and last shared month, and whether its balance shows.
+- `family_payments` holds what the other person put towards a shared loan, bill or pot. These are notes: they change neither ledger, and count only on the Family screen.
+- `family_view(p_month)` returns the shared items of both people for a month. `src/domain/family.ts` works out bills left and who paid what from it. No other report reads it, so neither person's own figures include the other's money.
+- An entry added to a shared account or card is an ordinary ledger entry of the owner, with `added_by` and `added_by_name`.
+
+The access rules are in `SECURITY.md`.
+
 ## Analytics
 
 The screen chooses a start and end date:
@@ -117,4 +129,4 @@ The screen chooses a start and end date:
 
 ## Row level security
 
-RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.
+RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `family_links` and `family_payments` have no grants and are reached only through functions. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.
