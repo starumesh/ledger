@@ -198,9 +198,7 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
   return (
     <section className="investments">
       <header className="page-head">
-        {data?.stored && data.holdings.length === 0
-          ? <div><h1>Start building today</h1><p>Add what you hold and watch it grow through the years.</p></div>
-          : <div><h1>What you’ve built</h1><p>Your investments through the years, and what they are worth today.</p></div>}
+        <div><h1>Investing in tomorrow</h1><p>What you hold, what it is worth, and what you add to it.</p></div>
         {data?.stored && held.length > 0 && <div className="page-head-actions"><Button onClick={() => add('fd')}><Icon name="plus" size={18} />Add investment</Button></div>}
       </header>
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}

@@ -102,7 +102,7 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
     <section className="insights">
       <header className="page-head">
         <div>
-          <h1>Take a look at what you’ve done, {name}</h1>
+          <h1>Your money at a glance, {name}</h1>
           <p>{summary}</p>
         </div>
         <div className="page-head-actions">
