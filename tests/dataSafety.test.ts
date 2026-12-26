@@ -47,9 +47,11 @@ describe('what the sign-in screen promises', () => {
     const help = ['ask_for_help', 'copy_email_to_help_requests', 'finish_temporary_password', 'my_account_email', 'save_account_email', 'temporary_password', 'temporary_password_works', 'use_temporary_password']
     // Limits on wrong passwords and new accounts. Only the sign-in functions on the server can call them. tests/signInLimits.test.ts covers them.
     const limits = ['sign_in_worked', 'start_sign_in', 'start_sign_up']
+    // The People screen. Each one the app can call refuses everyone who does not run the ledger. tests/people.test.ts covers them all.
+    const people = ['close_help_request', 'decline_account', 'help_with_password', 'is_admin', 'make_admin', 'people_screen', 'people_waiting', 'runs_ledger', 'set_account_approved']
     // Used by the family ones. Nobody can call them directly.
     const helpers = ['family_account_balance', 'family_card_owed', 'family_loan_left', 'family_partner', 'family_pot_saved']
-    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...limits, ...helpers].sort())
+    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...limits, ...people, ...helpers].sort())
     expect(await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and proname in (${helpers.map((name) => `'${name}'`)}) and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
     expect(await names(`select proname as name from pg_proc where proname = 'username_available' and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
   })

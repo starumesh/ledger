@@ -28,8 +28,12 @@ test('a month can start from a balance of your own', async ({ page }) => {
 
 test('entries are found by search, filter and column, and N opens an empty form', async ({ page }) => {
   await openLedger(page)
-  await page.keyboard.press('n')
   const sheet = page.getByRole('dialog', { name: 'Add entry' })
+  // The key does nothing until the month has loaded, so it is pressed again if it came too early.
+  await expect(async () => {
+    await page.keyboard.press('n')
+    await expect(sheet).toBeVisible({ timeout: 500 })
+  }).toPass()
   await sheet.getByLabel('Amount').fill('999')
   await page.keyboard.press('Escape')
   await expect(sheet).toBeHidden()

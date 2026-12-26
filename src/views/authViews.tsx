@@ -48,7 +48,7 @@ function WaitingForApproval({ onSignIn }: { onSignIn: () => void }) {
   )
 }
 
-export function AuthScreen({ waiting, ...props }: AuthProps & { waiting: boolean }) {
+export function AuthScreen({ waiting, deleted, ...props }: AuthProps & { waiting: boolean; deleted: boolean }) {
   return (
     <div className="auth-wrap">
       <aside className="auth-aside">
@@ -58,7 +58,7 @@ export function AuthScreen({ waiting, ...props }: AuthProps & { waiting: boolean
           <ul>{HIGHLIGHTS.map((item) => <li key={item.text}><Icon name={item.icon} />{item.text}</li>)}</ul>
         </div>
       </aside>
-      <main className="auth-main"><div className="auth-column">{waiting ? <WaitingForApproval onSignIn={() => props.onMode('login')} /> : <AuthForm {...props} />}<DataSafety /></div></main>
+      <main className="auth-main"><div className="auth-column">{deleted && <Banner tone="ok">Your account and everything in it has been deleted.</Banner>}{waiting ? <WaitingForApproval onSignIn={() => props.onMode('login')} /> : <AuthForm {...props} />}<DataSafety /></div></main>
     </div>
   )
 }

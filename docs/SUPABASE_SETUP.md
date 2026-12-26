@@ -65,19 +65,32 @@ Both functions read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_R
 
 ## 6. Approve new accounts
 
-A new account sees "Your account has been sent for approval" and cannot use the app yet. In the Table Editor, open `account_approvals`, find the username, and set `approved` to true. They can then sign in. Set it back to false to block them again. There is no alert when someone signs up.
+A new account sees "Your account has been sent for approval" and cannot use the app yet. Whoever runs the ledger approves it on the People screen. To get that screen, run this once in the SQL editor with your own username:
+
+```sql
+select make_admin('your_username');
+```
+
+Then open the app again. Settings has a People card, and the bell counts accounts to approve and requests for help. The count is checked when the app opens or comes back into view. No email is sent.
+
+- **Approve** lets someone in. **Decline** deletes an account that never got in.
+- **Block** stops an account and keeps its entries. **Unblock** lets it back in.
+
+To take the screen away from someone, run `delete from account_admins where user_id = (select id from profiles where username = 'their_username');`. An account that has the screen cannot be blocked or deleted from the app. Without the screen, change `approved` in the `account_approvals` table instead.
 
 Accounts that existed when `20261231090000_account_approval.sql` first ran are already approved.
 
 ## 7. Help someone who cannot sign in
 
-1. In the Table Editor, open `help_requests`. It shows the username, what they wrote, and the email saved on the account.
-2. In the SQL editor, run `select * from temporary_password('their_username');`.
-3. Email the password to the address in `send_to`, never to one written in the request. If no email is saved, make sure it is really them first, for example by phone.
+1. On the People screen, find them under **Asked for help**. It shows what they wrote and the email saved on the account.
+2. Choose **Temporary password** and enter your own password.
+3. Email it to the saved address, never to one written in the request. **Write the email** opens it in your mail app. If no email is saved, make sure it is really them first, for example by phone.
+
+For someone else who runs the ledger, or without the screen, run `select * from temporary_password('their_username');` in the SQL editor and send it to the address in `send_to`.
 
 If they were refused after too many wrong passwords, `delete from account_tries where username = 'their_username';` lets them try again at once. A temporary password works even without that.
 
-The password is shown only that once, and works for 24 hours. They sign in with it and must choose a new one. Their old password keeps working until then. The status changes to `password created`, then to `done`. There is no alert when a request comes in.
+The password is shown only that once, and works for 24 hours. They sign in with it and must choose a new one. Their old password keeps working until then. The status changes to `password created`, then to `done`.
 
 ## 8. Confirm isolation
 

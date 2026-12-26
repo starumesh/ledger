@@ -9,9 +9,10 @@ import { REMINDER_DAYS, dueReminders, type Reminder, type UnpaidEmi } from '../d
 import { withCardStatements } from '../domain/statements'
 import { widgetShown } from '../domain/widgets'
 import { dueHint, formatDate, parsePositiveAmount, todayIso } from '../lib/format'
-import type { Account } from '../services/repository'
+import type { Account, PeopleWaiting } from '../services/repository'
 import * as api from '../services/repository'
 import { loadReminderData } from '../services/screens'
+import { waitingText } from './people'
 
 /** What the bell lists, or 'off' when it is turned off in Settings. */
 export type Reminders = Reminder[] | 'off'
@@ -32,9 +33,9 @@ export function useNewDay(onNewDay: () => void) {
 
 /**
  * The bell in the top bar. Its number is how many payments and invites need attention, and its list opens on a tap.
- * An invite still shows when payment reminders are off.
+ * An invite, or someone waiting for whoever runs this ledger, still shows when payment reminders are off.
  */
-export function ReminderBell({ reminders: listed, invites, onAnswered, money, onPay }: { reminders: Reminders | null; invites: FamilyInvite[]; onAnswered: () => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
+export function ReminderBell({ reminders: listed, invites, people, onAnswered, money, onPay }: { reminders: Reminders | null; invites: FamilyInvite[]; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onAnswered: () => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
   const [open, setOpen] = useState(false)
   const area = useRef<HTMLDivElement>(null)
   const bell = useRef<HTMLButtonElement>(null)
@@ -56,9 +57,10 @@ export function ReminderBell({ reminders: listed, invites, onAnswered, money, on
   const off = listed === 'off'
   const reminders = off ? [] : listed
   const due = reminders?.length ?? 0
-  const count = due + invites.length
-  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, invites.length > 0 && `${invites.length} ${invites.length === 1 ? 'invite' : 'invites'}`].filter(Boolean).join(', ')
-  if (off && invites.length === 0) return null
+  const waiting = people ? waitingText(people) : ''
+  const count = due + invites.length + (people ? people.accounts + people.help : 0)
+  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, invites.length > 0 && `${invites.length} ${invites.length === 1 ? 'invite' : 'invites'}`, waiting].filter(Boolean).join(', ')
+  if (off && invites.length === 0 && !waiting) return null
   return (
     <div className="reminder-bell" ref={area}>
       <button ref={bell} type="button" className="tool-btn" aria-label={label} title="Reminders" aria-expanded={open} aria-controls="reminder-list" onClick={() => setOpen(!open)}>
@@ -68,6 +70,7 @@ export function ReminderBell({ reminders: listed, invites, onAnswered, money, on
       {open && (
         <section className="reminders" id="reminder-list" aria-label="Reminders">
           {invites.length > 0 && <><h2>{invites.length === 1 ? 'Invite' : 'Invites'}</h2><InviteList invites={invites} onAnswered={onAnswered} /></>}
+          {waiting && <><h2>People</h2><p>{waiting}. <a className="text-btn" href="#/people" onClick={() => setOpen(false)}>Open People</a></p></>}
           {!off && <h2>Reminders</h2>}
           {off ? null : !reminders ? <p>Checking what is due…</p> : due === 0 ? <p>No card bills or EMIs are due in the next {REMINDER_DAYS} days.</p> : (
             <ul>

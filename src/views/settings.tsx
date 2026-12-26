@@ -13,9 +13,11 @@ import type { RecurringRule } from '../domain/recurring'
 import { RecurringPanel } from './recurringPanel'
 import type { FamilyStatus } from '../domain/family'
 import { FamilyPanel } from './familyPanel'
-import { EmailPanel } from './accountHelp'
+import type { PeopleWaiting } from '../services/repository'
+import { DeleteAccount, EmailPanel } from './accountHelp'
+import { waitingText } from './people'
 
-export function Settings({ profile, launch, family, onFamily, money, onProfile, onLaunch }: { profile: Profile; launch: LaunchScreen; family: FamilyStatus | null; onFamily: () => Promise<void>; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
+export function Settings({ profile, launch, family, people: toAnswer, onFamily, money, onProfile, onLaunch, onDeleted }: { profile: Profile; launch: LaunchScreen; family: FamilyStatus | null; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onDeleted: () => void; onFamily: () => Promise<void>; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardRow[]>([])
@@ -130,6 +132,7 @@ export function Settings({ profile, launch, family, onFamily, money, onProfile, 
           ['settings-directory', 'Cards, people / vendors & loans'],
           ['settings-export', 'Export'],
           ['settings-import', 'Import'],
+          ...(toAnswer ? [] : [['settings-delete', 'Delete account']]),
         ].map(([id, label]) => <button key={id} type="button" onClick={() => goToSection(id)}>{label}</button>)}
       </nav>
       {(error || info) && <div className="settings-message">
@@ -164,6 +167,12 @@ export function Settings({ profile, launch, family, onFamily, money, onProfile, 
           {profileChanged && !busy && <><Button type="button" tone="ghost" onClick={showProfile}>Cancel</Button><span>You have unsaved changes.</span></>}
         </div>
       </form>
+      {toAnswer && <div className="panel settings-card settings-email">
+        <div className="settings-email-line">
+          <div><h2>People</h2><p>{waitingText(toAnswer) || 'Nobody is waiting for you. Approve, block or help people here.'}</p></div>
+          <a className="text-btn" href="#/people">Open People</a>
+        </div>
+      </div>}
       <EmailPanel username={profile.username} onInfo={setInfo} />
       <div className="panel settings-card settings-preferences" id="settings-preferences">
         <div className="settings-preference-title"><h2>Preferences</h2><span>Financial year · April–March</span></div>
@@ -317,6 +326,10 @@ export function Settings({ profile, launch, family, onFamily, money, onProfile, 
         }}>Import from this browser</Button>
         </div>
       </details>
+      {!toAnswer && <details className="panel settings-card settings-disclosure" id="settings-delete">
+        <summary><SectionIcon name="trash" /><span><strong>Delete account</strong><small>Delete your account and everything in it</small></span></summary>
+        <div className="settings-disclosure-content"><DeleteAccount username={profile.username} onDeleted={onDeleted} /></div>
+      </details>}
     </section>
   )
 }

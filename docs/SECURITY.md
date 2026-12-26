@@ -14,12 +14,12 @@ Older accounts have `username@users.ledger.invalid`. `username-login` replaces i
 
 `username-login` looks up the stored auth email with the service role and signs in. The browser never receives that address. An unknown username and a wrong password both return “Username or password is incorrect.” Duplicate username is reported only when creating an account. `username_available` is revoked from `anon` and `authenticated`, so a public read cannot probe whether a name exists.
 
-Someone who cannot sign in asks for help, and the project owner emails them a temporary password by hand:
+Someone who cannot sign in asks for help, and whoever runs the ledger emails them a temporary password by hand:
 
 - `ask_for_help` is the only function open to people who are not signed in. It returns nothing whether or not the account exists or the request was kept. Each account keeps at most 3 requests in 24 hours.
 - `account_emails`, `help_requests`, and `temporary_passwords` have no grants for a client. `my_account_email` returns only the caller's own email, with most of it hidden.
 - Saving an email needs the account's password, so an unlocked phone is not enough to redirect the help.
-- `temporary_password(username)` can be run only in the SQL editor. It returns the password once and stores a hash. The password has 80 random bits, lasts 24 hours, and is separate from the Supabase Auth password, which keeps working.
+- `temporary_password(username)` can be run only in the SQL editor, or by `username-login` for the People screen, described below. It returns the password once and stores a hash. The password has 80 random bits, lasts 24 hours, and is separate from the Supabase Auth password, which keeps working.
 - Signing in with a temporary password gives no session. `username-login` accepts it only together with a new password. It is marked used before the change, so it cannot be used twice.
 - Replacing the password ends every other session. An open device notices on its next screen or when it comes back into view. An access token someone copied out of a browser stays valid until it expires, one hour by default.
 
@@ -31,7 +31,7 @@ The unique index on `lower(username)` still rejects a second profile with the sa
 
 Row level security is enabled and forced. Policies allow `authenticated` users to read and write rows where `user_id = auth.uid()` (or `profiles.id = auth.uid()`). The policies ask for it as `(select auth.uid())`. Written without the `select`, a table that also has `approved_accounts_only` cannot use its indexes, and every request reads the rows of all accounts. `tests/dataSafety.test.ts` fails for a new policy without it. Inserts overwrite `user_id` with `auth.uid()` when a session exists. Composite foreign keys reject a category, account, card, loan, or receivable owned by someone else.
 
-A new account can use nothing until it is approved. `account_approvals` has a row for each account, `approved` is false until the project owner changes it in the Table Editor, and no client can read or change that table.
+A new account can use nothing until it is approved. `account_approvals` has a row for each account, `approved` is false until whoever runs the ledger approves it, and no client can read or change that table directly.
 
 - `account_approved()` says whether the caller is approved. Every other table has a restrictive policy, `approved_accounts_only`, that requires it as well as the own-row policy. A new table needs the same policy, and `tests/approval.test.ts` fails without it.
 - Views and `security invoker` functions run as the caller, so the policy covers them. The Family functions do not, so `family_partner`, `family_status`, and a trigger on `family_links` check approval themselves. A new `security definer` function that a client can call needs its own check. The same test calls every function as an account that is not approved.
@@ -39,7 +39,17 @@ A new account can use nothing until it is approved. `account_approvals` has a ro
 - An invite sent to an account that is waiting is kept and shows once it is approved. The sender cannot tell.
 - Setting `approved` back to false blocks the account and keeps its data. Someone it shares with still sees what was shared until either of them stops.
 
-Family view is the only way one account sees anything of another, and it does not widen any policy. Two people link by an invite that one sends and the other accepts, and each then chooses what to share:
+The People screen is for accounts in `account_admins`. Only `make_admin`, in the SQL editor, adds one. No client can read or change that table.
+
+- `people_screen`, `set_account_approved`, `decline_account`, and `close_help_request` each refuse a caller who is not in it, or whose own approval was taken away. `people_waiting` returns null to them. Hiding the screen is not what protects it.
+- It shows usernames, dates, and what people wrote when they asked for help, with their saved email. It never shows anyone's entries.
+- Making a temporary password asks for the admin's own password in `username-login`, so an unlocked phone is not enough to get into someone's account. It works only for an open request for help, and never for another admin.
+- An admin cannot be blocked from the app. `decline_account` deletes only an account that was never approved and has no entries.
+- There is no record of which admin did what.
+
+Someone can delete their own account in Settings. `username-login` checks the password first, with the same limits as signing in, and a temporary password does not count. Deleting the auth user takes the profile and every row with it. `tests/people.test.ts` checks every table. An admin account is refused, so that the ledger is not left with nobody to run it. Copies in Supabase's own backups last until those expire.
+
+Family view is the only way one account sees anything of another's money, and it does not widen any policy. Two people link by an invite that one sends and the other accepts, and each then chooses what to share:
 
 - `family_links` and `family_payments` have no table grants. `family_shares` is limited to a person's own rows.
 - The other person's data is reached only through `security definer` functions (`family_view`, `add_family_entry`, `remove_family_entry`). Each call checks the caller, the link, the shared item, what they may do with it, and the shared months. Their helper functions cannot be called by a client.
@@ -88,4 +98,3 @@ Turn off **Allow new users to sign up** in the Auth settings. Otherwise accounts
 - The publishable key can be extracted from the built site. RLS is what keeps other users’ rows private. A bug in a policy would be visible to anyone with the key.
 - Hosted isolation was not executed against a live project in this workspace, because no project URL or key is configured. `tests/postgres.test.ts` runs the migrations and the user A / user B checks locally.
 - Email delivery, leaked-password protection, and captcha depend on dashboard settings this repo cannot turn on for you.
-- Deleting an auth user cascades the profile and ledger rows. The UI does not offer account deletion.
