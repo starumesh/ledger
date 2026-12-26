@@ -289,6 +289,17 @@ code { font-size: 13px; }
 .manual-opening-toggle { display: flex; align-items: center; gap: 8px; }
 input[type="checkbox"] { accent-color: var(--accent); }
 
+/* Recurring entries waiting to be confirmed */
+.confirm-list ul { grid-template-columns: 1fr; gap: 0; }
+.confirm-list li { align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.confirm-list li:first-child { border-top: 0; }
+.confirm-list li > div:first-of-type { flex: 1; }
+.confirm-list li > div.confirm-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 14px; }
+.confirm-actions .btn { min-height: 38px; padding: 0 14px; }
+.confirm-list li .confirm-twin:not(.kind-icon) { color: var(--pending); }
+.entry-repeat { margin-top: 14px; }
+.entry-repeat .hint { margin: 6px 0 0; }
+
 /* Activity */
 .activity { margin-top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; scroll-margin-top: 80px; }
 .activity-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
@@ -438,6 +449,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .invest-card dd { margin: 1px 0 0; font-weight: 500; overflow-wrap: anywhere; }
 .invest-card > p { margin: auto 0 0; font-size: 13px; }
 .invest-card > p + p { margin-top: 6px; overflow-wrap: anywhere; }
+.invest-loose > p { margin: 2px 0 12px; }
+.invest-loose .settings-record { background: var(--surface); }
 .invest-closed summary { margin-bottom: 10px; color: var(--accent); font-weight: 600; cursor: pointer; }
 .invest-activity { margin-top: 28px; }
 .invest-activity .page-head-actions { margin-left: auto; }
@@ -475,6 +488,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .entry-form > .invest-details > :last-child:nth-child(even) { grid-column: auto; }
 .invest-held { display: flex; align-items: flex-start; gap: 10px; }
 .invest-held input { margin-top: 4px; }
+.invest-figures > .invest-held { grid-column: span 2; align-self: end; }
 .invest-held small { display: block; color: var(--muted); font-size: 13px; }
 .invest-delete-note { margin: 0; color: var(--negative); font-weight: 500; }
 .invest-delete { margin-right: auto; }
@@ -577,9 +591,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-account-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
 .settings-account-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .settings-account-enabled { grid-column: 1 / -1; }
+#settings-recurring .settings-loan-form { margin-top: 12px; }
 .settings-loan-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
 .settings-loan-form > .hint, .settings-loan-form > .row-actions { grid-column: 1 / -1; margin: 0; }
 .settings-record div { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.settings-record .settings-account-actions { display: flex; }
 .settings-record strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
 .settings-record span:not(.kind-icon) { color: var(--muted); font-size: 13px; }
 .settings-record b { font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -682,6 +698,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .bills ul { grid-template-columns: 1fr; }
   .bills li div { flex: 1; grid-template-columns: minmax(0, 1fr) auto; }
   .bills li b { grid-area: 1 / 2 / 3; align-self: center; }
+  .confirm-list li { flex-wrap: wrap; }
+  .confirm-list li > div.confirm-actions { flex: 1 0 100%; }
   .activity { margin-top: 14px; scroll-margin-top: 68px; }
   .activity-head { padding: 14px 16px; }
   .activity-head .column-menu, .activity .ledger-table { display: none; }

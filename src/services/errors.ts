@@ -29,6 +29,7 @@ export const RAISED: Record<string, string> = {
   'EMI due day must be between 1 and 31': 'Choose an EMI due day from 1 to 31.',
   'Enter the EMI, its due date and the EMIs left': 'Enter the EMI, its due date and the EMIs left.',
   'Expense not found': GONE,
+  'Income not found': GONE,
   'Installment is closed': 'This EMI is already paid.',
   'Installment not found': GONE,
   'Invalid loan terms': 'Check the EMI, interest rate and months left.',
@@ -45,6 +46,7 @@ export const RAISED: Record<string, string> = {
   'Recurring rule not found': GONE,
   'Repayment exceeds the outstanding receivable': 'This is more than what is still owed to you.',
   'Statement not found': GONE,
+  'The loan end date is out of range': 'Choose an end date after the first EMI, and within 50 years of it.',
   'Use prepay or foreclose for that payment': 'Record this as a prepayment or as closing the loan.',
 }
 
