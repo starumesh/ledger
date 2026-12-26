@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Field } from '../components/ui'
 import { Icon, kindIcon } from '../components/icons'
 import { investmentKindOf, type Investment } from '../domain/investments'
@@ -164,7 +164,9 @@ function AddPayment({ rules, accounts, cards, canChoose, onChanged, onError, onI
 }
 
 /** Rent, salary, subscriptions and whatever else repeats. Investments and loans are set up with their own kind. */
-export function RecurringPanel({ rules: all, ...shared }: Shared & { rules: RecurringRule[] }) {
+export function RecurringPanel({ rules: all, ...shared }: Omit<Shared, 'canChoose'> & { rules: RecurringRule[] }) {
+  const [canChoose, setCanChoose] = useState(false)
+  useEffect(() => { void api.canChooseFrequency().then(setCanChoose) }, [])
   const rules = all.filter((rule) => !isInvestmentRule(rule))
   const active = rules.filter((rule) => rule.enabled && !hasEnded(rule, todayIso())).length
   return (
@@ -172,8 +174,8 @@ export function RecurringPanel({ rules: all, ...shared }: Shared & { rules: Recu
       <summary><SectionIcon name="repeat" /><span><strong>Recurring entries</strong><small>{rules.length === 0 ? 'Rent, salary, insurance, subscriptions and more' : `${active} active${rules.length > active ? ` · ${rules.length - active} paused or ended` : ''}`}</small></span></summary>
       <div className="settings-disclosure-content">
         <p>Add insurance, subscriptions and other payments here. For salary, or an entry you already have, open it on the Ledger screen and tick “Repeat this entry”. SIPs and other investment payments are set in each investment, on the <a href="#/investments">Investments</a> screen.</p>
-        <RuleCards rules={rules} {...shared} />
-        <AddPayment rules={rules} {...shared} />
+        <RuleCards rules={rules} canChoose={canChoose} {...shared} />
+        <AddPayment rules={rules} canChoose={canChoose} {...shared} />
       </div>
     </details>
   )

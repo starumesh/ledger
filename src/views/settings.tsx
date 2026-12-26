@@ -20,7 +20,6 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
   const [people, setPeople] = useState<Person[]>([])
   /** Null while loading, or while recurring entries cannot be stored yet. */
   const [rules, setRules] = useState<RecurringRule[] | null>(null)
-  const [canChoose, setCanChoose] = useState(false)
   const [confirm, setConfirm] = useState('')
   const [widgets, setWidgets] = useState<Widgets | null>(null)
   const latestWidgets = useRef<Widgets>({})
@@ -103,7 +102,6 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
     section?.scrollIntoView({ block: 'start' })
   }
 
-  useEffect(() => { void api.canChooseFrequency().then(setCanChoose) }, [profile.id])
   useEffect(() => { api.listRecurring().then(setRules).catch((err) => setError(plainError(err))) }, [profile.id])
   useEffect(() => { if (rules && window.location.hash.endsWith('/recurring')) goToSection('settings-recurring') }, [rules !== null])
 
@@ -271,7 +269,7 @@ export function Settings({ profile, launch, money, onProfile, onLaunch }: { prof
         ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAccountName(''); setAccountKind('bank'); setOpening('0'); setOpeningOn(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
         </div>
       </details>
-      {rules && <RecurringPanel rules={rules} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} canChoose={canChoose} money={money} onError={setError} onInfo={setInfo} />}
+      {rules && <RecurringPanel rules={rules} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
       <details className="panel settings-card settings-disclosure" id="settings-directory">
         <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
         <div className="settings-disclosure-content">
