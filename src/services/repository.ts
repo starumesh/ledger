@@ -3,6 +3,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { formatPaise, parsePaise } from '../domain/money'
 import { readLegacyBundle, legacyExpenseKey, planImport } from '../domain/importPlan'
 import type { EntryLinks, Investment } from '../domain/investments'
+import type { Balances, InvestmentHistory, InvestmentValue } from '../domain/netWorth'
 import type { StatementUpload } from '../domain/statements'
 import { normalizeUsername } from '../domain/authIdentity'
 import { classifyAuthFailure, signupSessionDecision, type AuthFunctionBody } from '../domain/authRules'
@@ -1161,4 +1162,27 @@ export async function listInvestmentLinks(): Promise<EntryLinks> {
 export async function linkEntry(table: 'expense' | 'income', id: string, investmentId: string | null, included: boolean): Promise<void> {
   const { error } = await db().from(table === 'expense' ? 'expenses' : 'income_entries').update({ investment_id: investmentId, investment_included: investmentId !== null && included }).eq('id', id)
   if (error) throw mapSupabaseError(error)
+}
+
+/** The values kept for each holding over time. Null while the database cannot keep them yet. */
+export async function listInvestmentHistory(): Promise<InvestmentHistory | null> {
+  const kept = await db().from('investment_values').select('investment_id, invested, current_value, valued_on, valued_at').order('valued_on')
+  if (kept.error && ['PGRST205', '42P01'].includes((kept.error as { code?: string }).code ?? '')) {
+    console.warn('Past investment values cannot be stored:', kept.error)
+    return null
+  }
+  if (kept.error) throw mapSupabaseError(kept.error)
+  const closed = await db().from('investments').select('id, closed_on').not('closed_on', 'is', null)
+  if (closed.error) throw mapSupabaseError(closed.error)
+  const values = new Map<string, InvestmentValue[]>()
+  for (const row of kept.data ?? []) {
+    const value = { invested: String(row.invested), currentValue: row.current_value === null ? null : String(row.current_value), valuedOn: row.valued_on, valuedAt: row.valued_at }
+    values.set(row.investment_id, [...(values.get(row.investment_id) ?? []), value])
+  }
+  return { values, closedOn: new Map((closed.data ?? []).map((row) => [row.id as string, row.closed_on as string])) }
+}
+
+/** Account, card and loan balances at each month end since `from`, and today. */
+export async function netWorthBalances(from: string, today: string): Promise<Balances[]> {
+  return call<Balances[]>(db().rpc('net_worth_balances', { p_from: from, p_today: today }))
 }

@@ -491,6 +491,45 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .auth-actions { display: grid; justify-items: center; gap: 8px; margin-top: 26px; }
 .auth-actions .btn { width: 100%; min-height: 48px; }
 
+/* Net worth */
+.net-worth { border-radius: 18px; }
+.net-worth header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; }
+.net-worth h2 { margin: 0; }
+.net-worth-figure { margin-top: 2px; font-size: clamp(28px, 3.6vw, 38px); font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; }
+.net-worth-figure strong { font-weight: inherit; }
+.net-worth .calculate { margin: 6px 0; color: var(--accent); background: transparent; border-color: var(--line); }
+.net-worth .calculate:hover { background: var(--tint); }
+.net-worth > p { margin: 4px 0 0; font-size: 14px; }
+.net-worth-parts { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 14px 20px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.net-worth-parts dt { color: var(--muted); font-size: 13.5px; }
+.net-worth-parts dd { margin: 3px 0 0; font-size: 17px; font-weight: 600; }
+.net-worth .chart-body { margin: 30px 0 0; }
+.net-worth-axis { position: relative; flex: none; width: 52px; height: var(--plot); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.net-worth-axis span { position: absolute; right: 0; line-height: 0; }
+.net-worth .chart-scroll { margin-top: -190px; padding-top: 190px; }
+.net-worth-plot { position: relative; }
+.net-worth-grid, .net-worth-plot svg { position: absolute; inset: 0 0 auto; width: 100%; height: var(--plot); }
+.net-worth-grid i { position: absolute; right: 0; left: 0; height: 1px; background: var(--line); }
+.net-worth-grid .is-zero { background: var(--muted); }
+.net-worth-plot svg { z-index: 1; overflow: visible; }
+.net-worth-plot polyline { fill: none; stroke: var(--series-income); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.net-worth-plot ol { position: relative; background: none; }
+.net-worth .chart-plot { position: relative; z-index: 2; display: block; }
+.net-worth .chart-plot i { position: absolute; left: 50%; display: none; width: 10px; height: 10px; background: var(--series-income); border: 2px solid var(--surface); border-radius: 50%; box-sizing: content-box; transform: translate(-50%, 50%); }
+.net-worth .is-today .chart-plot i, .net-worth li:hover .chart-plot i, .net-worth li:focus-visible .chart-plot i { display: block; }
+.net-worth .chart-month { display: flex; justify-content: center; white-space: nowrap; }
+.net-worth .is-first .chart-month { justify-content: flex-start; }
+.net-worth .is-last .chart-month { justify-content: flex-end; }
+.net-worth li.is-today .chart-month { color: var(--ink); font-weight: 600; }
+/* Placed along the whole line, not its own month, so that it never runs off either side. */
+.net-worth .chart-scroll li { position: static; }
+.net-worth .chart-scroll li .chart-tip { right: auto; }
+.net-worth .chart-tip span { font-variant-numeric: tabular-nums; }
+.net-worth .net-worth-added { max-width: 210px; white-space: normal; }
+.net-worth > .net-worth-note { margin-top: 14px; font-size: 13px; }
+.net-worth details { margin-top: 10px; }
+.net-worth summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+
 /* Loading */
 .skeleton > i, .skeleton .overview > i { display: block; height: 260px; border-radius: 18px; background: var(--tint); animation: pulse 1.3s ease-in-out infinite alternate; }
 .skeleton > i { margin-top: 18px; }
@@ -655,6 +694,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .panel { padding: 16px; }
   .investments .page-head .btn { width: 100%; }
   .investments .balance-parts small { display: block; }
+  .net-worth-parts { grid-template-columns: 1fr 1fr; justify-content: stretch; }
   .invest-activity .page-head-actions { margin-left: 0; }
   .invest-activity .page-head-actions .control { flex: 1; }
   .invest-entries { padding: 0 16px; }

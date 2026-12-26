@@ -72,6 +72,15 @@ Wealth is the sum of the active holdings. It leaves out account balances, loans,
 
 An investment entry is still cash out in the monthly report.
 
+## Net worth
+
+Net worth is accounts plus investments, minus card dues and loan principal. Money lent to people is left out. It has a point for each month end, and one for today.
+
+- `net_worth_balances(p_from, p_today)` works out past account, card, and loan balances from the dated entries. Account balances are `cash_position`, the same figure as available cash.
+- `loan_owed` is the outstanding principal. A loan saved without its amount counts at the EMIs still to be paid.
+- `investment_values` keeps the figures typed in for each holding, one row for each day, through a trigger on `investments`. Linked entries are added on top in `src/domain/netWorth.ts`, as for Wealth. `investments.closed_on` keeps a sold holding in the months before.
+- Values from before this table existed were not saved, so they are never guessed. The line starts at the first saved value, or the first account opening date if that is later. A holding or account added after that is named on the point where it is first counted.
+
 ## Analytics
 
 The screen chooses a start and end date:
