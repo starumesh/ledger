@@ -1,4 +1,4 @@
-import type { FormEvent, ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { plainError } from '../services/errors'
 import { Icon, kindIcon } from './icons'
 import { monthLabel, shiftMonth } from '../lib/format'
@@ -60,6 +60,16 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       <span>{label}</span>
       {children}
     </label>
+  )
+}
+
+export function PasswordInput({ value, onChange, autoComplete }: { value: string; onChange: (value: string) => void; autoComplete: string }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <span className="password-input">
+      <input type={shown ? 'text' : 'password'} value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete} required />
+      <button type="button" aria-pressed={shown} aria-label="Show password" onClick={() => setShown(!shown)}><Icon name={shown ? 'eyeOff' : 'eye'} /></button>
+    </span>
   )
 }
 

@@ -528,7 +528,17 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .field .password-input input { padding-right: 48px; }
 .password-input button { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: pointer; }
 .password-input button:hover { color: var(--ink); }
+.auth-waiting h1 { text-wrap: balance; }
+.auth-waiting-icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 20px; color: var(--accent); background: var(--tint); border-radius: 50%; }
 .auth-actions { display: grid; justify-items: center; gap: 8px; margin-top: 26px; }
+.auth-help { margin: 0; color: var(--muted); }
+.auth-card textarea { min-height: 120px; font-size: 16px; resize: vertical; }
+.auth-prompt { display: grid; place-items: center; min-height: 100vh; padding: 32px 24px; background: var(--surface); }
+.settings-email { padding: 14px; }
+.settings-email-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; }
+.settings-email-line h2 { margin: 0; font-size: 15px; }
+.settings-email-line p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.settings-email form { max-width: 380px; margin-top: 14px; }
 .auth-actions .btn { width: 100%; min-height: 48px; }
 
 /* Net worth */

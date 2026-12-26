@@ -4,21 +4,40 @@
 
 Passwords are accepted by Supabase Auth and stored by GoTrue. There is no password column on `profiles` or any other app table.
 
-Registration collects username, password, and confirmation. The form checks length, a letter, a number, and the confirmation before calling the server. The person is not asked for an email.
+Registration collects username, contact email, password, and confirmation. The form checks length, a letter, a number, and the confirmation before calling the server. The contact email goes to `account_emails` and is never used to sign in.
 
-Supabase Auth still identifies a user by email. The app derives `normalized-username@users.ledger.invalid`. That address is not a mailbox, is never shown, and is not a public profile field the browser looks up. `profiles.email` stores the same internal address because the signup trigger copies `auth.users.email`. The display name defaults to the username.
+Supabase Auth still identifies a user by email. Each account has a random address at `users.ledger.invalid`. It is not a mailbox and is never shown. It is random because Supabase Auth can be called directly with the public key: an address worked out from the username would let anyone guess passwords there, past the limits below. `profiles.email` stores the same address because a trigger copies `auth.users.email`, and `username-login` reads it from there. The display name defaults to the username.
+
+Older accounts have `username@users.ledger.invalid`. `username-login` replaces it with a random one the next time the person signs in, and keeps their sessions. Until then, only the limits of Supabase Auth protect that address.
 
 `username-signup` runs with the service role only on the server. It creates the user with `email_confirm: true` and then signs in with the anon key. The browser stores the returned session. A response of “email not confirmed”, or any response without a session, is an error. The client does not show a confirmation success state.
 
 `username-login` looks up the stored auth email with the service role and signs in. The browser never receives that address. An unknown username and a wrong password both return “Username or password is incorrect.” Duplicate username is reported only when creating an account. `username_available` is revoked from `anon` and `authenticated`, so a public read cannot probe whether a name exists.
 
-There is no password-reset screen. Sessions are persisted by the Supabase client and restored with `getSession`. App sections render only when a session has a user id. Sign-out calls `signOut`.
+Someone who cannot sign in asks for help, and the project owner emails them a temporary password by hand:
+
+- `ask_for_help` is the only function open to people who are not signed in. It returns nothing whether or not the account exists or the request was kept. Each account keeps at most 3 requests in 24 hours.
+- `account_emails`, `help_requests`, and `temporary_passwords` have no grants for a client. `my_account_email` returns only the caller's own email, with most of it hidden.
+- Saving an email needs the account's password, so an unlocked phone is not enough to redirect the help.
+- `temporary_password(username)` can be run only in the SQL editor. It returns the password once and stores a hash. The password has 80 random bits, lasts 24 hours, and is separate from the Supabase Auth password, which keeps working.
+- Signing in with a temporary password gives no session. `username-login` accepts it only together with a new password. It is marked used before the change, so it cannot be used twice.
+- Replacing the password ends every other session. An open device notices on its next screen or when it comes back into view. An access token someone copied out of a browser stays valid until it expires, one hour by default.
+
+Sessions are persisted by the Supabase client and restored with `getSession`. App sections render only when a session has a user id. Sign-out calls `signOut`.
 
 The unique index on `lower(username)` still rejects a second profile with the same name.
 
 ## Authorization
 
 Row level security is enabled and forced. Policies allow `authenticated` users to read and write rows where `user_id = auth.uid()` (or `profiles.id = auth.uid()`). Inserts overwrite `user_id` with `auth.uid()` when a session exists. Composite foreign keys reject a category, account, card, loan, or receivable owned by someone else.
+
+A new account can use nothing until it is approved. `account_approvals` has a row for each account, `approved` is false until the project owner changes it in the Table Editor, and no client can read or change that table.
+
+- `account_approved()` says whether the caller is approved. Every other table has a restrictive policy, `approved_accounts_only`, that requires it as well as the own-row policy. A new table needs the same policy, and `tests/approval.test.ts` fails without it.
+- Views and `security invoker` functions run as the caller, so the policy covers them. The Family functions do not, so `family_partner`, `family_status`, and a trigger on `family_links` check approval themselves. A new `security definer` function that a client can call needs its own check. The same test calls every function as an account that is not approved.
+- The app asks before it keeps a session, so an account that is waiting is not left signed in. That is only for the screen: Supabase Auth still issues it a session, which can reach nothing.
+- An invite sent to an account that is waiting is kept and shows once it is approved. The sender cannot tell.
+- Setting `approved` back to false blocks the account and keeps its data. Someone it shares with still sees what was shared until either of them stops.
 
 Family view is the only way one account sees anything of another, and it does not widen any policy. Two people link by an invite that one sends and the other accepts, and each then chooses what to share:
 
@@ -41,9 +60,25 @@ The website uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The pu
 
 ## Rate limiting
 
-Supabase Auth applies its own limits to sign-up, sign-in, and token refresh. Configure them in the project’s Auth settings. This repository does not implement a client-side attempt counter and does not describe one as rate limiting.
+`20261231160000_sign_in_limits.sql` counts tries in `account_tries`, which no client can read or change. Only the sign-in functions can call `start_sign_in`, `sign_in_worked`, and `start_sign_up`.
 
-Gap: `username-signup` and `username-login` call Auth from the function, so the Auth limits apply to `createUser` and `signInWithPassword`. They do not add a separate attempt counter. Supabase’s platform limits for edge functions are whatever the project has enabled. There is no additional limiter in this repo.
+| What | Limit |
+| --- | --- |
+| Wrong passwords for one username from one address | 10 in 15 minutes |
+| Wrong passwords for one username from everywhere | 40 an hour |
+| Wrong passwords from one address | 100 an hour |
+| New accounts from one address | 20 an hour |
+| New accounts in all | 300 an hour |
+
+- A try is counted before the password is checked, so many sent at once are all counted. A refused try is not counted, so waiting always works.
+- An unknown username is counted and answered in the same way as a real one. Sign-up still says when a username is taken.
+- Someone can use up the 40 tries for a username they do not own, which stops new sign-ins for that username for up to an hour at a time. Open sessions carry on, and a temporary password still works.
+- The address is the one Supabase's network reports, and only the first half of an IPv6 address is used. Tries, with their addresses, are erased after a day at the next try. If a caller could fake its address, the limits for one username and for all new accounts would still hold.
+- If the functions are deployed before the file is run, sign-in works without these limits.
+
+Supabase Auth has its own limits for each address. Sign-ins reach it from the functions, so many people can share one of those limits. If people are refused at busy times while `account_tries` is nearly empty, raise the sign-in limit in the Auth settings.
+
+Turn off **Allow new users to sign up** in the Auth settings. Otherwise accounts can be created at Supabase Auth directly, past the limits here. `username-signup` still works, because it creates accounts as an administrator.
 
 ## Privacy and other limits
 

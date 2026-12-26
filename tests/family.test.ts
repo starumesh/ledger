@@ -36,6 +36,10 @@ beforeAll(async () => {
   for (const file of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // Running it twice is harmless.
   await db.exec(readFileSync('supabase/migrations/20261230090000_family_view.sql', 'utf8'))
+  // That brings back two functions that the approval file changes, so it has to follow.
+  await db.exec(readFileSync('supabase/migrations/20261231090000_account_approval.sql', 'utf8'))
+  // New accounts here are approved. tests/approval.test.ts covers the ones that are not.
+  await db.exec('alter table account_approvals alter approved set default true;')
 }, 60000)
 afterAll(() => db.close())
 

@@ -21,6 +21,8 @@ beforeAll(async () => {
   await db.exec(`
     grant usage on schema auth to authenticated;
     grant execute on function auth.uid() to authenticated;
+    -- New accounts here are approved. tests/approval.test.ts covers the ones that are not.
+    alter table account_approvals alter approved set default true;
     insert into auth.users values ('${user}', 'a@example.com', '{"username":"usera","display_name":"User A"}');
     insert into credit_cards (user_id, name, bank, credit_limit, billing_day, due_day) values ('${user}', 'Old card', 'Bank', 100000, 15, 5);
     insert into expenses (user_id, card_id, name, amount, payment_method, billing_date, due_date, created_at, updated_at)

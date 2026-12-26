@@ -56,6 +56,8 @@ describe('recording an EMI from its reminder', () => {
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid; $$;`)
     for (const file of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
     await db.exec(`grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+      -- New accounts here are approved. tests/approval.test.ts covers the ones that are not.
+      alter table account_approvals alter approved set default true;
       insert into auth.users values ('${user}', 'a@example.com', '{"username":"usera","display_name":"User A"}');
       set role authenticated; select set_config('request.jwt.claim.sub', '${user}', false);
       insert into financial_accounts (name, kind, opening_balance, opening_on) values ('Bank', 'bank', 1000, '2026-01-01');`)

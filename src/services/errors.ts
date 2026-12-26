@@ -20,6 +20,7 @@ const GONE = 'This record could not be found. It may have been deleted. Reload t
 
 /** Checks made where the data is kept, by the text they raise, and what to tell the person. */
 export const RAISED: Record<string, string> = {
+  'Account not approved': 'Your account is waiting for approval.',
   'Active loan not found': 'This loan could not be found, or it is already closed.',
   'Card purchases are settled by a statement payment, not an expense payment': 'A card purchase is paid through its card bill. Record a card bill payment instead.',
   'Cancel your earlier invite first': 'You have already sent an invite. Cancel it before you send another.',
@@ -31,6 +32,7 @@ export const RAISED: Record<string, string> = {
   'EMI due day must be between 1 and 28': 'Choose an EMI due day from 1 to 28.',
   'EMI due day must be between 1 and 31': 'Choose an EMI due day from 1 to 31.',
   'Enter a valid username': 'Enter their username. It has 3 to 30 letters, numbers or underscores.',
+  'Enter what went wrong': 'Tell us what went wrong.',
   'Enter what this is for': 'Choose what this is for.',
   'Enter the EMI, its due date and the EMIs left': 'Enter the EMI, its due date and the EMIs left.',
   'Expense not found': GONE,
