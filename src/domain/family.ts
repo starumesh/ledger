@@ -109,13 +109,27 @@ export function familyEntries(items: FamilyItem[], monthKey: string): FamilyEntr
 }
 
 /**
- * Who paid what, by whose money it was. Paying the bill of a shared card is left out, because its purchases are counted already.
+ * The entries that count as paid. Paying the bill of a shared card is left out, because its purchases are counted already.
  * Goals are left out too, because money put towards one has not been spent.
  */
-export function familyPaid(items: FamilyItem[], monthKey: string): { mine: bigint; theirs: bigint } {
+function paidEntries(items: FamilyItem[], monthKey: string): FamilyEntry[] {
   const covered = new Set(items.flatMap((item) => item.kind === 'account' ? item.entries.filter((entry) => entry.covered).map((entry) => entry.id) : []))
-  const paid = familyEntries(items, monthKey).filter((entry) => !entry.income && !covered.has(entry.key))
+  return familyEntries(items, monthKey).filter((entry) => !entry.income && !covered.has(entry.key))
+}
+
+/** Who paid what, by whose money it was. */
+export function familyPaid(items: FamilyItem[], monthKey: string): { mine: bigint; theirs: bigint } {
+  const paid = paidEntries(items, monthKey)
   return { mine: total(paid.filter((entry) => entry.mine).map((entry) => entry.amount)), theirs: total(paid.filter((entry) => !entry.mine).map((entry) => entry.amount)) }
+}
+
+/** What one of the two paid over some months, by type, largest first. */
+export function familyPaidByType(months: { monthKey: string; items: FamilyItem[] }[], mine: boolean): { name: string; amount: string }[] {
+  const types = new Map<string, bigint>()
+  for (const { monthKey, items } of months) {
+    for (const entry of paidEntries(items, monthKey)) if (entry.mine === mine) types.set(entry.type, (types.get(entry.type) ?? 0n) + parsePaise(entry.amount))
+  }
+  return [...types].sort(([leftName, left], [rightName, right]) => left === right ? leftName.localeCompare(rightName) : left > right ? -1 : 1).map(([name, amount]) => ({ name, amount: formatPaise(amount) }))
 }
 
 /** The dates that can be chosen when adding to an item in a month. Null when none can, as in a month that has not started. */

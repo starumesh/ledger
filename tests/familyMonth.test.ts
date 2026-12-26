@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addableDays, familyBills, familyEntries, familyPaid, type FamilyItem } from '../src/domain/family'
+import { addableDays, familyBills, familyEntries, familyPaid, familyPaidByType, type FamilyItem } from '../src/domain/family'
 
 const base = { name: 'Item', mine: true, open: true, balance: null, balanceOn: '2027-02-28', canAdd: false, addFrom: null, addTo: '2027-02-20', fromPartner: [] }
 const entry = { id: 'p1', type: 'Food', note: '', amount: '100.00', on: '2027-02-03', income: false, covered: false, addedBy: '', removable: false, removeId: null }
@@ -36,6 +36,15 @@ describe('who paid what', () => {
     const pot: FamilyItem = { ...base, share: 'pot', name: 'Trip', kind: 'pot', icon: 'plane', target: '500.00', targetDate: null, fromPartner: helped }
     expect(familyPaid([card(), account([{ id: 'p2', covered: true, amount: '300.00' }, { id: 'p3', income: true }]), pot], '2027-02')).toEqual({ mine: 30000n, theirs: 0n })
   })
+})
+
+it('adds up what each person paid by type over some months, largest first', () => {
+  const months = [
+    { monthKey: '2027-01', items: [account([{ id: 'a', type: 'Food', amount: '50.00', on: '2027-01-03' }])] },
+    { monthKey: '2027-02', items: [account([{ id: 'b', type: 'Food', amount: '60.00' }, { id: 'c', type: 'Fuel', amount: '100.00' }, { id: 'd', income: true }]), rent({ fromPartner: helped })] },
+  ]
+  expect(familyPaidByType(months, true)).toEqual([{ name: 'Food', amount: '110.00' }, { name: 'Fuel', amount: '100.00' }])
+  expect(familyPaidByType(months, false)).toEqual([{ name: 'Rent', amount: '400.00' }])
 })
 
 it('offers only days that are shared and have come', () => {

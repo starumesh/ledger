@@ -8,7 +8,8 @@ import { Investments } from './views/investments'
 import { ReminderBell, loadReminders, useNewDay, type Reminders } from './views/reminders'
 import type { Reminder } from './domain/reminders'
 import type { FamilyStatus } from './domain/family'
-import { Family, LedgerSwitch } from './views/family'
+import { Family, FamilyGoals, FamilySwitch } from './views/family'
+import { FamilyInsights } from './views/familyInsights'
 import { getFamilyStatus } from './services/family'
 import { Settings } from './views/settings'
 import { BrandMark } from './components/ui'
@@ -74,7 +75,7 @@ function SignedApp() {
   const [paying, setPaying] = useState<Reminder | null>(null)
   /** Null until it is known, and while sharing cannot be stored yet. */
   const [family, setFamily] = useState<FamilyStatus | null>(null)
-  const [ledgerShown, setLedgerShown] = useState<'mine' | 'family'>('mine')
+  const [shown, setShown] = useState<'mine' | 'family'>('mine')
   const [amountsHidden, setAmountsHidden] = useState(() => localStorage.getItem('ledger-hide-amounts') === 'yes')
 
   useEffect(() => {
@@ -110,7 +111,7 @@ function SignedApp() {
       setReminders(null)
       setPaying(null)
       setFamily(null)
-      setLedgerShown('mine')
+      setShown('mine')
       return
     }
     signedIn.current = true
@@ -172,6 +173,9 @@ function SignedApp() {
     setAmountsHidden(!amountsHidden)
   }
   const name = profile.displayName || profile.username
+  /** The other person, while Family is what the screens show. */
+  const partner = shown === 'family' ? family?.partner : null
+  const endFamily = () => { setShown('mine'); checkFamily().catch(() => undefined) }
   return (
     <div className="app">
       <header className="topbar">
@@ -188,22 +192,28 @@ function SignedApp() {
               </a>
             ))}
           </nav>
-          <div className="topbar-tools">
-            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} money={money} onPay={(reminder) => { setLedgerShown('mine'); setPaying(reminder); go('ledger') }} />
-            <button type="button" className="tool-btn" aria-pressed={amountsHidden} aria-label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} onClick={toggleAmounts}><Icon name={amountsHidden ? 'eyeOff' : 'eye'} /></button>
-            {/* On phones Settings is a tab in the bar at the bottom instead. */}
-            <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
-            <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
+          <div className="topbar-side">
+            <div className="topbar-tools">
+              <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
+              <button type="button" className="tool-btn" aria-pressed={amountsHidden} aria-label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} onClick={toggleAmounts}><Icon name={amountsHidden ? 'eyeOff' : 'eye'} /></button>
+              {/* On phones Settings is a tab in the bar at the bottom instead. */}
+              <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
+              <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
+            </div>
+            {family?.partner && view !== 'settings' && <FamilySwitch shown={shown} onShow={setShown} />}
           </div>
         </div>
       </header>
       <main className="main">
-        {view === 'ledger' && family?.partner && <LedgerSwitch shown={ledgerShown} onShow={setLedgerShown} />}
-        {view === 'ledger' && family?.partner && ledgerShown === 'family'
-          ? <Family key={family.partner.username} partner={family.partner} month={month} onMonth={setMonth} currency={profile.preferredCurrency} money={money} onEnded={() => { setLedgerShown('mine'); checkFamily().catch(() => undefined) }} />
-          : view === 'ledger' && <Ledger paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
-        {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
-        {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
+        {partner ? <>
+          {view === 'ledger' && <Family key={partner.username} partner={partner} month={month} onMonth={setMonth} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
+          {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
+          {view === 'insights' && <FamilyInsights key={partner.username} partner={partner} period={launchPeriod(launch) ?? 'financial'} money={money} onEnded={endFamily} />}
+        </> : <>
+          {view === 'ledger' && <Ledger paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
+          {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
+          {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
+        </>}
         {view === 'settings' && <Settings profile={profile} launch={launch} family={family} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
       </main>
     </div>

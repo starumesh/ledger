@@ -14,17 +14,24 @@ const ICONS: Record<ShareKind, IconName> = { account: 'bank', card: 'card', loan
 const BALANCES: Record<ShareKind, string> = { account: 'balance', card: 'owed', loan: 'left to pay', pot: 'saved', bill: '' }
 const INCOME_TYPES = ['Salary', 'Refund', 'Income']
 
-/** Chooses between a person's own ledger and what is shared. It is there only while two people are linked. */
-export function LedgerSwitch({ shown, onShow }: { shown: 'mine' | 'family'; onShow: (shown: 'mine' | 'family') => void }) {
+/** Chooses between a person's own money and what is shared, on every screen but Settings. It is there only while two people are linked. */
+export function FamilySwitch({ shown, onShow }: { shown: 'mine' | 'family'; onShow: (shown: 'mine' | 'family') => void }) {
   return (
-    <div className="ledger-switch" role="group" aria-label="Whose ledger to show">
+    <div className="family-toggle" role="group" aria-label="Whose money to show">
       <button type="button" aria-pressed={shown === 'mine'} onClick={() => onShow('mine')}>Mine</button>
       <button type="button" aria-pressed={shown === 'family'} onClick={() => onShow('family')}>Family</button>
     </div>
   )
 }
 
-export function Family({ partner, month, onMonth, currency, money, onEnded }: { partner: FamilyPerson; month: string; onMonth: (month: string) => void; currency: string; money: Money; onEnded: () => void }) {
+/** The Investments screen of Family: the goals the two share. It keeps its own month, because what is saved is known only as of today. */
+export function FamilyGoals(props: Omit<Parameters<typeof Family>[0], 'month' | 'onMonth' | 'goals'>) {
+  const [month, setMonth] = useState(currentMonthStart())
+  return <Family {...props} goals month={month} onMonth={setMonth} />
+}
+
+/** What the two share in a month: the goals on the Investments screen, and everything else on the Ledger. */
+export function Family({ goals = false, partner, month, onMonth, currency, money, onEnded }: { goals?: boolean; partner: FamilyPerson; month: string; onMonth: (month: string) => void; currency: string; money: Money; onEnded: () => void }) {
   const [items, setItems] = useState<FamilyItem[] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -78,13 +85,17 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
   const bills = familyBills(items ?? [], monthKey)
   const entries = familyEntries(items ?? [], monthKey)
   const paid = familyPaid(items ?? [], monthKey)
-  const pots = (items ?? []).filter((item) => item.kind === 'pot')
-  const others = (items ?? []).filter((item) => item.kind !== 'pot')
+  const shown = (items ?? []).filter((item) => (item.kind === 'pot') === goals)
+  const elsewhere = (items ?? []).length > shown.length
+
+  const cards = (
+    <div className="invest-cards">{shown.map((item) => <ItemCard key={item.share} item={item} owner={owner(item.mine)} partner={partner.name} monthKey={monthKey} money={money} confirming={confirming} busy={busy} onAdd={() => { setNotice(''); setAdding(item) }} onAsk={setConfirming} onRemove={(id) => void remove(id)} />)}</div>
+  )
 
   return (
     <section className="ledger-home family">
       <header className="page-head">
-        <div><h1>Family</h1><p>What you and {partner.name} share in {monthLabel(month)}. You both see the same.</p></div>
+        <div><h1>Family</h1><p>{goals ? `Goals you and ${partner.name} share.` : `What you and ${partner.name} share in ${monthLabel(month)}.`} You both see the same.</p></div>
         <div className="page-head-actions">
           {month !== currentMonthStart() && <button type="button" className="text-btn" onClick={() => onMonth(currentMonthStart())}>This month</button>}
           <MonthNavigator monthStart={month} onMonthChange={onMonth} />
@@ -92,14 +103,14 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
       </header>
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
       {notice && <Banner tone="ok">{notice}</Banner>}
-      {!items ? !error && <p>Loading what you share…</p> : items.length === 0 ? (
+      {!items ? !error && <p>Loading what you share…</p> : shown.length === 0 ? (
         <div className="panel empty">
           <span className="kind-icon"><Icon name="family" /></span>
-          <h3>Nothing is shared for {monthLabel(month)}</h3>
-          <p>Choose what {partner.name} can see. What they share shows here too.</p>
+          <h3>{goals ? 'No goals are shared' : 'Nothing is shared'} for {monthLabel(month)}</h3>
+          <p>{elsewhere ? `What you share is on the ${goals ? 'Ledger' : 'Investments'} screen. ` : ''}Choose what {partner.name} can see. What they share shows here too.</p>
           <a className="text-btn" href="#/settings/family">Choose what to share</a>
         </div>
-      ) : <>
+      ) : goals ? <section className="invest-section" aria-label="Shared goals"><h2>Shared goals</h2>{cards}</section> : <>
         <dl className="family-paid" aria-label="Who paid what">
           <div><dt>You paid</dt><dd>{money(formatPaise(paid.mine))}</dd></div>
           <div><dt>{partner.name} paid</dt><dd>{money(formatPaise(paid.theirs))}</dd></div>
@@ -117,8 +128,7 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
             </li>
           ))}</ul>}
         </section>
-        {pots.length > 0 && <section className="invest-section" aria-label="Shared goals"><h2>Shared goals</h2><div className="invest-cards">{pots.map((item) => <ItemCard key={item.share} item={item} owner={owner(item.mine)} partner={partner.name} monthKey={monthKey} money={money} confirming={confirming} busy={busy} onAdd={() => { setNotice(''); setAdding(item) }} onAsk={setConfirming} onRemove={(id) => void remove(id)} />)}</div></section>}
-        {others.length > 0 && <section className="invest-section" aria-label="Shared items"><h2>Accounts, cards, loans and bills</h2><div className="invest-cards">{others.map((item) => <ItemCard key={item.share} item={item} owner={owner(item.mine)} partner={partner.name} monthKey={monthKey} money={money} confirming={confirming} busy={busy} onAdd={() => { setNotice(''); setAdding(item) }} onAsk={setConfirming} onRemove={(id) => void remove(id)} />)}</div></section>}
+        <section className="invest-section" aria-label="Shared items"><h2>Accounts, cards, loans and bills</h2>{cards}</section>
         <section className="activity" aria-label="Shared activity">
           <header className="activity-head"><h2>Activity</h2></header>
           {entries.length === 0 ? <div className="empty"><h3>No shared entries for {monthLabel(month)}</h3></div> : <ul className="family-entries">{entries.map((entry) => (

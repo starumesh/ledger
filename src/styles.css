@@ -391,6 +391,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .stat-row dt { color: var(--muted); font-size: 14px; }
 .stat-row dd { margin: 4px 0 0; font-size: 23px; font-weight: 600; letter-spacing: -0.015em; }
 .stat-row.is-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.stat-row.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat-row.is-minor { margin-top: 10px; padding: 14px 0; background: transparent; }
 .stat-row.is-minor dd { font-size: 16px; letter-spacing: 0; }
 .month-chart { margin: 18px 0 0; }
@@ -737,10 +738,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .card-health-tip { display: flex; gap: 10px; padding: 12px 14px; color: var(--ink); background: var(--tint); border-radius: 12px; }
 .card-health-tip .icon { flex: none; margin-top: 1px; color: var(--accent); }
 
-.ledger-switch { display: inline-flex; gap: 4px; margin-bottom: 16px; padding: 4px; background: var(--tint); border-radius: var(--radius-control); }
-.ledger-switch button { min-width: 92px; min-height: 36px; padding: 0 16px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; font-weight: 600; cursor: pointer; }
-.ledger-switch button:hover { color: var(--ink); }
-.ledger-switch button[aria-pressed="true"] { color: var(--accent); background: var(--surface); box-shadow: var(--shadow); }
+.topbar-side { display: grid; gap: 2px; margin-left: auto; }
+.topbar-inner:has(.family-toggle) { height: 84px; }
+.family-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; background: var(--tint); border-radius: 9px; }
+.family-toggle button { min-height: 26px; padding: 0 10px; color: var(--muted); background: transparent; border: 0; border-radius: 7px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.family-toggle button:hover { color: var(--ink); }
+.family-toggle button[aria-pressed="true"] { color: var(--accent); background: var(--surface); box-shadow: var(--shadow); }
 .family-paid { display: flex; flex-wrap: wrap; gap: 10px 44px; margin: 0; padding: 18px 22px; color: #fff; background: var(--hero); border-radius: 18px; }
 .family-paid dt { color: var(--hero-muted); font-size: 14px; }
 .family-paid dd { margin: 2px 0 0; font-size: 25px; font-weight: 600; letter-spacing: -0.015em; }
@@ -779,8 +782,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .family-balance input { accent-color: var(--accent); }
 .family-stop { margin-top: 18px; }
 @media (max-width: 720px) {
-  .ledger-switch { display: flex; }
-  .ledger-switch button { flex: 1; min-height: 40px; }
   .family-entries { padding: 0 16px; }
   .family-options { display: grid; padding-left: 0; }
   .family-paid { gap: 10px 28px; padding: 16px 18px; }
@@ -790,8 +791,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .grid, .split, .form-grid { grid-template-columns: 1fr 1fr; }
   .overview { grid-template-columns: 1fr; }
   .bills ul { grid-template-columns: 1fr 1fr; }
-  .stat-row, .stat-row.is-five { grid-template-columns: 1fr 1fr; row-gap: 18px; }
-  .stat-row.is-five > :last-child { grid-column: 1 / -1; }
+  .stat-row, .stat-row.is-five, .stat-row.is-three { grid-template-columns: 1fr 1fr; row-gap: 18px; }
+  .stat-row.is-five > :last-child, .stat-row.is-three > :last-child { grid-column: 1 / -1; }
   .stat-row > div:nth-child(odd) { border-left: 0; }
   .insights-breakdowns { grid-template-columns: 1fr; gap: 0; }
   .search-box { order: 1; }
@@ -799,6 +800,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 @media (max-width: 720px) {
   .topbar-inner { height: 56px; padding: 0 16px; }
+  .topbar-inner:has(.family-toggle) { height: 92px; }
+  .family-toggle button { min-height: 34px; }
   .main { padding: 18px 16px calc(206px + env(safe-area-inset-bottom)); }
   .main-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 12; justify-content: space-around; padding: 0 8px env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line); }
   .main-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 3px; height: 60px; padding: 0; font-size: 12.5px; }
