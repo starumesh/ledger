@@ -79,6 +79,7 @@ const KIND_ICONS: Record<string, IconName> = {
   shopping: 'bag',
   subscription: 'repeat',
   medical: 'health',
+  insurance: 'shield',
   education: 'book',
   household: 'home',
 }

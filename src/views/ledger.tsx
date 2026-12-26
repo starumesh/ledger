@@ -11,8 +11,9 @@ import { formatPaise, parsePaise } from '../domain/money'
 import { cardHealth } from '../domain/cardHealth'
 import { statementMovements, withCardStatements, type StatementUpload } from '../domain/statements'
 import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, likelyIncluded, sameHolding, type EntryLinks, type Investment } from '../domain/investments'
-import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, whereToManage, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
+import { canRepeat, confirmDate, loanAlreadyRepeating, waitingEntries, everyLabel, whereToManage, type Cadence, type RecurringMarks, type WaitingEntry } from '../domain/recurring'
 import { ConfirmList } from './confirmList'
+import { RepeatsField } from './scheduleFields'
 import { REMINDER_DAYS, addDays, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from './reminders'
 import { CardHealthSheet } from './cardHealth'
@@ -136,6 +137,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const [waiting, setWaiting] = useState<WaitingEntry[]>([])
   const [repeat, setRepeat] = useState(false)
   const [repeatUntil, setRepeatUntil] = useState('')
+  const [repeatEvery, setRepeatEvery] = useState<Cadence>('monthly')
+  const [canChoose, setCanChoose] = useState(false)
   /** The day this month's recurring entries were last added, so that it is done once a day and not on every load. */
   const recurringDay = useRef('')
   const [uploading, setUploading] = useState(false)
@@ -226,6 +229,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     setCalculating(false)
   }
 
+  useEffect(() => { void api.canChooseFrequency().then(setCanChoose) }, [])
   useEffect(() => {
     localStorage.setItem('ledger-columns-v2', JSON.stringify(columns))
   }, [columns])
@@ -274,6 +278,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         setFormErrors([])
         setRepeat(false)
         setRepeatUntil('')
+        setRepeatEvery('monthly')
         setOpen(true)
       }
     }
@@ -288,6 +293,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     setFormErrors([])
     setRepeat(false)
     setRepeatUntil('')
+    setRepeatEvery('monthly')
     setOpen(true)
   }
 
@@ -297,6 +303,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     setFormErrors([])
     setRepeat(false)
     setRepeatUntil('')
+    setRepeatEvery('monthly')
     setOpen(true)
   }
 
@@ -470,7 +477,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => field !== 'investment' || investments !== null)
   const editedLine = editing && lines?.find((line) => line.edit === editing)
   const repeatable = marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
-  const repeatingLoan = repeat ? loanAlreadyRepeating(loans, draft) : undefined
+  const repeatingLoan = repeat && repeatEvery === 'monthly' ? loanAlreadyRepeating(loans, draft) : undefined
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
   const hasLinkedPeople = lines?.some((line) => line.person) ?? false
@@ -675,7 +682,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
               event.preventDefault()
               const errors = validateEntry(draft)
               const repeats = repeat && repeatable
-              if (repeats && fields.includes('account') && !draft.account && accounts.filter((account) => account.enabled).length > 1) errors.push('Choose the account, so that it can repeat every month.')
+              if (repeats && fields.includes('account') && !draft.account && accounts.filter((account) => account.enabled).length > 1) errors.push('Choose the account, so that it can repeat.')
               if (repeats && repeatUntil && repeatUntil < (draft.dueDate || draft.date)) errors.push('Choose an end date after the date of this entry.')
               setFormErrors(errors)
               if (errors.length || busy) return
@@ -704,8 +711,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
                 if (repeats && entry) {
                   // The entry is already saved, so a failure here must not send the person back to save it twice.
                   try {
-                    await api.repeatEntry(entry.table, entry.id, repeatUntil)
-                    note ||= `${saved.notes.trim() || saved.type.trim()} will be added every month for you to confirm.`
+                    await api.repeatEntry(entry.table, entry.id, repeatEvery, repeatUntil)
+                    note ||= `${saved.notes.trim() || saved.type.trim()} will be added ${everyLabel(repeatEvery).toLowerCase()} for you to confirm.`
                   } catch (err) {
                     console.error('Repeating an entry failed', err)
                     note = 'The entry was saved, but it was not set to repeat. Edit it to try again.'
@@ -742,11 +749,14 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
                 </details>
               )}
               {repeatable && <div className="entry-repeat">
-                <label className="manual-opening-toggle"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} />Repeat every month</label>
-                {repeat && <Field label="End date (optional)"><input type="date" value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></Field>}
+                <label className="manual-opening-toggle"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} />Repeat this entry</label>
+                {repeat && <div className="form-grid">
+                  {canChoose && <RepeatsField value={repeatEvery} onChange={setRepeatEvery} />}
+                  <Field label="End date (optional)"><input type="date" value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></Field>
+                </div>}
                 {repeat && <p className="hint">{repeatingLoan
                   ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
-                  : 'A new entry is added each month for you to confirm, up to the end date if you set one.'}</p>}
+                  : `A new entry is added ${everyLabel(repeatEvery).toLowerCase()} from its date for you to confirm, up to the end date if you set one.`}</p>}
               </div>}
               {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
               {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}

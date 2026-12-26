@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { cardCycle } from '../src/domain/cardPurchase'
-import { canRepeat, confirmDate, isInvestmentRule, loanAlreadyRepeating, monthlyInto, nextOnDay, repeatsOn, whereToManage, type RecurringRule, waitingEntries, type RecurringMarks } from '../src/domain/recurring'
+import { canRepeat, changedSchedule, confirmDate, isInvestmentRule, loanAlreadyRepeating, monthlyInto, nextDue, nextOnDay, occurrences, repeatsOn, scheduleError, whereToManage, type RecurringRule, waitingEntries, type RecurringMarks } from '../src/domain/recurring'
 
 const expense = (id: string, extra = {}) => ({ id, name: 'Rent', notes: null, amount: '20000.00', amountPaid: '0.00', paymentMethod: 'bank', billingDate: '2026-12-05', dueDate: '2026-12-05', accountId: 'a', cardId: null, ...extra })
 const marksOf = (expenses: [string, boolean][]): RecurringMarks => ({ expenses: new Map(expenses), income: new Map() })
@@ -57,6 +57,28 @@ describe('what waits to be confirmed', () => {
 
   it('finds the next payment day, also in shorter months', () => {
     expect([nextOnDay(26, '2026-12-26'), nextOnDay(5, '2026-12-26'), nextOnDay(31, '2027-02-10')]).toEqual(['2026-12-26', '2027-01-05', '2027-02-28'])
+  })
+
+  it('falls every 1, 3, 6 or 12 months, on the last day of shorter months', () => {
+    const on = (cadence: RecurringRule['cadence'], startDate = '2026-08-31') => occurrences({ cadence, startDate, dayOfMonth: 31 }, '2026-10-01', '2027-08-31')
+    expect(on('quarterly')).toEqual(['2026-11-30', '2027-02-28', '2027-05-31', '2027-08-31'])
+    expect(on('half_yearly')).toEqual(['2027-02-28', '2027-08-31'])
+    expect(on('yearly')).toEqual(['2027-08-31'])
+    expect(on('monthly')).toHaveLength(11)
+    expect(nextDue({ cadence: 'half_yearly', startDate: '2026-03-10', dayOfMonth: 10 }, '2026-12-26')).toBe('2027-03-10')
+    expect(repeatsOn({ cadence: 'yearly', startDate: '2026-06-10', dayOfMonth: 10 })).toBe('Every year on 10 Jun')
+    expect(repeatsOn({ cadence: 'half_yearly', startDate: '2026-09-10', dayOfMonth: 10 })).toBe('Every 6 months on 10 Mar and 10 Sep')
+    expect(repeatsOn({ cadence: 'quarterly', startDate: '2026-12-05', dayOfMonth: 5 })).toBe('Every 3 months on 5 Mar, 5 Jun, 5 Sep and 5 Dec')
+  })
+
+  it('moves to new dates only when the schedule was changed', () => {
+    const rule = { cadence: 'yearly' as const, startDate: '2026-06-10', dayOfMonth: 10 }
+    const today = '2026-12-26'
+    expect(changedSchedule(rule, { cadence: 'yearly', day: '10', next: '2027-06-10' }, today).next).toBeNull()
+    expect(changedSchedule(rule, { cadence: 'yearly', day: '10', next: '2027-07-01' }, today)).toEqual({ cadence: 'yearly', next: '2027-07-01', dayOfMonth: 1 })
+    expect(changedSchedule(rule, { cadence: 'monthly', day: '5', next: '' }, today)).toEqual({ cadence: 'monthly', next: '2027-01-05', dayOfMonth: 5 })
+    expect(changedSchedule({ ...rule, cadence: 'monthly' }, { cadence: 'monthly', day: '7', next: '' }, today)).toEqual({ cadence: 'monthly', next: null, dayOfMonth: 7 })
+    expect(scheduleError({ cadence: 'quarterly', day: '', next: '2026-12-25' }, today)).toContain('past')
   })
 
   it('says when it repeats', () => {
@@ -227,6 +249,40 @@ describe('recurring entries in the database', () => {
     expect(await days()).toEqual([])
     await add('2027-01-05')
     expect(await days()).toEqual(['2027-02-10'])
+  })
+
+  it('repeats an entry every 3, 6 or 12 months from its own date', async () => {
+    const start = async (cadence: string, due: string) => {
+      const id = await one<string>(`insert into expenses (name, amount, payment_method, billing_date, due_date, account_id, notes) values ('Insurance', 12000, 'bank', '${due}', '${due}', '${account}', '${cadence}') returning id as value`)
+      await db.exec(`select repeat_entry_every('expense', '${id}', '${cadence}', null, '${today}')`)
+    }
+    await start('quarterly', '2026-10-31')
+    await start('half_yearly', '2026-09-15')
+    await start('yearly', '2026-01-20')
+    expect(await days('to_confirm')).toEqual(['2027-01-20', '2027-01-31'])
+    await add('2027-02-10')
+    expect(await days(`to_confirm and notes = 'half_yearly'`)).toEqual(['2027-03-15'])
+    await add('2027-11-05')
+    expect(await days(`to_confirm and notes = 'quarterly'`)).toEqual(['2027-01-31', '2027-04-30', '2027-07-31', '2027-10-31'])
+    await add('2027-12-05')
+    expect(await days(`to_confirm and notes = 'yearly'`)).toEqual(['2027-01-20', '2028-01-20'])
+  })
+
+  it('changes how often it repeats, and keeps what is confirmed', async () => {
+    const rule = await repeat({ due: '2026-12-05' })
+    const every = (cadence: string, next: string | null, day: number, end = 'null') =>
+      db.exec(`select change_recurring_every('${rule}', '${cadence}', ${next ? `'${next}'` : 'null'}, 20000, ${day}, '', '${account}', null, ${end}, true, '${today}')`)
+    expect(await days()).toEqual(['2026-12-05', '2027-01-05'])
+    await every('yearly', '2027-06-10', 10)
+    expect(await days()).toEqual(['2026-12-05'])
+    await add('2027-05-01')
+    expect(await days()).toEqual(['2026-12-05', '2027-06-10'])
+    await every('quarterly', '2027-01-20', 20, `'2027-05-01'`)
+    await add('2027-09-01')
+    expect(await days()).toEqual(['2026-12-05', '2027-01-20', '2027-04-20'])
+    // The month already has an entry, so moving back to it does not add another.
+    await every('monthly', '2026-12-28', 28)
+    expect((await days()).filter((day) => day < '2027-01-01')).toEqual(['2026-12-05'])
   })
 
   it('repeats income', async () => {
