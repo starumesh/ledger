@@ -6,7 +6,7 @@ import { formatPaise, parsePaise } from '../domain/money'
 import { PeriodFields } from '../components/periodFields'
 import { Banner } from '../components/ui'
 import { purchaseDateOf } from '../domain/cardPurchase'
-import { compactAmount, currentMonthStart, formatDate, greeting, monthLabel, todayIso } from '../lib/format'
+import { compactAmount, currentMonthStart, formatDate, monthLabel, todayIso } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Report, Widgets } from '../services/repository'
 import * as api from '../services/repository'
@@ -102,7 +102,7 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
     <section className="insights">
       <header className="page-head">
         <div>
-          <h1>{greeting()}, {name}</h1>
+          <h1>Your money at a glance, {name}</h1>
           <p>{summary}</p>
         </div>
         <div className="page-head-actions">
