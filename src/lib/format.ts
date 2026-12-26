@@ -70,6 +70,13 @@ export function parseNonNegativeAmount(input: string): string | null {
   return parsePositiveAmount(trimmed)
 }
 
+/** A yearly rate from 0 to 100, such as "9.25" or "9.25%". Blank gives 0, which stands for not entered. */
+export function parseRate(input: string): string | null {
+  const text = input.trim().replace(/\s*%$/, '')
+  if (text === '') return '0'
+  return /^\d{1,3}(\.\d{1,4})?$/.test(text) && Number(text) <= 100 ? String(Number(text)) : null
+}
+
 /** "28 Dec", with the year added when it is not the current one. */
 export function formatDate(iso: string, today = todayIso()): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)

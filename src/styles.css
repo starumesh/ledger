@@ -680,7 +680,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-account-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .settings-account-enabled { grid-column: 1 / -1; }
 #settings-recurring .settings-loan-form { margin-top: 12px; }
-.settings-loan-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); }
+.settings-loan-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); white-space: normal; }
 .settings-loan-form > .hint, .settings-loan-form > .row-actions { grid-column: 1 / -1; margin: 0; }
 .settings-record div { display: grid; flex: 1; min-width: 0; gap: 3px; }
 .settings-record .settings-account-actions { display: flex; }

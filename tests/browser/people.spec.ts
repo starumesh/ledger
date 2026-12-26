@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PASSWORD, addEntry, approve, createAccount, day, newName, openLedger, openSection, owner, signIn } from './person'
+import { PASSWORD, addEntry, approve, createAccount, day, newName, openLedger, openSection, owner, signIn, goTo } from './person'
 
 test('whoever runs the ledger approves someone, and helps them back in', async ({ page, browser }) => {
   const admin = newName()
@@ -58,6 +58,10 @@ test('someone deletes their account and everything in it', async ({ page }) => {
   await page.getByLabel('Monthly EMI').fill('5000')
   await page.getByRole('button', { name: 'Save loan' }).click()
   await expect(page.getByText('Loan added.')).toBeVisible()
+
+  await goTo(page, 'Ledger')
+  await addEntry(page, { type: 'Loan EMI', amount: '5000', loan: 'Bike loan' })
+  await page.goto('/#/settings')
 
   await openSection(page, 'Delete account')
   const form = page.locator('#settings-delete')

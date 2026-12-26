@@ -34,11 +34,15 @@ Composite foreign keys use `(id, user_id)` so a category, account, card, loan, o
 
 ## Loan math
 
-`create_loan` builds the schedule. For each month, interest is `round(opening * annual_rate / 100 / 12, 2)`. Principal is EMI minus interest, and the last row takes whatever principal remains so the principal parts sum to the original amount.
+`add_loan` saves a loan with its schedule. Without an end date, `run_until_repaid` adds EMIs until nothing is owed, and `until_repaid` is true. With one, `set_loan_end` adds ordinary EMIs up to it. A rate of 0 stands for not entered. `change_loan` applies a new EMI, rate or end date to unpaid EMIs from today on. `split_unpaid_emis` works out their interest and principal again without touching payments.
+
+`delete_loan` removes a loan that has no payments. One with payments gets `removed_on`: its unpaid EMIs go, it no longer shows or owes anything, and its payments stay in every balance.
+
+`create_loan` is the earlier way to build a schedule. For each month, interest is `round(opening * annual_rate / 100 / 12, 2)`. Principal is EMI minus interest, and the last row takes whatever principal remains so the principal parts sum to the original amount.
 
 `record_installment_payment` applies cash to unpaid interest first, then principal. A partial interest payment does not reduce outstanding principal.
 
-Outstanding principal is `original_amount - sum(principal_applied)` after the start date, and zero on or after foreclosure. It is not `original_amount - sum(EMI cash)`.
+Outstanding principal is `original_amount - sum(principal_applied)` after the start date, and zero on or after foreclosure or `removed_on`. It is not `original_amount - sum(EMI cash)`.
 
 Unpaid EMI total is the sum of remaining scheduled EMI amounts, which still include future interest. The two numbers are stored and reported separately.
 

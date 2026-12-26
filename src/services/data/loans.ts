@@ -12,7 +12,8 @@ export type LoanRow = {
   loanAccount: string | null
   loanType: string
   originalAmount: string
-  annualInterestRate: string
+  /** Zero or null when it was never entered. */
+  annualInterestRate: string | null
   startDate: string
   endDate: string
   tenureMonths: number
@@ -71,34 +72,23 @@ export async function emiTracker(month: string): Promise<EmiTrackerRow[]> {
   return call<EmiTrackerRow[]>(db().rpc('emi_tracker', { p_month: month }))
 }
 
-export async function createLoan(input: {
-  name: string
-  lender: string
-  loanAccount: string
-  loanType: string
-  originalAmount: string | null
-  rate: string | null
-  startDate: string
-  tenure: number
-  emi: string
-  firstDue: string
-}): Promise<string> {
-  return call<string>(db().rpc('create_loan', {
+/** Saves a loan with its EMIs. Without an end date they run until it is repaid. A rate of 0 stands for not entered. */
+export async function addLoan(input: { name: string; lender: string; amount: string; rate: string; emi: string; firstDue: string; endDate: string }): Promise<void> {
+  await call(db().rpc('add_loan', {
     p_name: input.name.trim(),
-    p_lender: input.lender.trim(),
-    p_loan_account: input.loanAccount.trim(),
-    p_loan_type: input.loanType,
-    p_original: input.originalAmount,
+    p_lender: input.lender.trim() || input.name.trim(),
+    p_amount: input.amount,
     p_rate: input.rate,
-    p_start: input.startDate,
-    p_tenure: input.tenure,
     p_emi: input.emi,
     p_first_due: input.firstDue,
+    p_end: input.endDate || null,
+    p_today: todayIso(),
   }))
 }
 
-export async function listInstallments(loanId: string): Promise<InstallmentRow[]> {
-  const { data, error } = await db().from('loan_installments_v').select('*').eq('loan_id', loanId).order('installment_number')
+/** Every EMI, with those paid on loans deleted since. */
+export async function listInstallments(): Promise<InstallmentRow[]> {
+  const { data, error } = await everyRow(() => db().from('loan_installments_v').select('*'))
   if (error) throw mapSupabaseError(error)
   return (data ?? []).map((row) => ({
     id: row.id,
@@ -176,21 +166,20 @@ export function listLoanPayments(): Promise<AccountPayment[]> {
   return accountPayments('loan_installment_payments')
 }
 
-export async function updateLoan(input: { id: string; name: string; lender: string; emi: string }): Promise<void> {
-  const { error } = await db().from('loans').update({
-    name: input.name.trim(),
-    lender: input.lender.trim() || input.name.trim(),
-    emi_amount: input.emi,
-  }).eq('id', input.id)
-  if (error) throw mapSupabaseError(error)
+/** A new EMI or rate applies to unpaid EMIs from today on. Without an end date they run until the loan is repaid. */
+export async function changeLoan(input: { id: string; name: string; lender: string; emi: string; rate: string; endDate: string }): Promise<void> {
+  await call(db().rpc('change_loan', {
+    p_loan_id: input.id,
+    p_name: input.name.trim(),
+    p_lender: input.lender.trim() || input.name.trim(),
+    p_emi: input.emi,
+    p_rate: input.rate,
+    p_end: input.endDate || null,
+    p_today: todayIso(),
+  }))
 }
 
-/** Stops a loan's EMIs after a day, or carries them on up to it. */
-export async function setLoanEnd(id: string, endDate: string): Promise<void> {
-  await call(db().rpc('set_loan_end', { p_loan_id: id, p_end: endDate, p_today: todayIso() }))
-}
-
+/** Deletes a loan. What was already paid on it stays, so past balances do not change. */
 export async function deleteLoan(id: string): Promise<void> {
-  const { error } = await db().from('loans').delete().eq('id', id)
-  if (error) throw mapSupabaseError(error)
+  await call(db().rpc('delete_loan', { p_loan_id: id, p_today: todayIso() }))
 }
