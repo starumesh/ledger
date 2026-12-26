@@ -30,16 +30,13 @@ export function ExportPanel({ onError, onInfo }: { onError: (message: string) =>
     }
     setBusy(true)
     try {
-      const [expenses, income, receivables, statements, cardPayments, accounts, cards, loans, uploads, expensePayments, loanPayments, accountRepayments] = await Promise.all([
-        api.listExpenses(), api.listIncome(), api.listReceivables(), api.listStatementRows(), api.listStatementPayments(), api.listAccounts(), api.listCards(), api.listLoans(),
+      const [expenses, income, receivables, statements, cardPayments, accounts, cards, installments, uploads, expensePayments, loanPayments, accountRepayments] = await Promise.all([
+        api.listExpenses(), api.listIncome(), api.listReceivables(), api.listStatementRows(), api.listStatementPayments(), api.listAccounts(), api.listCards(), api.listInstallments(),
         api.listStatementUploads(), api.listExpensePayments(), api.listLoanPayments(), api.listReceivableRepayments(),
       ])
-      const [installments, repayments] = await Promise.all([
-        Promise.all(loans.map((loan) => api.listInstallments(loan.id))),
-        Promise.all(receivables.filter((item) => Number(item.amountRepaid) > 0).map((item) => api.listRepayments(item.id))),
-      ])
+      const repayments = await Promise.all(receivables.filter((item) => Number(item.amountRepaid) > 0).map((item) => api.listRepayments(item.id)))
       const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments: accountRepayments })
-      const rows = exportRows({ uploads: uploads ?? [], movements, expenses, income, receivables, statements, cardPayments, accounts, cards, installments: installments.flat(), repayments: repayments.flat() }, range, todayIso())
+      const rows = exportRows({ uploads: uploads ?? [], movements, expenses, income, receivables, statements, cardPayments, accounts, cards, installments, repayments: repayments.flat() }, range, todayIso())
       if (!rows.length) {
         onInfo('There are no entries in this period.')
         return

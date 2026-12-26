@@ -43,7 +43,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await actAs(user)
-  await db.exec('delete from statement_uploads; delete from expenses; delete from income_entries; delete from card_statement_payments; delete from card_statements; delete from loans')
+  await db.exec('delete from statement_uploads; delete from expenses; delete from income_entries; delete from card_statement_payments; delete from card_statements; delete from loan_installment_payments; delete from loans')
 })
 
 const bill = (amount: string) => db.exec(`
