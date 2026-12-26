@@ -79,9 +79,9 @@ function establishSession(payload: AuthFunctionBody): Promise<void> {
   })
 }
 
-export async function signUp(input: { username: string; password: string; email: string }): Promise<SignInResult> {
+export async function signUp(input: { username: string; password: string; email: string; /** Proof from the "not a robot" check, or '' when that is off. */ robot: string }): Promise<SignInResult> {
   const username = normalizeUsername(input.username)
-  const { payload, message, status } = await invokeAuth('username-signup', { username, password: input.password, email: input.email.trim() })
+  const { payload, message, status } = await invokeAuth('username-signup', { username, password: input.password, email: input.email.trim(), ...(input.robot ? { robot: input.robot } : {}) })
   const decision = signupSessionDecision(payload, message)
   if (decision === 'duplicate_username') throw new AppError('That username is already taken.', 'duplicate_username')
   if (decision === 'session') return enter(payload)

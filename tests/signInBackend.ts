@@ -24,6 +24,8 @@ export async function signInBackend() {
   const users = new Map<string, { id: string; password: string }>()
   const sessions = new Map<string, string>()
   const refuse = { weak: false }
+  /** Settings of the functions that are not always there. */
+  const optional: Record<string, string | undefined> = { TURNSTILE_SECRET_KEY: undefined }
   let count = 0
 
   async function rpc(role: 'anon' | 'authenticated' | 'service_role', name: string, args: Record<string, unknown> = {}, user = '') {
@@ -95,7 +97,7 @@ export async function signInBackend() {
     let handler: ((request: Request) => Promise<Response>) | undefined
     const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8').replace(/^import .*$/m, '')
     const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } })
-    new Function('Deno', 'createClient', outputText)({ env: { get: () => 'set' }, serve: (fn: typeof handler) => { handler = fn } }, createClient)
+    new Function('Deno', 'createClient', outputText)({ env: { get: (name: string) => name in optional ? optional[name] : 'set' }, serve: (fn: typeof handler) => { handler = fn } }, createClient)
     return handler!
   }
   const functions = { 'username-login': load('username-login'), 'username-signup': load('username-signup') }
@@ -103,5 +105,5 @@ export async function signInBackend() {
     const response = await functions[name](new Request('http://x', { method: 'POST', headers, body: JSON.stringify(body) }))
     return { status: response.status, ...await response.json() as { access_token?: string; code?: string; error?: string } }
   }
-  return { db, rpc, sessions, users, refuse, send }
+  return { db, rpc, sessions, users, refuse, optional, send }
 }

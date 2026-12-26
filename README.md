@@ -59,7 +59,9 @@ The `Deploy to GitHub Pages` workflow builds and publishes the site when changes
 
 In the GitHub repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**. Add repository Actions secrets named `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; the workflow checks that both are present before building. The publishable key is intended for browser use. Never add the Supabase service role key to GitHub Actions or the frontend.
 
-With a third secret, `SUPABASE_ACCESS_TOKEN`, the workflow also runs new database files and deploys the sign-in functions before it publishes. Without it, that is done by hand. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
+An optional `VITE_TURNSTILE_SITE_KEY` turns on a "not a robot" check at sign-up.
+
+With the secret `SUPABASE_ACCESS_TOKEN`, the workflow also runs new database files and deploys the sign-in functions before it publishes. Without it, that is done by hand. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 
 Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow list. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) for setup details.
 

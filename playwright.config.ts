@@ -21,9 +21,10 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
-  webServer: {
-    command: 'npx vite --host 127.0.0.1 --port 5188 --strictPort',
-    url: 'http://127.0.0.1:5188',
-    env: { VITE_SUPABASE_URL: api, VITE_SUPABASE_PUBLISHABLE_KEY: process.env.PUBLISHABLE_KEY ?? '' },
-  },
+  // The second one has the "not a robot" check turned on. tests/browser/robotCheck.spec.ts uses it.
+  webServer: [{ port: 5188, robotKey: '' }, { port: 5189, robotKey: 'test-key' }].map(({ port, robotKey }) => ({
+    command: `npx vite --host 127.0.0.1 --port ${port} --strictPort`,
+    url: `http://127.0.0.1:${port}`,
+    env: { VITE_SUPABASE_URL: api, VITE_SUPABASE_PUBLISHABLE_KEY: process.env.PUBLISHABLE_KEY ?? '', VITE_TURNSTILE_SITE_KEY: robotKey },
+  })),
 })

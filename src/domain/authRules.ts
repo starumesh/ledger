@@ -59,7 +59,7 @@ export type AuthFunctionBody = {
   code?: string | number
 } | null
 
-export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'too_many_tries' | 'temporary_expired' | 'password_changed' | 'gateway' | 'unavailable' | 'failed'
+export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'too_many_tries' | 'robot_check' | 'temporary_expired' | 'password_changed' | 'gateway' | 'unavailable' | 'failed'
 
 const OFFLINE_MESSAGE = 'Could not reach Ledger. Check your connection and try again.'
 /** Replies from sign-up that are written for the person. Any other reply is not shown. */
@@ -81,6 +81,7 @@ export function classifyAuthFailure(input: {
   if (payload?.code === 'too_many_tries' || status === 429) {
     return { code: 'too_many_tries', message: signup ? 'Too many accounts are being created right now. Please try again in an hour.' : 'Too many tries. Wait a while, then try again.' }
   }
+  if (payload?.code === 'robot_check') return { code: 'robot_check', message: 'We could not check that you are not a robot. Reload the page and try again.' }
   if (payload?.code === 'temporary_expired') return { code: 'temporary_expired', message: 'This temporary password no longer works. Go back and ask for help again.' }
   if (payload?.code === 'password_changed') return { code: 'password_changed', message: 'Your new password is saved. Go back and sign in with it.' }
   if (/invalid jwt|missing authorization header|unauthorized|jwt expired|invalid claim/i.test(text)) {
