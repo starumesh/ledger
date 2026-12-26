@@ -307,6 +307,14 @@ describe('adding to a shared item', () => {
     await expect(as(ravi, 'select remove_family_entry($1)', [added])).rejects.toThrow('no longer remove')
   })
 
+  it('shows a bill that does not come every month only in the months it is due', async () => {
+    const rule = await id(asha, `insert into recurring_rules (kind, cadence, start_date, name, notes, amount, account_id, payment_method, added_through) values ('expense', 'yearly', '2026-02-20', 'Insurance', 'Term plan', 9000, '${own.bank}', 'bank', '2026-12-31')`)
+    await as(asha, `insert into expenses (name, amount, payment_method, billing_date, due_date, account_id, recurring_rule_id, recurring_on) values ('Insurance', 9000, 'bank', '2026-02-20', '2026-02-20', '${own.bank}', '${rule}', '2026-02-20')`)
+    await share(asha, 'rule_id', rule, "from_month='2026-01-01'")
+    expect(await only(ravi, '2026-02')).toMatchObject({ name: 'Term plan', dues: [{ dueDate: '2026-02-20', amount: '9000.00', paid: '0.00', settled: false }], payments: [] })
+    for (const month of ['2026-01', '2026-03']) expect(await only(ravi, month)).toMatchObject({ dues: [], payments: [] })
+  })
+
   it('only notes who paid towards a loan, bill or goal, and changes neither ledger', async () => {
     const month = new Date().toISOString().slice(0, 7)
     const report = () => one(asha, `select month_report('2026-02-01') as v`)
