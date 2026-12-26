@@ -11,6 +11,8 @@ import { netWorthPoints, netWorthStart, type NetWorthPoint } from '../domain/net
 import { formatDate, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow } from '../services/repository'
 import * as api from '../services/repository'
+import { loadPotData, type PotData } from '../services/potData'
+import { PotsPanel } from './pots'
 import { RuleCards } from './recurringPanel'
 import { BreakdownPanel } from './analytics'
 import { InvestmentSheet } from './investmentSheet'
@@ -49,6 +51,16 @@ async function loadAll(): Promise<Loaded> {
   return { stored: investments !== null, entries, movements, accounts: open, netWorth: investments && await loadNetWorth(investments, movements, open), holdings: (investments ?? []).map((investment) => ({ investment, figures: holdingFigures(investment, movements) })) }
 }
 
+/** Pots that cannot be read must not keep the investments themselves off the screen. */
+async function loadPots(): Promise<PotData | 'failed' | null> {
+  try {
+    return await loadPotData()
+  } catch (err) {
+    console.error('Loading savings pots failed', err)
+    return 'failed'
+  }
+}
+
 const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n)
 const largestFirst = (left: bigint, right: bigint) => (right > left ? 1 : right < left ? -1 : 0)
 
@@ -70,6 +82,8 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
   /** Null while loading, or while recurring entries cannot be stored yet. */
   const [rules, setRules] = useState<RecurringRule[] | null>(null)
   const [cards, setCards] = useState<CardRow[]>([])
+  /** Null while loading, or while pots cannot be stored yet. */
+  const [potData, setPotData] = useState<PotData | 'failed' | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [sheet, setSheet] = useState<Sheet | null>(null)
@@ -85,10 +99,11 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
   const load = useCallback(async (asked = false) => {
     const turn = ++newestLoad.current
     try {
-      const [next, repeating, nextCards] = await Promise.all([loadAll(), api.listRecurring().catch(() => null), api.listCards()])
+      const [next, repeating, nextCards, nextPots] = await Promise.all([loadAll(), api.listRecurring().catch(() => null), api.listCards(), loadPots()])
       if (turn !== newestLoad.current) return
       setData(next)
       setCards(nextCards)
+      setPotData(nextPots)
       setRules(repeating && repeating.filter(isInvestmentRule))
       onWealth((current) => nextClosing(current, WEALTH, wealthBasis(next), asked))
       const points = next.netWorth
@@ -175,8 +190,10 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
     return <span className="invest-effect">{state.counts ? (entry.kind === 'withdrawn' ? 'Taken off its value' : 'Added to its value') : 'Already in its value'}{state.canChange && <> <button type="button" className="text-btn" aria-label={`Change how ${entry.type} on ${formatDate(entry.date)} counts`} disabled={linking !== ''} onClick={() => void link(entry, entry.investmentId!, state.counts)}>Change</button></>}</span>
   }
 
+  const pots = potData === 'failed' ? null : potData
+  const potOf = (id: string) => pots?.book.pots.find((pot) => pot.id === pots.book.links.get(id))?.name ?? ''
   const add = (kind: InvestmentKind) => setSheet({ kind, editing: null })
-  const card = (holding: Holding) => <HoldingCard key={holding.investment.id} holding={holding} rules={(rules ?? []).filter((rule) => rule.investmentId === holding.investment.id && rule.kind === 'expense' && rule.enabled && !hasEnded(rule, today))} monthly={intoHolding(holding)} today={today} paise={paise} money={money} gain={gain} onEdit={() => setSheet({ kind: holding.investment.kind, editing: holding })} />
+  const card = (holding: Holding) => <HoldingCard key={holding.investment.id} holding={holding} pot={potOf(holding.investment.id)} rules={(rules ?? []).filter((rule) => rule.investmentId === holding.investment.id && rule.kind === 'expense' && rule.enabled && !hasEnded(rule, today))} monthly={intoHolding(holding)} today={today} paise={paise} money={money} gain={gain} onEdit={() => setSheet({ kind: holding.investment.kind, editing: holding })} />
 
   return (
     <section className="investments">
@@ -212,6 +229,7 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
               <ul>{INVESTMENT_KINDS.map((kind) => <li key={kind.id}><button type="button" onClick={() => add(kind.id)}><Icon name="plus" size={17} />{kind.label}</button></li>)}</ul>
             </div>
           )}
+          {data.stored && potData && <PotsPanel data={pots} holdings={data.holdings.map((holding) => ({ investment: holding.investment, value: holding.figures.value }))} rules={rules ?? []}  money={money} onChanged={(message) => { setNotice(message); return load() }} />}
           {sections.length > 0 && (
             <section className="invest-section" aria-label="What you hold">
               <h2>What you hold</h2>
@@ -272,7 +290,7 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
   )
 }
 
-function HoldingCard({ holding, rules, monthly, today, paise, money, gain, onEdit }: { holding: Holding; rules: RecurringRule[]; monthly: string; today: string; paise: (value: bigint) => string; money: (value: string) => string; gain: (value: bigint) => string; onEdit: () => void }) {
+function HoldingCard({ holding, pot, rules, monthly, today, paise, money, gain, onEdit }: { holding: Holding; pot: string; rules: RecurringRule[]; monthly: string; today: string; paise: (value: bigint) => string; money: (value: string) => string; gain: (value: bigint) => string; onEdit: () => void }) {
   const { investment, figures } = holding
   const change = figures.value - figures.invested
   const facts = [
@@ -294,6 +312,7 @@ function HoldingCard({ holding, rules, monthly, today, paise, money, gain, onEdi
       <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <p>{figures.valued ? `Value entered as on ${entered}` : 'No value entered, so it counts at the amount invested'}{figures.since !== 0n ? `, ${gain(figures.since)} from entries since${figures.valued ? '' : ` ${entered}`}` : ''}.</p>
       {rules.map((rule) => <p key={rule.id}>{repeatsOn(rule)}{rule.endDate ? `, until ${formatDate(rule.endDate)}` : ''}.</p>)}
+      {pot && <p>{investment.enabled ? 'Counts towards' : 'Linked to'} your {pot} pot.</p>}
       {investment.notes && <p>{investment.notes}</p>}
     </article>
   )

@@ -564,6 +564,57 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .net-worth details { margin-top: 10px; }
 .net-worth summary { color: var(--accent); font-weight: 600; cursor: pointer; }
 
+/* Savings pots */
+.pots > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.pots > header h2 { margin: 0; }
+.pot-start { display: flex; align-items: center; gap: 14px; margin: 0; }
+.pot-start > div { flex: 1; }
+.pot-start strong { font-weight: 600; }
+.pot-start p { margin: 2px 0 0; font-size: 14px; }
+.pot-card header { gap: 12px; }
+.pot-bar { height: 8px; margin-top: 10px; overflow: hidden; background: var(--tint); border-radius: 4px; }
+.pot-bar i { display: block; height: 100%; background: var(--positive); border-radius: 4px; }
+.pot-card > p { margin: 10px 0 0; }
+.pot-card > .pot-left { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 14px; }
+.pot-card > .pot-pace { font-size: 14px; }
+.pot-pace b { margin-right: 4px; padding: 2px 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600; }
+.pot-pace.is-on-track b { color: var(--positive); background: var(--positive-bg); }
+.pot-pace.is-behind b { color: var(--pending); background: var(--pending-bg); }
+.pot-pace.is-late b { color: var(--negative); background: var(--negative-bg); }
+.pot-parts, .pot-history ul, .pot-short ul { margin: 14px 0 0; padding: 0; list-style: none; }
+.pot-parts { padding-top: 6px; border-top: 1px solid var(--line); }
+.pot-parts li, .pot-history li { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; }
+.pot-parts li span, .pot-history li span { min-width: 0; overflow-wrap: anywhere; }
+.pot-parts small, .pot-history small, .pot-short small { display: block; color: var(--muted); font-size: 13px; }
+.pot-parts b, .pot-history b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pot-parts .pot-warning, .pot-picks .pot-warning { color: var(--pending); }
+.pot-actions { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: auto; padding-top: 8px; }
+.pot-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 12px; background: var(--tint); border-radius: var(--radius-control); font-size: 14px; }
+.pot-ask span { flex: 1 0 100%; }
+.pot-reached { margin-top: 12px; padding: 12px 14px; background: var(--positive-bg); border-radius: var(--radius-control); }
+.pot-reached strong { color: var(--positive); font-weight: 600; }
+.pot-reached div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pot-reached .btn { min-height: 38px; padding: 0 13px; }
+.pot-history { margin-top: 6px; font-size: 14px; }
+.pot-history summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+.pot-history ul { margin-top: 6px; }
+.pot-closed { margin-top: 16px; }
+.pot-short { margin: 0 0 14px; padding: 14px 18px; background: var(--pending-bg); border-radius: var(--radius); }
+.pot-short h3 { margin: 0; color: var(--pending); font-size: 16px; }
+.pot-short p { margin: 3px 0 0; color: var(--ink); font-size: 14px; }
+.pot-short ul { margin-top: 8px; }
+.pot-short li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 6px 0; }
+.pot-short li > span { flex: 1; min-width: 140px; }
+.pot-short .btn { min-height: 38px; background: var(--surface); }
+.pot-icons { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+.pot-icons legend { margin-bottom: 6px; padding: 0; color: var(--muted); font-size: 14px; font-weight: 500; }
+.pot-icons label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--muted); border: 1px solid var(--line); border-radius: var(--radius-control); cursor: pointer; }
+.pot-icons input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.pot-icons label:has(:checked) { color: var(--accent); background: var(--tint); border-color: var(--accent); }
+.pot-icons label:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.pot-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.entry-form .invest-picks.pot-picks { max-height: none; }
+
 /* Loading */
 .skeleton > i, .skeleton .overview > i { display: block; height: 260px; border-radius: 18px; background: var(--tint); animation: pulse 1.3s ease-in-out infinite alternate; }
 .skeleton > i { margin-top: 18px; }
@@ -763,7 +814,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .invest-entries li > .control { grid-area: 2 / 2; }
   .invest-entries li > .status { grid-area: 2 / 3; justify-self: end; }
   .invest-figures { grid-template-columns: 1fr 1fr; }
-  .auth-wrap { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .pot-start { flex-wrap: wrap; }
+  .pot-start > div { flex: 1 0 70%; }
+  .pot-start .btn { width: 100%; }
+    .auth-wrap { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .auth-aside { gap: 18px; padding: 24px; }
   .auth-aside ul { display: none; }
   .auth-tagline { margin: 0; font-size: 25px; }

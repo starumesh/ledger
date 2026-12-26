@@ -94,6 +94,15 @@ Net worth is accounts plus investments, minus card dues and loan principal. Mone
 - `investment_values` keeps the figures typed in for each holding, one row for each day, through a trigger on `investments`. Linked entries are added on top in `src/domain/netWorth.ts`, as for Wealth. `investments.closed_on` keeps a sold holding in the months before.
 - Values from before this table existed were not saved, so they are never guessed. The line starts at the first saved value, or the first account opening date if that is later. A holding or account added after that is named on the point where it is first counted.
 
+## Savings pots
+
+A pot tracks progress towards a goal by tagging money and investments the person already has. It lives only on the Investments screen and is never an entry or a payment. No balance, report, Wealth or net worth figure reads these tables, so nothing is counted twice. `src/domain/pots.ts` works out the figures:
+
+- What a pot holds from an account is the sum of its `pot_moves`. A linked investment (`investments.pot_id`) adds its latest value while it is still held.
+- An account's money can be tagged up to its balance today. The app checks this, because the balance is worked out there. The database checks that a pot never gives out more than it holds.
+- An account that later holds less than what is tagged is pointed out, and the app asks which pot to reduce.
+- `close_pot` takes the tags off and keeps the history. Deleting a pot removes its history too.
+
 ## Analytics
 
 The screen chooses a start and end date:

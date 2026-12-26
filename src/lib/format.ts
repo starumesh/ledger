@@ -26,7 +26,12 @@ export function formatPaiseDisplay(paise: bigint, currency = 'INR'): string {
 }
 
 export function todayIso(): string {
-  const now = new Date()
+  return localDay(new Date())
+}
+
+/** The day a moment falls on where the person is. */
+export function localDay(moment: string | Date): string {
+  const now = new Date(moment)
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
   return `${now.getFullYear()}-${month}-${day}`

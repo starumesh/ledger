@@ -22,6 +22,7 @@ const GONE = 'This record could not be found. It may have been deleted. Reload t
 export const RAISED: Record<string, string> = {
   'Active loan not found': 'This loan could not be found, or it is already closed.',
   'Card purchases are settled by a statement payment, not an expense payment': 'A card purchase is paid through its card bill. Record a card bill payment instead.',
+  'Choose a different pot': 'Choose a different pot to move this money to.',
   'Clear the partial installment before changing terms': 'Finish paying the part-paid EMI before you change the loan.',
   'Clear the partial installment before prepaying': 'Finish paying the part-paid EMI before you prepay.',
   'EMI does not cover interest': 'This EMI is too low to cover the interest. Enter a higher EMI.',
@@ -45,8 +46,11 @@ export const RAISED: Record<string, string> = {
   'Receivable not found': GONE,
   'Recurring rule not found': GONE,
   'Repayment exceeds the outstanding receivable': 'This is more than what is still owed to you.',
+  'Savings pot not found': GONE,
   'Statement not found': GONE,
   'The loan end date is out of range': 'Choose an end date after the first EMI, and within 50 years of it.',
+  'The pot does not hold that much from this account': 'This is more than the pot holds from that account.',
+  'This pot is closed': 'This pot is closed, so it can no longer be changed.',
   'Use prepay or foreclose for that payment': 'Record this as a prepayment or as closing the loan.',
 }
 
