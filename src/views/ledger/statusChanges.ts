@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { plainError } from '../../services/errors'
 import { formatPaise, parsePaise } from '../../domain/money'
+import type { Planned } from '../../domain/comingUp'
 import { confirmDate, type WaitingEntry } from '../../domain/recurring'
 import { formatDate, monthLabel, todayIso } from '../../lib/format'
 import type { Account, CardRow } from '../../services/repository'
@@ -124,7 +125,18 @@ export function useStatusChanges({ accounts, cards, notice, setNotice, setError,
     })
   }
 
+  /** Keeps something from Coming up in that list, and out of To confirm. */
+  const putOffPlan = (plan: Planned) => void changeStatus(plan.id, async () => {
+    await api.putOffPlanned(plan.id, true)
+    return { text: `${plan.note} stays in Coming up.`, undo: () => api.putOffPlanned(plan.id, false) }
+  })
+
+  const deletePlan = (plan: Planned) => void changeStatus(plan.id, async () => {
+    await api.deletePlanned(plan.id)
+    return { text: `${plan.note} deleted from Coming up.`, undo: () => api.savePlanned(plan) }
+  })
+
   const undo = (last: Notice) => void changeStatus('undo', async () => { await last.undo?.(); return null })
 
-  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo }
+  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, putOffPlan, deletePlan, undo }
 }

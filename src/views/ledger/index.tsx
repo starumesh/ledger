@@ -10,6 +10,7 @@ import { balanceDate } from '../../domain/monthCards'
 import { formatPaise } from '../../domain/money'
 import { cardHealth } from '../../domain/cardHealth'
 import { withCardStatements } from '../../domain/statements'
+import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingUp'
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
 import { ConfirmList } from '../confirmList'
 import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/reminders'
@@ -25,6 +26,7 @@ import { buildDeck, CreditCardFace, LoanFace, AccountFace, type DeckItem } from 
 import { Activity, type Filter } from './activity'
 import { EntrySheet, type EntryStart, type Notice } from './entrySheet'
 import { BalanceCard, LedgerSkeleton, OpeningBalanceForm, OtherBills } from './overview'
+import { ComingUp, type ComingUpStart } from './comingUp'
 import { useStatusChanges } from './statusChanges'
 
 /** What is on screen: one month's figures, and what is worked out from them. */
@@ -61,6 +63,10 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const [deleting, setDeleting] = useState(false)
   // What is open on top of the screen.
   const [entry, setEntry] = useState<(EntryStart & { key: number }) | null>(null)
+  /** Null until it has loaded, and while it cannot be stored yet. */
+  const [plans, setPlans] = useState<Planned[] | null>(null)
+  /** What the Coming up pane opened with, or null while it is closed. */
+  const [comingUp, setComingUp] = useState<ComingUpStart | null>(null)
   const [openingEditor, setOpeningEditor] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
@@ -69,6 +75,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   /** The day this month's recurring entries were last added, so that it is done once a day and not on every load. */
   const recurringDay = useRef('')
   const newestLoad = useRef(0)
+  const newestPlans = useRef(0)
   /** The months already looked at since the last change, so that going back to one shows it at once. */
   const seen = useRef(new Map<string, LedgerData>())
   const timesOpened = useRef(0)
@@ -91,6 +98,12 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     onReminders(widgetShown(data.widgets, 'reminders') ? dueReminders({ purchases: next.billed, cardPayments: data.cardPayments, cards: data.cards, emis: data.unpaidEmis, today: todayIso() }) : 'off')
   }
 
+  /** The ledger still opens without the list. It then keeps what it last had. */
+  const loadPlans = () => {
+    const turn = ++newestPlans.current
+    return api.listPlanned().then((data) => { if (turn === newestPlans.current) setPlans(data) }).catch((err) => console.error('Loading Coming up failed', err))
+  }
+
   /**
    * `asked` is true when the person taps Calculate. Any other load can only blank the projected closing.
    * `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date.
@@ -99,6 +112,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     const turn = ++newestLoad.current
     setError('')
     if (!revisit) seen.current.clear()
+    void loadPlans()
     return addRecurring().then(() => loadLedger(month)).then((data) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
@@ -124,10 +138,11 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
 
   const accounts = shown?.data.accounts ?? []
   const cards = shown?.data.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo } = useStatusChanges({ accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ accounts, cards, notice, setNotice, setError, load })
 
   /** Each opening gets a key of its own, so that the form never keeps anything from the time before. */
   const openEntry = (start: EntryStart) => setEntry({ ...start, key: timesOpened.current += 1 })
+  const addPlan = (plan: Planned) => openEntry({ draft: plannedDraft(plan), editing: null, plan })
   const edit = (line: Line) => { if (line.edit) openEntry({ draft: { ...line.draft }, editing: line.edit }) }
 
   useEffect(() => {
@@ -140,7 +155,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         setUploading(false)
         return
       }
-      if (!shown || entry || uploading || payingEmi || healthOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         openEntry(NEW_ENTRY())
@@ -148,10 +163,11 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, entry, uploading, payingEmi, healthOf])
+  }, [shown, comingUp, entry, uploading, payingEmi, healthOf])
 
   /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
   const payReminder = (reminder: Reminder) => {
+    setComingUp(null)
     setEntry(null)
     setPayingEmi(null)
     setHealthOf(null)
@@ -202,6 +218,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     if (!shown) return !error && <LedgerSkeleton />
     const { data, lines, deck, waiting } = shown
     const shows = (key: string) => widgetShown(data.widgets, key)
+    const ready = month === currentMonthStart() ? (plans ?? []).filter((plan) => readyToConfirm(plan, todayIso())) : []
     const paise = (value: bigint) => money(formatPaise(value))
     const deckShows = { card: shows('cards'), loan: shows('emi'), account: shows('accounts') }
     const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
@@ -220,7 +237,10 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
             ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
             : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
         </div>
-        <ConfirmList entries={waiting} accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting} />
+        <ConfirmList
+          entries={waiting} plans={ready} expenses={data.expenses} planActions={{ onAdd: addPlan, onEdit: setComingUp, onPutOff: putOffPlan, onDelete: deletePlan }}
+          accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting}
+        />
         {shows('upcoming') && (bills.length > 0 || (!hasDueCards && waiting.length === 0)) && <OtherBills bills={bills} hasDueCards={hasDueCards} money={money} onSeeAll={() => showActivity('unpaid', '')} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
         <Activity
@@ -241,6 +261,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         </div>
         <div className="page-head-actions">
           {month !== currentMonthStart() && <button type="button" className="text-btn" onClick={() => onMonth(currentMonthStart())}>This month</button>}
+          {plans && shown && <button type="button" className="coming-open" onClick={() => setComingUp('list')}><Icon name="calendar" size={18} />Coming up</button>}
           <MonthNavigator monthStart={month} onMonthChange={onMonth} />
         </div>
       </header>
@@ -249,7 +270,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       <button type="button" className="add-entry add-statement" aria-label="Upload statement" title="Upload statement" disabled={!shown} onClick={() => setUploading(true)}><Icon name="statement" size={23} /></button>
       <button type="button" className="add-entry" aria-label="Add entry" title="Add entry (N)" disabled={!shown} onClick={() => openEntry(NEW_ENTRY())}><Icon name="plus" size={26} /></button>
       {notice && (
-        <div className="settings-message" role="status">
+        <div className={`settings-message${comingUp ? ' is-over-pane' : ''}`} role="status">
           <Banner tone="ok">{notice.text} {notice.undo && <button type="button" className="text-btn" onClick={() => undo(notice)}>Undo</button>}</Banner>
           <button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice(null)}><Icon name="close" size={18} /></button>
         </div>
@@ -283,13 +304,23 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
           }}
         />
       )}
+      {comingUp && plans && shown && (
+        <ComingUp
+          start={comingUp} plans={plans} categories={shown.data.categories} currency={currency} money={money} covered={entry !== null}
+          onChanged={loadPlans} onAdd={addPlan} onDelete={deletePlan} onClose={() => setComingUp(null)}
+        />
+      )}
       {entry && shown && (
         <EntrySheet
           key={entry.key} start={entry} data={shown.data} editedLine={entry.editing ? shown.lines.find((line) => line.edit === entry.editing) : undefined}
           canChoose={canChoose} currency={currency} money={money}
           onStart={() => setError('')}
           onSaved={(saved) => { setNotice(saved); setEntry(null); void load() }}
-          onClose={() => setEntry(null)}
+          onClose={() => {
+            setEntry(null)
+            // It may have been added from another device meanwhile.
+            if (entry.plan) void loadPlans()
+          }}
         />
       )}
     </section>

@@ -113,6 +113,15 @@ A pot tracks progress towards a goal by tagging money and investments the person
 - An account that later holds less than what is tagged is pointed out, and the app asks which pot to reduce.
 - `close_pot` takes the tags off and keeps the history. Deleting a pot removes its history too.
 
+## Coming up
+
+`planned_expenses` is a plain list of expenses the person expects later. A row needs only a note and a month. The day, category and amount can be empty. It is never an entry, so no report, balance, export or Family view reads it. `src/domain/comingUp.ts` has the rules:
+
+- A row shows under To confirm from its day, or from the 1st when only the month is known. It leaves when its month ends, and never sooner than 7 days after its date. `put_off` keeps it out of To confirm.
+- `add_planned_expense(p_plan, p_id, p_entry, p_paid_on, p_account_id)` saves the expense with `save_expense` and deletes the row in one step. Trying again with the same `p_id` adds nothing, and a second device is refused.
+- `coming_up_outlook(p_today)` gives this month's projected closing, unpaid bills from earlier months, what `month_report` adds in each of the next six months, and the repeating rules. The app carries each month into the next and works out repeating entries after `added_through`, because those are not entries yet.
+- `dashboard_preferences.everyday_spending` is what the person says they spend in a usual month. It is taken off from next month on. Null means that they have not been asked yet.
+
 ## Family
 
 Two people can link and share chosen items. It needs the recurring entries and savings pots migrations first.

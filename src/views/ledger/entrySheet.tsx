@@ -4,6 +4,7 @@ import { NEW_INVESTMENT, defaultStatus, entryOptions, investmentEntry, resolveTy
 import { Button, Field, FormError } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
+import { canBePlanned, type Planned } from '../../domain/comingUp'
 import { canRepeat, loanAlreadyRepeating, everyLabel, whereToManage, type Cadence } from '../../domain/recurring'
 import { RepeatsField } from '../scheduleFields'
 import { todayIso } from '../../lib/format'
@@ -16,8 +17,8 @@ import { DraftField, ENTRY_FIELD_ORDER, KindField, OPTIONAL } from './entryField
 
 export type Notice = { text: string; undo?: () => Promise<void> }
 
-/** What the form opens with. `editing` is null for a new entry. */
-export type EntryStart = { draft: EntryDraft; editing: EditTarget | null }
+/** What the form opens with. `editing` is null for a new entry. `plan` is what a new one comes from in Coming up. */
+export type EntryStart = { draft: EntryDraft; editing: EditTarget | null; plan?: Planned }
 
 /** The form for adding or editing an entry. It starts from `start` once, so it needs a new key to start over. */
 export function EntrySheet({ start, data, editedLine, canChoose, currency, money, onStart, onSaved, onClose }: {
@@ -33,7 +34,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   onClose: () => void
 }) {
   const { categories, accounts, cards, loans, marks, receivables: people } = data
-  const { editing } = start
+  const { editing, plan } = start
   const [draft, setDraft] = useState(start.draft)
   const [formErrors, setFormErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -50,7 +51,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   /** Everyone an entry has been saved with, for choosing from. */
   const peopleNames = [...data.people.map((person) => person.name), ...data.receivableNames, ...addedNames]
 
-  const options = entryOptions(categories)
+  const options = entryOptions(categories).filter((option) => !plan || canBePlanned(option.name, option.flow))
   /** A type picked from the list brings its flow. A typed one takes the flow of the option it names, if any. */
   const chooseType = (type: string, picked?: Flow) => {
     const flow = picked ?? options.find((option) => option.name.toLowerCase() === type.trim().toLowerCase())?.flow ?? (editing ? draft.flow : '')
@@ -65,18 +66,20 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   }
 
   const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => (field !== 'investment' || investments !== null) && (field !== 'actualDate' || draft.status !== 'paid' || leftToPay(draft, editing) > 0n))
-  const repeatable = marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
+  const repeatable = !plan && marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
   const repeatingLoan = repeat && repeatEvery === 'monthly' ? loanAlreadyRepeating(loans, draft) : undefined
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
+  const title = editing ? 'Edit entry' : plan ? 'Add to ledger' : 'Add entry'
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
 
   return (
     <div className="sheet-back" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={editing ? 'Edit entry' : 'Add entry'} onClick={(event) => event.stopPropagation()}>
-        <header className="entry-sheet-heading"><div><h2>{editing ? 'Edit entry' : 'Add entry'}</h2><p>{editing ? 'Update the linked record, amount, or dates.' : 'Choose a type to see the relevant fields.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
+        <header className="entry-sheet-heading"><div><h2>{title}</h2><p>{editing ? 'Update the linked record, amount, or dates.' : plan ? 'Fill in what is left. It then moves out of Coming up.' : 'Choose a type to see the relevant fields.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form className="entry-form" onSubmit={async (event) => {
           event.preventDefault()
           const errors = validateEntry(draft)
+          if (plan && !draft.date) errors.push('Choose the date.')
           if (draft.status === 'paid' && fields.includes('actualDate') && draft.actualDate > todayIso()) errors.push('The paid date cannot be in the future.')
           const repeats = repeat && repeatable
           if (repeats && fields.includes('account') && !draft.account && accounts.filter((account) => account.enabled).length > 1) errors.push('Choose the account, so that it can repeat.')
@@ -103,7 +106,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
               setNewerInvestments(await api.listInvestments())
             }
             api.takeSaveNote()
-            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId)
+            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId, plan?.id)
             let note = api.takeSaveNote()
             if (repeats && entry && 'table' in entry) {
               // The entry is already saved, so a failure here must not send the person back to save it twice.
@@ -115,6 +118,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
                 note = 'The entry was saved, but it was not set to repeat. Edit it to try again.'
               }
             }
+            if (plan && entry && 'id' in entry) return onSaved({ text: `${plan.note} added to your ledger.`, undo: () => api.returnPlanned(plan, entry.id) })
             onSaved(entry && 'undo' in entry ? entry : note ? { text: note } : null)
           } catch (err) {
             const message = plainError(err, 'Could not save the entry.')
@@ -154,7 +158,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           </div>}
           {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
           {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
-          <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add entry'}</Button></div>
+          <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : title}</Button></div>
         </form>
       </div>
     </div>
