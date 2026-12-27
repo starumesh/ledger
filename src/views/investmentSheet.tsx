@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
-import { INVESTMENT_KINDS, sameHolding, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentField, type InvestmentKind } from '../domain/investments'
+import { guideFor, type GuideId } from '../domain/guide'
+import { INVESTMENT_KINDS, NAMED_SECTIONS, sameHolding, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentField, type InvestmentKind } from '../domain/investments'
 import { formatPaise } from '../domain/money'
+import type { Pot } from '../domain/pots'
 import { nextOnDay, type RecurringRule } from '../domain/recurring'
 import { formatDate, parseNonNegativeAmount, todayIso } from '../lib/format'
 import type { Account, CardRow } from '../services/repository'
@@ -16,8 +18,8 @@ type Draft = Omit<Investment, 'id' | 'valuedAt' | 'currentValue'> & { currentVal
 
 const tidy = (text: string) => text.replace(/[,\s₹%]/g, '')
 
-function startDraft(kind: InvestmentKind, editing: { investment: Investment; figures: HoldingFigures } | null): Draft {
-  if (!editing) return { kind, section: '', name: '', institution: '', invested: '', currentValue: '', valuedOn: todayIso(), units: '', annualRate: '', monthlyAmount: '', startedOn: '', maturesOn: '', maturityAmount: '', notes: '', enabled: true }
+function startDraft(kind: InvestmentKind, section: string, editing: { investment: Investment; figures: HoldingFigures } | null): Draft {
+  if (!editing) return { kind, section, name: '', institution: '', invested: '', currentValue: '', valuedOn: todayIso(), units: '', annualRate: '', monthlyAmount: '', startedOn: '', maturesOn: '', maturityAmount: '', notes: '', enabled: true }
   const { investment, figures } = editing
   // The form shows what the holding stands at now, with later entries included.
   return { ...investment, invested: formatPaise(figures.invested), currentValue: figures.valued ? formatPaise(figures.value) : '' }
@@ -71,8 +73,15 @@ async function saveSource(id: string, input: { kind: InvestmentKind; name: strin
   await api.saveExpense({ name: type, categoryId: category?.id ?? null, accountId: pay.account, cardId: null, amount: pay.amount, paymentMethod: 'bank', billingDate: pay.date, dueDate: pay.date, notes: input.name.trim(), investmentId: id, investmentIncluded: true, paid: { on: pay.date, accountId: pay.account } })
 }
 
-export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, holdings, accounts, cards, canChoose, money, onClose, onSaved }: {
+export function InvestmentSheet({ kind, section, pot, covered, onGuide, editing, linkedCount, rules, entries, holdings, accounts, cards, canChoose, money, onClose, onSaved }: {
   kind: InvestmentKind
+  /** The section name to start with, for kind 'other'. */
+  section: string
+  /** The pot that a new investment will count towards. */
+  pot: Pot | null
+  /** True while the guide lies over the form, which then leaves the keyboard to it. */
+  covered: boolean
+  onGuide: (id: GuideId) => void
   editing: { investment: Investment; figures: HoldingFigures } | null
   linkedCount: number
   /** What repeats for this investment. Null when repeating payments are not available. */
@@ -89,7 +98,9 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
   /** `problem` is true when the investment was saved but its ledger entry or monthly payment was not. */
   onSaved: (message: string, problem?: boolean) => void
 }) {
-  const [draft, setDraft] = useState(() => startDraft(kind, editing))
+  const [draft, setDraft] = useState(() => startDraft(kind, section, editing))
+  /** True when the section name is the person's own, so that typing a ready-made name does not hide the box. */
+  const [ownSection, setOwnSection] = useState(() => !NAMED_SECTIONS.includes(draft.section))
   const [payments, setPayments] = useState(() => startPayments(rules ?? [], editing?.investment.monthlyAmount ?? '', accounts))
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -100,6 +111,7 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
   const [pay, setPay] = useState({ amount: '', date: todayIso(), account: accounts[0]?.id ?? '' })
   const form = useRef<HTMLFormElement>(null)
   const chosen = INVESTMENT_KINDS.find((item) => item.id === draft.kind)!
+  const about = guideFor(draft)
   const matching = editing ? [] : entries.filter((entry) => entry.section === draft.kind)
   const invested = Number(tidy(draft.invested)) || 0
   // One entry for the whole amount is almost certainly this investment, so it is suggested until the person answers.
@@ -118,10 +130,10 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
   }
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !covered) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, covered])
   useEffect(() => { if (errors.length) form.current?.scrollTo({ top: 0 }) }, [errors])
 
   const run = async (action: () => Promise<unknown>, message: string, failure: string) => {
@@ -184,6 +196,12 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
       return onSaved(source === 'pay' ? `${name} was added, but its payment was not fully saved. Check it in the Ledger.` : `${name} was added, but its ledger entries were not all linked. Link them under From your ledger.`, true)
     }
     try {
+      if (pot) await api.linkInvestmentsToPot([id], pot.id)
+    } catch (err) {
+      console.error('Linking a new investment to its pot failed', err)
+      return onSaved(`${name} was added, but it is not linked to ${pot?.name} yet. Use Link investments on the pot${rules ? ', and check its repeating payment' : ''}.`, true)
+    }
+    try {
       if (rules) await savePayments({ ...input, id }, payments, payFrom)
       onSaved(source === 'pay' ? `${name} added, and its payment is in your ledger.` : `${name} added.`)
     } catch (err) {
@@ -195,7 +213,7 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
   return (
     <div className="sheet-back" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={editing ? 'Edit investment' : 'Add investment'} onClick={(event) => event.stopPropagation()}>
-        <header className="entry-sheet-heading"><div><h2>{editing ? 'Edit investment' : 'Add investment'}</h2><p>{editing ? 'Update its value, or any of its details.' : 'Something you already hold, or are starting now.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
+        <header className="entry-sheet-heading"><div><h2>{editing ? 'Edit investment' : 'Add investment'}</h2><p>{editing ? 'Update its value, or any of its details.' : pot ? `It will count towards your ${pot.name} pot.` : 'Something you already hold, or are starting now.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form ref={form} className="entry-form" onSubmit={(event) => {
           event.preventDefault()
           if (busy) return
@@ -218,9 +236,14 @@ export function InvestmentSheet({ kind, editing, linkedCount, rules, entries, ho
           void add(read.input, { ...pay, amount: paid ?? '' }, failure)
         }}>
           <FormError errors={errors} />
-          <Field label="Section"><select value={draft.kind} onChange={(event) => set({ kind: event.target.value as InvestmentKind })}>{INVESTMENT_KINDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Field>
-          {draft.kind === 'other' && <Field label="Your own section name (optional)"><input placeholder="e.g. Gold, Property, NPS" value={draft.section} onChange={(event) => set({ section: event.target.value })} /></Field>}
-          <Field label={chosen.nameLabel}><input placeholder={chosen.example} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></Field>
+          <Field label="Section"><select value={draft.kind === 'other' && !ownSection ? draft.section : draft.kind} onChange={(event) => {
+            const named = NAMED_SECTIONS.includes(event.target.value)
+            setOwnSection(!named)
+            set(named ? { kind: 'other', section: event.target.value } : { kind: event.target.value as InvestmentKind, section: '' })
+          }}>{INVESTMENT_KINDS.filter((item) => item.id !== 'other').map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}{NAMED_SECTIONS.map((name) => <option key={name}>{name}</option>)}<option value="other">Other investments</option></select></Field>
+          {about && <button type="button" className="text-btn guide-about" onClick={() => onGuide(about)}><Icon name="info" size={18} />About this type</button>}
+          {draft.kind === 'other' && ownSection && <Field label="Your own section name (optional)"><input placeholder="e.g. Property" value={draft.section} onChange={(event) => set({ section: event.target.value })} /></Field>}
+          <Field label={chosen.nameLabel}><input placeholder={draft.kind === 'other' && !ownSection && draft.section !== 'Gold' ? 'e.g. My account' : chosen.example} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></Field>
           <fieldset className="invest-figures">
             <legend>What it stands at</legend>
             <Field label={chosen.investedLabel}><input inputMode="decimal" placeholder="0.00" value={draft.invested} onChange={(event) => setFigure({ invested: event.target.value })} /></Field>
