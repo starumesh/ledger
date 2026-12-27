@@ -104,6 +104,8 @@ export async function saveExpense(input: {
   investmentId?: string | null
   /** True when the holding's figures already include this money. */
   investmentIncluded?: boolean
+  /** What it came from in Coming up, which is taken off that list in the same step. Only for a new entry. */
+  planId?: string
   /** Pays what is left of it, in the same step. */
   paid?: { on: string; accountId: string }
 }): Promise<string> {
@@ -120,10 +122,12 @@ export async function saveExpense(input: {
     notes: input.notes.trim() || null,
     ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId, investment_included: Boolean(input.investmentId && input.investmentIncluded) }),
   }
-  const saved = await db().rpc('save_expense', {
-    p_id: input.id ?? input.newId ?? crypto.randomUUID(), p_new: !input.id, p_entry: { ...payload, ...(input.purchaseDate ? { purchase_date: input.purchaseDate } : {}) },
+  const step = {
+    p_id: input.id ?? input.newId ?? crypto.randomUUID(), p_entry: { ...payload, ...(input.purchaseDate ? { purchase_date: input.purchaseDate } : {}) },
     p_paid_on: input.paid?.on ?? null, p_account_id: input.paid?.accountId ?? null,
-  })
+  }
+  if (input.planId) return call<string>(db().rpc('add_planned_expense', { p_plan: input.planId, ...step }))
+  const saved = await db().rpc('save_expense', { p_new: !input.id, ...step })
   if (!lacksSafePayments(saved.error)) {
     if (saved.error) throw mapSupabaseError(saved.error)
     return saved.data as string

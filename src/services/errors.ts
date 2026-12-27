@@ -49,6 +49,7 @@ export const RAISED: Record<string, string> = {
   'Payment exceeds the statement balance': 'This is more than what is left of the card bill.',
   'Payment must be positive': 'Enter an amount above zero.',
   'Payoff is below outstanding principal': 'This is less than what is left on the loan.',
+  'Planned expense not found': 'This was already added to your ledger, or deleted from Coming up. Close this form to see the latest.',
   'Prepayment exceeds outstanding principal': 'This is more than what is left on the loan.',
   'Principal and tenure must be positive': 'Enter a loan amount and a number of months above zero.',
   'Range end is before the start': 'Choose an end date that is not before the start date.',
