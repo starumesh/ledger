@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react'
 import { Banner, Button } from '../components/ui'
 import { Icon } from '../components/icons'
 import { formatPaise, parsePaise } from '../domain/money'
-import { kindName, potFigures, potPace, shortAccounts, unlockWarning, type Pot, type PotFigures, type PotHolding, type PotMove } from '../domain/pots'
+import { guideFor, type GuideId } from '../domain/guide'
+import { isUndecided, kindName, potFigures, potPace, shortAccounts, unlockWarning, type Pot, type PotFigures, type PotHolding, type PotMove } from '../domain/pots'
 import type { RecurringRule } from '../domain/recurring'
 import { formatDate, todayIso } from '../lib/format'
 import { plainError } from '../services/errors'
@@ -40,7 +41,7 @@ function PotShortfalls({ data, holdings, accounts, busy, money, onReduce }: {
 type Sheet = { kind: 'edit'; pot: Pot | null } | { kind: 'in' | 'out' | 'link'; pot: Pot }
 
 /** The pots on the Investments screen. `data` is null when they could not be loaded. */
-export function PotsPanel({ data, holdings, rules, money, onChanged }: { data: PotData | null; holdings: PotHolding[]; rules: RecurringRule[]; money: Money; onChanged: (message: string) => Promise<void> }) {
+export function PotsPanel({ data, holdings, rules, money, onGuide, onOptions, onChanged }: { data: PotData | null; holdings: PotHolding[]; rules: RecurringRule[]; money: Money; onGuide: (id: GuideId) => void; onOptions: (pot: Pot) => void; onChanged: (message: string) => Promise<void> }) {
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -65,7 +66,7 @@ export function PotsPanel({ data, holdings, rules, money, onChanged }: { data: P
     }
     setBusy(false)
   }
-  const card = (pot: Pot) => <PotCard key={pot.id} pot={pot} figures={figuresOf(pot)} data={data} rules={rules} accountName={accountName} money={money} busy={busy} onOpen={(kind) => setSheet({ kind, pot })} onChange={change} />
+  const card = (pot: Pot) => <PotCard key={pot.id} pot={pot} figures={figuresOf(pot)} data={data} rules={rules} accountName={accountName} money={money} busy={busy} onGuide={onGuide} onOptions={() => onOptions(pot)} onOpen={(kind) => setSheet({ kind, pot })} onChange={change} />
 
   return (
     <section className="invest-section pots" aria-label="Savings pots">
@@ -84,8 +85,9 @@ export function PotsPanel({ data, holdings, rules, money, onChanged }: { data: P
   )
 }
 
-function PotCard({ pot, figures, data, rules, accountName, money, busy, onOpen, onChange }: {
+function PotCard({ pot, figures, data, rules, accountName, money, busy, onGuide, onOptions, onOpen, onChange }: {
   pot: Pot; figures: PotFigures; data: PotData; rules: RecurringRule[]; accountName: (id: string) => string; money: Money; busy: boolean
+  onGuide: (id: GuideId) => void; onOptions: () => void
   onOpen: (kind: 'edit' | 'in' | 'out' | 'link') => void; onChange: (action: () => Promise<unknown>, message: string) => Promise<void>
 }) {
   const [asking, setAsking] = useState<'close' | 'delete' | null>(null)
@@ -112,6 +114,7 @@ function PotCard({ pot, figures, data, rules, accountName, money, busy, onOpen, 
         {pace && <p className={`pot-pace is-${pace.state}`}>{pace.state === 'late'
           ? <><b>Target date passed</b> {paise(pace.perMonth)} is still to save. Change the date to get a new monthly figure.</>
           : <><b>{pace.state === 'on-track' ? 'On track' : 'Behind'}</b> Save {paise(pace.perMonth)} a month to reach it by {by}.</>}</p>}
+        {isUndecided(pot, figures, todayIso()) && <p className="pot-options">Not sure where to keep this money? <button type="button" className="text-btn" onClick={onOptions}>See what fits<span className="sr-only"> {pot.name}</span></button></p>}
         {deciding && <div className="pot-reached" role="status">
           <strong>You have reached your target. What next?</strong>
           <div><Button disabled={busy} onClick={() => void onChange(() => api.setPotStatus(pot.id, 'achieved', false), `${pot.name} marked as achieved.`)}>Mark as achieved</Button>
@@ -122,7 +125,8 @@ function PotCard({ pot, figures, data, rules, accountName, money, busy, onOpen, 
           {figures.accounts.map((item) => <li key={item.accountId}><span>{accountName(item.accountId)}</span><b>{paise(item.amount)}</b></li>)}
           {figures.holdings.map(({ investment, value }) => {
             const warning = unlockWarning(investment, pot.status === 'saving' ? pot.targetDate : '')
-            return <li key={investment.id}><span>{investment.name}<small>{kindName(investment)}</small>
+            const about = guideFor(investment)
+            return <li key={investment.id}><span>{investment.name}{about && <button type="button" className="guide-info" aria-label={`About ${kindName(investment)}`} title="About this type" onClick={() => onGuide(about)}><Icon name="info" size={16} /></button>}<small>{kindName(investment)}</small>
               {!investment.enabled && <small className="pot-warning">Closed, so it no longer counts. Add the money from the account it went to.</small>}
               {warning === 'too-late' && <small className="pot-warning">Unlocks on {formatDate(investment.maturesOn)}, after your target date. The money may not be ready in time.</small>}
               {warning === 'unknown' && <small>Add its maturity date to check that it unlocks in time.</small>}

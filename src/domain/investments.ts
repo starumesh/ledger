@@ -29,6 +29,11 @@ export const INVESTMENT_KINDS: {
   { id: 'other', label: 'Other investments', entry: 'Other investment', nameLabel: 'Investment name', example: 'e.g. Gold coins', investedLabel: 'Invested so far', fields: { institution: 'Held with', units: 'Quantity held', annualRate: 'Interest rate (% a year)', startedOn: 'Started on', maturesOn: 'Matures on', maturityAmount: 'Maturity amount' } },
 ]
 
+/** Ready-made sections. They are kept as section names under 'other'. */
+export const NAMED_SECTIONS = ['Gold', 'National Pension System (NPS)', 'Sukanya Samriddhi', 'Senior Citizens’ Savings Scheme', 'Kisan Vikas Patra (KVP)']
+/** Those that stay locked for years. */
+export const LOCKED_SECTIONS = NAMED_SECTIONS.slice(1)
+
 export const WITHDRAWAL_ENTRY = 'Investment withdrawal'
 /** Money an investment pays out. A withdrawal takes from its value; the others do not. */
 export const INVESTMENT_RETURN_ENTRIES = ['Dividend', 'Investment interest', WITHDRAWAL_ENTRY] as const

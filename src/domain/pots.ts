@@ -1,5 +1,5 @@
 import type { IconName } from '../components/icons'
-import { INVESTMENT_KINDS, type Investment } from './investments'
+import { INVESTMENT_KINDS, LOCKED_SECTIONS, type Investment } from './investments'
 import { parsePaise } from './money'
 import { accountMonth, type AccountMovement } from './monthCards'
 import { hasEnded, occurrences, type RecurringRule } from './recurring'
@@ -141,7 +141,10 @@ export function unlockWarning(investment: Investment, targetDate: string): 'too-
   if (!targetDate || !investment.enabled) return null
   if (investment.maturesOn) return investment.maturesOn > targetDate ? 'too-late' : null
   // These stay locked for years, so a missing date is worth pointing out.
-  return ['fd', 'rd', 'nsc', 'ppf'].includes(investment.kind) ? 'unknown' : null
+  return ['fd', 'rd', 'nsc', 'ppf'].includes(investment.kind) || LOCKED_SECTIONS.includes(investment.section) ? 'unknown' : null
 }
 
 export const kindName = (investment: Investment) => (investment.kind === 'other' && investment.section) || INVESTMENT_KINDS.find((kind) => kind.id === investment.kind)!.entry
+
+/** Whether to offer help with where to keep a pot's money. Someone who has linked an investment has already chosen. */
+export const isUndecided = (pot: Pot, figures: PotFigures, today: string) => pot.status === 'saving' && !figures.reached && figures.holdings.length === 0 && (!pot.targetDate || pot.targetDate > today)

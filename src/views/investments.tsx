@@ -4,7 +4,8 @@ import { Icon } from '../components/icons'
 import { PeriodFields } from '../components/periodFields'
 import { hasEnded, isInvestmentRule, monthlyInto, repeatsOn, type RecurringRule } from '../domain/recurring'
 import { closingShown, nextClosing, type Closing } from '../domain/closing'
-import { INVESTMENT_KINDS, holdingFigures, likelyIncluded, movedSince, periodTotals, sectionLabel, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentKind, type InvestmentMovement } from '../domain/investments'
+import { guideFor, guidePage, type GuideId } from '../domain/guide'
+import { INVESTMENT_KINDS, NAMED_SECTIONS, holdingFigures, likelyIncluded, movedSince, periodTotals, sectionLabel, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentKind, type InvestmentMovement } from '../domain/investments'
 import { currentPeriod, periodName, periodRange, type PeriodMode, type Quarter } from '../domain/launch'
 import { formatPaise, parsePaise } from '../domain/money'
 import { netWorthPoints, netWorthStart, type NetWorthPoint } from '../domain/netWorth'
@@ -13,6 +14,8 @@ import type { Account, CardRow } from '../services/repository'
 import * as api from '../services/repository'
 import { loadPotData, type PotData } from '../services/potData'
 import { loadInvestmentActivity } from '../services/screens'
+import type { Pot } from '../domain/pots'
+import { Guide, type GuideStart } from './guide'
 import { PotsPanel } from './pots'
 import { RuleCards } from './recurringPanel'
 import { BreakdownPanel } from './analytics'
@@ -29,7 +32,7 @@ const FILTERS: { mode: PeriodMode; label: string }[] = [
 
 type Holding = { investment: Investment; figures: HoldingFigures }
 type Loaded = { stored: boolean; holdings: Holding[]; entries: InvestmentEntry[]; movements: InvestmentMovement[]; accounts: Account[]; netWorth: NetWorthPoint[] | null }
-type Sheet = { kind: InvestmentKind; editing: Holding | null }
+type Sheet = { kind: InvestmentKind; section: string; pot: Pot | null; editing: Holding | null }
 
 /** Null when it cannot be worked out, which must not keep the investments themselves off the screen. */
 async function loadNetWorth(investments: Investment[], movements: InvestmentMovement[], accounts: Account[]): Promise<NetWorthPoint[] | null> {
@@ -86,6 +89,7 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [sheet, setSheet] = useState<Sheet | null>(null)
+  const [guide, setGuide] = useState<GuideStart | null>(null)
   const [linking, setLinking] = useState('')
   const [mode, setMode] = useState<PeriodMode>('month')
   const [month, setMonth] = useState(today.slice(0, 7))
@@ -126,6 +130,7 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
     setCalculating(false)
   }
   const closeSheet = useCallback(() => setSheet(null), [])
+  const closeGuide = useCallback(() => setGuide(null), [])
 
   const chooseMode = (next: PeriodMode) => {
     const current = currentPeriod(next, today)
@@ -192,14 +197,20 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
 
   const pots = potData === 'failed' ? null : potData
   const potOf = (id: string) => pots?.book.pots.find((pot) => pot.id === pots.book.links.get(id))?.name ?? ''
-  const add = (kind: InvestmentKind) => setSheet({ kind, editing: null })
-  const card = (holding: Holding) => <HoldingCard key={holding.investment.id} holding={holding} pot={potOf(holding.investment.id)} rules={(rules ?? []).filter((rule) => rule.investmentId === holding.investment.id && rule.kind === 'expense' && rule.enabled && !hasEnded(rule, today))} monthly={intoHolding(holding)} today={today} paise={paise} money={money} gain={gain} onEdit={() => setSheet({ kind: holding.investment.kind, editing: holding })} />
+  const add = (kind: InvestmentKind, section = '', pot: Pot | null = null) => setSheet({ kind, section, pot, editing: null })
+  const about = (id: GuideId) => setGuide({ view: 'page', id })
+  const start = (id: GuideId, pot: Pot | null) => {
+    const adds = guidePage(id).adds
+    setGuide(null)
+    if (adds) add(adds.kind, adds.section, pot)
+  }
+  const card = (holding: Holding) => <HoldingCard key={holding.investment.id} holding={holding} pot={potOf(holding.investment.id)} rules={(rules ?? []).filter((rule) => rule.investmentId === holding.investment.id && rule.kind === 'expense' && rule.enabled && !hasEnded(rule, today))} monthly={intoHolding(holding)} today={today} paise={paise} money={money} gain={gain} onGuide={about} onEdit={() => setSheet({ kind: holding.investment.kind, section: holding.investment.section, pot: null, editing: holding })} />
 
   return (
     <section className="investments">
       <header className="page-head">
         <div><h1>Investing in tomorrow</h1><p>What you hold, what it is worth, and what you add to it.</p></div>
-        {data?.stored && held.length > 0 && <div className="page-head-actions"><Button onClick={() => add('fd')}><Icon name="plus" size={18} />Add investment</Button></div>}
+        <div className="page-head-actions"><Button tone="ghost" onClick={() => setGuide({ view: 'list' })}><Icon name="book" size={18} />Guide</Button>{data?.stored && held.length > 0 && <Button onClick={() => add('fd')}><Icon name="plus" size={18} />Add investment</Button>}</div>
       </header>
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
       {!data ? (!error && <div className="skeleton" role="status"><span className="sr-only">Loading your investments…</span><i /><i /></div>) : (
@@ -226,10 +237,10 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
             <div className="panel invest-start">
               <h2>Which of these do you hold?</h2>
               <p>Pick one to fill in its details. You can add as many as you like.</p>
-              <ul>{INVESTMENT_KINDS.map((kind) => <li key={kind.id}><button type="button" onClick={() => add(kind.id)}><Icon name="plus" size={17} />{kind.label}</button></li>)}</ul>
+              <ul>{[...INVESTMENT_KINDS.filter((kind) => kind.id !== 'other').map((kind) => ({ kind: kind.id, section: '', label: kind.label })), ...NAMED_SECTIONS.map((section) => ({ kind: 'other' as const, section, label: section })), { kind: 'other' as const, section: '', label: 'Other investments' }].map(({ kind, section, label }) => <li key={label}><button type="button" onClick={() => add(kind, section)}><Icon name="plus" size={17} />{label}</button></li>)}</ul>
             </div>
           )}
-          {data.stored && potData && <PotsPanel data={pots} holdings={data.holdings.map((holding) => ({ investment: holding.investment, value: holding.figures.value }))} rules={rules ?? []}  money={money} onChanged={(message) => { setNotice(message); return load() }} />}
+          {data.stored && potData && <PotsPanel data={pots} holdings={data.holdings.map((holding) => ({ investment: holding.investment, value: holding.figures.value }))} rules={rules ?? []} money={money} onGuide={about} onOptions={(pot) => setGuide({ view: 'fit', pot })} onChanged={(message) => { setNotice(message); return load() }} />}
           {sections.length > 0 && (
             <section className="invest-section" aria-label="What you hold">
               <h2>What you hold</h2>
@@ -281,16 +292,17 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
         </>
       )}
       {notice && <div className="settings-message" role="status"><Banner tone="ok">{notice}</Banner><button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice('')}><Icon name="close" size={18} /></button></div>}
-      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} rules={rules && rules.filter((rule) => rule.investmentId === sheet.editing?.investment.id)} entries={(data?.entries ?? []).filter((entry) => entry.kind === 'paid-in' && !entry.investmentId && entry.settled > 0n)} holdings={(data?.holdings ?? []).map((holding) => holding.investment)} accounts={data?.accounts ?? []} cards={cards} canChoose={canChoose} money={money} onClose={closeSheet} onSaved={(message, problem) => {
+      {sheet && <InvestmentSheet key={sheet.editing?.investment.id ?? 'new'} kind={sheet.kind} section={sheet.section} pot={sheet.pot} covered={guide !== null} onGuide={about} editing={sheet.editing} linkedCount={(data?.entries ?? []).filter((entry) => entry.investmentId === sheet.editing?.investment.id).length} rules={rules && rules.filter((rule) => rule.investmentId === sheet.editing?.investment.id)} entries={(data?.entries ?? []).filter((entry) => entry.kind === 'paid-in' && !entry.investmentId && entry.settled > 0n)} holdings={(data?.holdings ?? []).map((holding) => holding.investment)} accounts={data?.accounts ?? []} cards={cards} canChoose={canChoose} money={money} onClose={closeSheet} onSaved={(message, problem) => {
         setSheet(null)
         setNotice(problem ? '' : message)
         void load().then(() => { if (problem) setError(message) })
       }} />}
+      {guide && <Guide key={guide.view} start={guide} holdings={(data?.holdings ?? []).map((holding) => ({ investment: holding.investment, value: holding.figures.value }))} pots={pots} money={money} onStart={data?.stored && !sheet ? start : null} onClose={closeGuide} />}
     </section>
   )
 }
 
-function HoldingCard({ holding, pot, rules, monthly, today, paise, money, gain, onEdit }: { holding: Holding; pot: string; rules: RecurringRule[]; monthly: string; today: string; paise: (value: bigint) => string; money: (value: string) => string; gain: (value: bigint) => string; onEdit: () => void }) {
+function HoldingCard({ holding, pot, rules, monthly, today, paise, money, gain, onGuide, onEdit }: { holding: Holding; pot: string; rules: RecurringRule[]; monthly: string; today: string; paise: (value: bigint) => string; money: (value: string) => string; gain: (value: bigint) => string; onGuide: (id: GuideId) => void; onEdit: () => void }) {
   const { investment, figures } = holding
   const change = figures.value - figures.invested
   const facts = [
@@ -302,10 +314,12 @@ function HoldingCard({ holding, pot, rules, monthly, today, paise, money, gain, 
     investment.maturityAmount && ['At maturity', money(investment.maturityAmount)],
   ].filter(Boolean) as [string, string][]
   const entered = formatDate(investment.valuedOn)
+  const about = guideFor(investment)
   return (
     <article className="invest-card">
       <header>
         <div><span>{sectionLabel(investment)}</span><strong>{investment.name}</strong>{investment.institution && <span>{investment.institution}</span>}</div>
+        {about && <button type="button" className="edit-icon" aria-label={`About ${sectionLabel(investment)}`} title="About this type" onClick={() => onGuide(about)}><Icon name="info" size={18} /></button>}
         <button type="button" className="edit-icon" aria-label={`Edit ${investment.name}`} title="Edit or update value" onClick={onEdit}><Icon name="edit" size={18} /></button>
       </header>
       <div className="invest-value"><b>{paise(figures.value)}</b>{figures.valued && change !== 0n && <span>{gain(change)}{figures.invested > 0n && ` (${percent(change, figures.invested)})`}</span>}</div>
