@@ -7,24 +7,29 @@ import { signInBackend } from './signInBackend'
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('the automatic check', () => {
-  it('reads from the database without being signed in, and leaves nothing behind', async () => {
-    const { db } = await signInBackend()
-    await db.exec('set role anon')
-    try {
-      await db.query(`select ${LOOKUP.name}(p_username => $1, p_concern => $2)`, [LOOKUP.args.p_username, LOOKUP.args.p_concern])
-    } finally {
-      await db.exec('reset role')
-    }
-    expect((await db.query('select * from help_requests')).rows).toEqual([])
-    const reading = await db.query<{ source: string }>('select prosrc as source from pg_proc where proname = $1', [LOOKUP.name])
-    expect(reading.rows[0].source).toMatch(/from public\.profiles/)
+  it('looks a username up without being signed in, and leaves nothing behind', async () => {
+    const { db, send } = await signInBackend()
+    const reads = vi.spyOn(db, 'query')
+    const { status, ...body } = await send('username-login', LOOKUP)
+    expect(reads.mock.calls.some(([sql]) => /from profiles/.test(sql))).toBe(true)
+    expect(databaseProblem(status, JSON.stringify(body))).toBe('')
+    for (const table of ['account_tries', 'help_requests', 'temporary_passwords']) expect((await db.query(`select * from ${table}`)).rows).toEqual([])
+  }, 60_000)
+
+  it('does no harm if someone picks that username', async () => {
+    const { send } = await signInBackend()
+    await send('username-signup', { username: LOOKUP.username, password: 'correct-horse-1', email: 'a@example.com' })
+    const { status, ...body } = await send('username-login', LOOKUP)
+    expect(databaseProblem(status, JSON.stringify(body))).toBe('')
+    expect((await send('username-login', { username: LOOKUP.username, password: 'correct-horse-1' })).access_token).toBeTruthy()
   }, 60_000)
 
   it('says what is wrong without repeating the reply', () => {
-    expect(databaseProblem(204)).toBe('')
+    expect(databaseProblem(401, '{"error":"Username or password is incorrect."}')).toBe('')
+    expect(databaseProblem(401, '{"message":"Invalid API key"}')).toMatch(/status 401\.$/)
     expect(databaseProblem(540, 'paused')).toMatch(/paused/)
-    expect(databaseProblem(404, '{"code":"PGRST202","message":"secret detail"}')).toBe('The database answered with status 404 (PGRST202).')
-    expect(databaseProblem(503, '<html>')).toBe('The database answered with status 503.')
+    expect(databaseProblem(500, '{"error":"secret detail"}')).toMatch(/status 500\.$/)
+    expect(databaseProblem(503, '{"code":"BOOT_ERROR","message":"secret detail"}')).toMatch(/status 503 \(BOOT_ERROR\)\.$/)
     expect(silence({ cause: { code: 'ENOTFOUND' } }, 'database')).toMatch(/paused/)
     expect(silence(new Error('timeout'), 'site')).toBe('The site did not answer.')
   })

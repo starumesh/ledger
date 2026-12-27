@@ -5,20 +5,23 @@
 import { pathToFileURL } from 'node:url'
 
 /**
- * Asking for help is the one thing someone who is not signed in may do that looks something up in a table. No username can
- * be a dash, so it finds nobody, and nothing is saved.
+ * Sign-in looks a username up in the database, which works whichever database files have been run. Swapping a temporary
+ * password is the one request there that neither counts as a try nor saves anything when it is refused, and this one always is.
  */
-export const LOOKUP = { name: 'ask_for_help', args: { p_username: '-', p_concern: 'Automatic check' } }
+export const LOOKUP = { username: 'automatic_check', password: 'not-a-password', new_password: 'never-used-1' }
 
 const PAUSED = 'The database is paused, or its address no longer exists.'
+/** Both mean that the username was looked up. The second is from before temporary passwords. */
+const REFUSED = ['This temporary password no longer works.', 'Username or password is incorrect.']
 
-/** What a reply from the database says is wrong, or '' when it did the lookup. */
+/** What the reply to the lookup says is wrong, or '' when the database was read. */
 export function databaseProblem(status, body = '') {
-  if (status >= 200 && status < 300) return ''
   if (status === 540) return PAUSED
-  let code = ''
-  try { code = String(JSON.parse(body)?.code ?? '').replace(/[^\w-]/g, '').slice(0, 20) } catch { /* Not every reply is JSON. */ }
-  return `The database answered with status ${status}${code && ` (${code})`}.`
+  let reply = null
+  try { reply = JSON.parse(body) } catch { /* Not every reply is JSON. */ }
+  if (status === 401 && REFUSED.includes(reply?.error)) return ''
+  const code = String(reply?.code ?? '').replace(/[^\w-]/g, '').slice(0, 20)
+  return `Sign-in could not read from the database. It answered with status ${status}${code && ` (${code})`}.`
 }
 
 /** What a request that got no reply says is wrong. */
@@ -28,10 +31,10 @@ const asking = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(
 
 async function checkDatabase(url, key) {
   try {
-    const reply = await asking(`${url.trim().replace(/\/+$/, '')}/rest/v1/rpc/${LOOKUP.name}`, {
+    const reply = await asking(`${url.trim().replace(/\/+$/, '')}/functions/v1/username-login`, {
       method: 'POST',
-      headers: { apikey: key.trim(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(LOOKUP.args),
+      headers: { apikey: key.trim(), Authorization: `Bearer ${key.trim()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(LOOKUP),
     })
     return databaseProblem(reply.status, await reply.text())
   } catch (error) {
