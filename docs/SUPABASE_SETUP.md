@@ -109,3 +109,14 @@ Create two users through the app and approve them. Then run `supabase/tests/rls_
 `npm run build` writes `dist`. For GitHub Pages, the `Deploy to GitHub Pages` workflow builds and publishes the site on pushes to `main`. In the repository settings, set **Pages → Build and deployment → Source** to **GitHub Actions**, then add Actions secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The workflow fails before building if either value is missing. It sets the correct asset base for project pages automatically.
 
 Add the deployed Pages URL as the Supabase Auth site URL and to the redirect allow list. The Pages site is public, so only use the Supabase publishable key in its frontend build; never use the service role key. Alternatively, point Vercel or Cloudflare Pages at the `dist` output and set the same two `VITE_` variables in the host’s build environment.
+
+## 10. Keep a free project awake
+
+Supabase pauses a project on the free plan after about a week with little use. The `Keep Ledger awake` workflow reads from the database every four hours, day and night, and opens the site. It uses the two `VITE_` secrets above and needs nothing else. This makes a pause unlikely, but only a paid plan rules it out.
+
+- If the database or the site does not answer several times in a row, the run fails and GitHub gets an issue called "Ledger is not answering". The next check that works closes it.
+- If the database is paused, open the project in the [Supabase dashboard](https://supabase.com/dashboard/projects) and choose **Resume project**. Nothing in it is lost. A project can be resumed for up to a year.
+- GitHub turns the schedule off after 60 days without activity in the repository. To turn it back on, open **Actions → Keep Ledger awake** and choose **Enable workflow**.
+- To check at once, choose **Run workflow** there.
+
+While Ledger cannot be reached, the app says "Ledger is resting" and that nothing saved is removed. It cannot tell a pause from another outage, so the text has to stay true of both. Someone whose own connection is the trouble is told that instead.

@@ -63,6 +63,8 @@ An optional `VITE_TURNSTILE_SITE_KEY` turns on a "not a robot" check at sign-up.
 
 With the secret `SUPABASE_ACCESS_TOKEN`, the workflow also runs new database files and deploys the sign-in functions before it publishes. Without it, that is done by hand. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 
+The `Keep Ledger awake` workflow uses the database a few times a day, so that a free project is not paused, and opens an issue if Ledger stops answering.
+
 Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow list. See [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) for setup details.
 
 ## Product rules

@@ -1,0 +1,74 @@
+name: Keep Ledger awake
+
+# Reads from the database a few times a day, because Supabase pauses a free project that is hardly used for a week. It also
+# opens an issue if Ledger stops answering, and closes it when Ledger is back. docs/SUPABASE_SETUP.md says what to do then.
+# GitHub turns this schedule off after 60 days without any activity in the repository. "Enable workflow" turns it back on.
+on:
+  schedule:
+    - cron: '23 1,5,9,13,17,21 * * *'
+  workflow_dispatch:
+  # Tries a change to the check itself, without opening or closing an issue.
+  pull_request:
+    paths:
+      - .github/workflows/keep-awake.yml
+      - scripts/checkLedger.mjs
+
+concurrency:
+  group: keep-awake-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    # A pull request from a copy of the repository has no secrets to check with.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      TITLE: Ledger is not answering
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read from the database and open the site
+        id: check
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          set -o pipefail
+          node scripts/checkLedger.mjs | tee found.txt
+
+      - name: Open an issue
+        if: failure() && steps.check.outcome == 'failure' && github.event_name != 'pull_request'
+        run: |
+          open="$(gh issue list --state open --author app/github-actions --limit 100 --json title --jq '.[].title')"
+          if grep -Fxq "$TITLE" <<< "$open"; then echo "There is already an open issue."; exit 0; fi
+          {
+            echo "The automatic check tried several times over a few minutes and found:"
+            echo
+            tail -n 2 found.txt | grep -v 'Trying again' | sed 's/^/- /'
+            echo
+            echo "If the database is paused, open the [Supabase dashboard](https://supabase.com/dashboard/projects), choose the project and then **Resume project**. For anything else, look at the [Supabase status page](https://status.supabase.com) and the [GitHub status page](https://www.githubstatus.com) first."
+            echo
+            echo "The next check that works closes this issue. Details: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > issue.md
+          gh issue create --title "$TITLE" --body-file issue.md --assignee "$GITHUB_REPOSITORY_OWNER"
+
+      - name: Close the issue once Ledger is back
+        if: success() && github.event_name != 'pull_request'
+        run: |
+          gh issue list --state open --author app/github-actions --limit 100 --json number,title --jq '.[] | select(.title == env.TITLE) | .number' |
+            while read -r number; do gh issue close "$number" --comment "Ledger is answering again."; done

@@ -13,7 +13,7 @@ export class AppError extends Error {
 }
 
 export const TRY_AGAIN = 'Something went wrong, so this could not be finished. Please try again.'
-export const OFFLINE = 'Could not reach Ledger. Check your connection and try again.'
+export const OFFLINE = 'Could not reach Ledger. Please try again in a little while.'
 const LATER = 'This is not available right now. If you were saving something, it was not saved. Please try again later.'
 const SIGN_IN = 'You have been signed out. Sign in again to continue.'
 const GONE = 'This record could not be found. It may have been deleted. Reload the page and try again.'

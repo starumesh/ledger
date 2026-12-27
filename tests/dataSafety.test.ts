@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -59,7 +60,12 @@ describe('what the sign-in screen promises', () => {
   it('reads statement files in the browser and never sends them', () => {
     const reader = readFileSync('src/services/pdfText.ts', 'utf8')
     expect(reader).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon|supabase|repository/i)
-    const source = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path)).map((path) => readFileSync(`src/${path}`, 'utf8')).join('\n')
-    expect(source).not.toMatch(/\.storage\b|new FormData|fetch\(|sendBeacon/)
+    const paths = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path))
+    const source = (chosen: string[]) => chosen.map((path) => readFileSync(`src/${path}`, 'utf8')).join('\n')
+    expect(source(paths)).not.toMatch(/\.storage\b|new FormData|sendBeacon/)
+    // This one passes on what the database client asks for, and looks whether Ledger can be reached. It sends nothing of its own.
+    const passesOn = join('services', 'reach.ts')
+    expect(source(paths.filter((path) => path !== passesOn))).not.toMatch(/fetch\(/)
+    expect(source([passesOn])).not.toMatch(/\bbody\b|method: '(?!HEAD)/)
   })
 })

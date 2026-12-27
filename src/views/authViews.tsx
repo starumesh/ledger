@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { validateRegistration, validateUsernameLogin } from '../domain/authRules'
 import { Banner, BrandMark, Button, Field, FormError, PasswordInput, onSubmit } from '../components/ui'
+import { RestingNotice } from '../components/restingNotice'
 import { RobotCheck, robotCheckOn } from '../components/robotCheck'
 import { Icon, type IconName } from '../components/icons'
 import { AskForHelp, ChoosePassword } from './accountHelp'
@@ -60,7 +61,7 @@ export function AuthScreen({ waiting, deleted, ...props }: AuthProps & { waiting
           <ul>{BENEFITS.map((item) => <li key={item.title}><Icon name={item.icon} /><p><strong>{item.title}</strong>{item.text}</p></li>)}</ul>
         </div>
       </aside>
-      <main className="auth-main"><div className="auth-column">{deleted && <Banner tone="ok">Your account and everything in it has been deleted.</Banner>}{waiting ? <WaitingForApproval onSignIn={() => props.onMode('login')} /> : <AuthForm {...props} />}<DataSafety /></div></main>
+      <main className="auth-main"><div className="auth-column"><RestingNotice />{deleted && <Banner tone="ok">Your account and everything in it has been deleted.</Banner>}{waiting ? <WaitingForApproval onSignIn={() => props.onMode('login')} /> : <AuthForm {...props} />}<DataSafety /></div></main>
     </div>
   )
 }

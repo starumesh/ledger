@@ -20,6 +20,9 @@ export async function currentSession(): Promise<Session | null> {
   return data.session
 }
 
+/** True when someone is still signed in on this device, even if that cannot be confirmed right now. */
+export const signInKept = () => Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key))
+
 export function watchSession(onChange: (session: Session | null, event: string) => void): () => void {
   const { data } = db().auth.onAuthStateChange((event, session) => onChange(session, event))
   return () => data.subscription.unsubscribe()
