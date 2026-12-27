@@ -2,7 +2,7 @@ name: Keep Ledger awake
 
 # Reads from the database a few times a day, because Supabase pauses a free project that is hardly used for a week. It also
 # opens an issue if Ledger stops answering, and closes it when Ledger is back. docs/SUPABASE_SETUP.md says what to do then.
-# GitHub turns this schedule off after 60 days without any activity in the repository. "Enable workflow" turns it back on.
+# GitHub turns a schedule off after 60 days without any activity in the repository, so each run also renews this one.
 on:
   schedule:
     - cron: '23 1,5,9,13,17,21 * * *'
@@ -20,6 +20,25 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Enabling a workflow that is already on starts its 60 days again. That is what people have seen, not something GitHub
+  # promises. If it ever stops working, GitHub emails a warning first, and "Enable workflow" turns the check back on.
+  renew:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Keep this schedule switched on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api --silent -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/keep-awake.yml/enable"; then
+            echo "The schedule was renewed."
+          else
+            echo "::warning::The schedule could not be renewed. GitHub may turn it off after 60 days without activity in the repository."
+          fi
+
   check:
     # A pull request from a copy of the repository has no secrets to check with.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

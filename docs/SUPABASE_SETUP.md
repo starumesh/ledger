@@ -116,7 +116,7 @@ Supabase pauses a project on the free plan after about a week with little use. T
 
 - If the database or the site does not answer several times in a row, the run fails and GitHub gets an issue called "Ledger is not answering". The next check that works closes it.
 - If the database is paused, open the project in the [Supabase dashboard](https://supabase.com/dashboard/projects) and choose **Resume project**. Nothing in it is lost. A project can be resumed for up to a year.
-- GitHub turns the schedule off after 60 days without activity in the repository. To turn it back on, open **Actions → Keep Ledger awake** and choose **Enable workflow**.
+- GitHub turns schedules off after 60 days without activity in the repository. Each run renews this one, so that should not happen. GitHub does not promise that this works, but it emails a warning before it turns a schedule off. To turn it back on, open **Actions → Keep Ledger awake** and choose **Enable workflow**.
 - To check at once, choose **Run workflow** there.
 
 While Ledger cannot be reached, the app says "Ledger is resting" and that nothing saved is removed. It cannot tell a pause from another outage, so the text has to stay true of both. Someone whose own connection is the trouble is told that instead.
