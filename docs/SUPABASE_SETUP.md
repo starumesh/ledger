@@ -112,9 +112,9 @@ Add the deployed Pages URL as the Supabase Auth site URL and to the redirect all
 
 ## 10. Keep a free project awake
 
-Supabase pauses a project on the free plan after about a week with little use. The `Keep Ledger awake` workflow reads from the database every four hours, day and night, and opens the site. It uses the two `VITE_` secrets above and needs nothing else. This makes a pause unlikely, but only a paid plan rules it out.
+Supabase pauses a project on the free plan after about a week with little use. The `Keep Ledger awake` workflow reads from the database every three days and opens the site. It uses the two `VITE_` secrets above and needs nothing else. This makes a pause less likely, but only a paid plan rules it out. Supabase says that a few requests a day are typically enough, so if it still sends a pause warning, make the `cron` line in `.github/workflows/keep-awake.yml` run more often.
 
-- If the database or the site does not answer several times in a row, the run fails and GitHub gets an issue called "Ledger is not answering". The next check that works closes it.
+- If the database or the site does not answer several times in a row, the run fails and GitHub gets an issue called "Ledger is not answering". The next check that works closes it. Trouble between two checks can go unnoticed for up to three days.
 - If the database is paused, open the project in the [Supabase dashboard](https://supabase.com/dashboard/projects) and choose **Resume project**. Nothing in it is lost. A project can be resumed for up to a year.
 - GitHub turns schedules off after 60 days without activity in the repository. Each run renews this one, so that should not happen. GitHub does not promise that this works, but it emails a warning before it turns a schedule off. To turn it back on, open **Actions → Keep Ledger awake** and choose **Enable workflow**.
 - To check at once, choose **Run workflow** there.

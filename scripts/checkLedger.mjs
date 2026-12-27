@@ -1,5 +1,5 @@
 /**
- * Reads from the live database and opens the live site, as .github/workflows/keep-awake.yml does a few times a day.
+ * Reads from the live database and opens the live site, as .github/workflows/keep-awake.yml does every three days.
  * The read is what counts as use, so that Supabase does not pause a project on the free plan. Nothing is written.
  */
 import { pathToFileURL } from 'node:url'

@@ -1,11 +1,12 @@
 name: Keep Ledger awake
 
-# Reads from the database a few times a day, because Supabase pauses a free project that is hardly used for a week. It also
+# Reads from the database every three days, because Supabase pauses a free project that is hardly used for a week. It also
 # opens an issue if Ledger stops answering, and closes it when Ledger is back. docs/SUPABASE_SETUP.md says what to do then.
 # GitHub turns a schedule off after 60 days without any activity in the repository, so each run also renews this one.
 on:
   schedule:
-    - cron: '23 1,5,9,13,17,21 * * *'
+    # It starts again on the 1st of each month, so the gap is never longer than three days. This is 08:53 in India.
+    - cron: '23 3 */3 * *'
   workflow_dispatch:
   # Tries a change to the check itself, without opening or closing an issue.
   pull_request:

@@ -43,9 +43,13 @@ describe('the automatic check', () => {
     expect(down).toHaveBeenCalledTimes(3)
   })
 
-  it('runs several times a day and needs no key beyond the public one', () => {
+  it('never waits more than three days, and needs no key beyond the public one', () => {
     const workflow = readFileSync('.github/workflows/keep-awake.yml', 'utf8')
-    expect(workflow.match(/cron: '\d+ ([\d,]+) \* \* \*'/)?.[1].split(',').length).toBeGreaterThanOrEqual(4)
+    const step = Number(workflow.match(/cron: '\d+ \d+ \*\/(\d+) \* \*'/)?.[1])
+    const runs: number[] = []
+    // Four years, so that every length of month and a leap year are in it.
+    for (let day = Date.UTC(2027, 0, 1); day < Date.UTC(2031, 0, 1); day += 86_400_000) if ((new Date(day).getUTCDate() - 1) % step === 0) runs.push(day / 86_400_000)
+    expect(Math.max(...runs.slice(1).map((day, index) => day - runs[index]))).toBe(3)
     expect([...workflow.matchAll(/secrets\.(\w+)/g)].map((match) => match[1])).toEqual(['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY'])
   })
 })
