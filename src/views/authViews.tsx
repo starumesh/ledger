@@ -6,10 +6,11 @@ import { Icon, type IconName } from '../components/icons'
 import { AskForHelp, ChoosePassword } from './accountHelp'
 import * as api from '../services/repository'
 
-const HIGHLIGHTS: { icon: IconName; text: string }[] = [
-  { icon: 'calendar', text: 'See every bill and EMI before it is due' },
-  { icon: 'card', text: 'Keep cards, loans and accounts in one place' },
-  { icon: 'insights', text: 'Know what you will have left at month end' },
+/** Why it is worth writing expenses down. Each point must stay true of what the app shows. */
+const BENEFITS: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'search', title: 'Notice what usually slips by', text: 'Small spends, subscriptions and yearly renewals are easy to ignore. Note them here and see what they add up to.' },
+  { icon: 'insights', title: 'Decide with the full picture', text: 'Bills, EMIs, cards and accounts sit in one place, so you know what you will have left at month end before you spend.' },
+  { icon: 'target', title: 'Build financial discipline', text: 'Look back at each month, set money aside for your goals and watch your progress. Small steps become a habit.' },
 ]
 
 /** Each point must stay true of the app. tests/dataSafety.test.ts checks the ones that code can check. */
@@ -56,7 +57,7 @@ export function AuthScreen({ waiting, deleted, ...props }: AuthProps & { waiting
         <div className="auth-brand"><BrandMark /><span>Ledger</span></div>
         <div>
           <p className="auth-tagline">Your month, clearly accounted for.</p>
-          <ul>{HIGHLIGHTS.map((item) => <li key={item.text}><Icon name={item.icon} />{item.text}</li>)}</ul>
+          <ul>{BENEFITS.map((item) => <li key={item.title}><Icon name={item.icon} /><p><strong>{item.title}</strong>{item.text}</p></li>)}</ul>
         </div>
       </aside>
       <main className="auth-main"><div className="auth-column">{deleted && <Banner tone="ok">Your account and everything in it has been deleted.</Banner>}{waiting ? <WaitingForApproval onSignIn={() => props.onMode('login')} /> : <AuthForm {...props} />}<DataSafety /></div></main>
