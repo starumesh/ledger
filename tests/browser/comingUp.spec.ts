@@ -41,7 +41,7 @@ test('an expense is written down, comes due, moves to the ledger and back', asyn
   await waiting.getByRole('button', { name: 'Not now, Bike service' }).click()
   await expect(waiting).toHaveCount(0)
   await page.getByRole('button', { name: 'Coming up' }).click()
-  await expect(pane.getByText('Bike service', { exact: true })).toBeVisible()
+  await expect(pane.getByRole('button', { name: 'Add to ledger Bike service' })).toBeVisible()
   await pane.getByRole('button', { name: 'Delete Bike service' }).click()
   await expect(pane.getByText('Nothing coming up yet')).toBeVisible()
 })
