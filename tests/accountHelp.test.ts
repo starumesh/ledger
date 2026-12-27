@@ -73,7 +73,9 @@ describe('asking for help', () => {
 describe('temporary passwords', () => {
   it('opens nothing by itself, works once, and ends every other session', async () => {
     await backend.rpc('anon', 'ask_for_help', { p_username: 'asha', p_concern: 'Forgot it' })
-    const made = await makeTemporary('ASHA')
+    let made = await makeTemporary('ASHA')
+    // About 1 in 100 has no number. Choosing that one again is refused for having no number, before it is compared.
+    while (!/\d/.test(made.password)) made = await makeTemporary('ASHA')
     expect(made).toMatchObject({ username: 'asha', send_to: 'latest@mail.test', password: expect.stringMatching(/^([a-km-np-z2-9]{4}-){3}[a-km-np-z2-9]{4}$/) })
     expect((made.works_until.getTime() - Date.now()) / 3600000).toBeCloseTo(24, 1)
     expect(JSON.stringify(await rows('select * from temporary_passwords'))).not.toContain(made.password)
