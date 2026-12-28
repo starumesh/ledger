@@ -7,14 +7,14 @@ import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } fr
 import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { savedLimit } from '../domain/cardHealth'
-import { savedDigits, typedDigits } from '../domain/lastFour'
+import { savedDigits, typedDigits, withDigits } from '../domain/lastFour'
 import { closesIn, closingMonth, endAfter, readMonths, shortMonth } from '../domain/loanMonths'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
 import type { RecurringRule } from '../domain/recurring'
 import { isCardEmi, type CardEmi } from '../domain/cardEmi'
 import { CardEmiForm, CardEmiTable } from './cardEmis'
-import { RecurringPanel } from './recurringPanel'
+import { RecurringPanel, SourceSelect, readSource } from './recurringPanel'
 import type { FamilyStatus } from '../domain/family'
 import { FamilyPanel } from './familyPanel'
 import type { PeopleWaiting } from '../services/repository'
@@ -124,9 +124,9 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
     section?.scrollIntoView({ block: 'start' })
   }
 
-  /** False while card EMIs cannot be stored yet. */
-  const [storesEmis, setStoresEmis] = useState(false)
-  useEffect(() => { void api.canStoreLastFour().then(setStoresDigits); void api.canStoreCardEmis().then(setStoresEmis) }, [])
+  /** False while what a loan is paid from cannot be stored yet. */
+  const [storesSource, setStoresSource] = useState(false)
+  useEffect(() => { void api.canStoreLastFour().then(setStoresDigits); void api.canStoreLoanSource().then(setStoresSource) }, [])
   /** What to store for an account. Cash has no number. */
   const digitsToSave = () => !storesDigits ? undefined : accountKind === 'cash' ? null : savedDigits(accountDigits)
   const digitsShort = () => storesDigits && digitsToSave() === undefined
@@ -322,7 +322,8 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
       <Directory
         money={money}
         storesDigits={storesDigits}
-        storesEmis={storesEmis}
+        storesSource={storesSource}
+        accounts={accounts}
         emis={(rules ?? []).filter(isCardEmi)}
         onEmis={async (message) => { setInfo(message); setRules(await api.listRecurring()) }}
         cards={cards}
@@ -407,10 +408,11 @@ function DigitsInput({ value, onChange, inline = false }: { value: string; onCha
   return <input className={inline ? 'inline-input' : undefined} aria-label={inline ? 'Last 4 digits' : undefined} inputMode="numeric" autoComplete="off" placeholder={inline ? 'Optional' : 'e.g. 4321'} value={value} onChange={(event) => onChange(typedDigits(event.target.value))} />
 }
 
-function Directory({ money, storesDigits, storesEmis, emis, onEmis, cards, loans, people, confirm, onConfirm, onError, onInfo, onCards, onLoans, onPeople }: {
+function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, cards, loans, people, confirm, onConfirm, onError, onInfo, onCards, onLoans, onPeople }: {
   money: (value: string) => string
   storesDigits: boolean
-  storesEmis: boolean
+  storesSource: boolean
+  accounts: Account[]
   emis: CardEmi[]
   /** After a card EMI is added, changed or deleted. */
   onEmis: (message: string) => Promise<void>
@@ -444,8 +446,10 @@ function Directory({ money, storesDigits, storesEmis, emis, onEmis, cards, loans
   const [monthsLeft, setMonthsLeft] = useState('')
   const [addingCard, setAddingCard] = useState(false)
   const [addingLoan, setAddingLoan] = useState(false)
-  /** Whether the loan being added is paid from a bank account or billed on a credit card. */
-  const [paidFrom, setPaidFrom] = useState<'bank' | 'card'>('bank')
+  /** What the loan is paid from, such as "account:<id>". A card makes it a card EMI. */
+  const [paidFrom, setPaidFrom] = useState('')
+  const source = readSource(paidFrom)
+  const sources = [...accounts.filter((account) => account.enabled).map((account) => `account:${account.id}`), ...cards.filter((card) => card.enabled).map((card) => `card:${card.id}`)]
   const fail = (err: unknown) => onError(blockedDelete(err))
   /** The limit can be left blank. It is then saved as zero, which stands for not entered. */
   const saveCard = (card?: CardRow) => {
@@ -472,12 +476,13 @@ function Directory({ money, storesDigits, storesEmis, emis, onEmis, cards, loans
     if (months === undefined) { onError('Enter the months left as a whole number from 1 to 600, or leave it blank.'); return }
     const lastFour = storesDigits ? savedDigits(loanDigits) : undefined
     if (storesDigits && lastFour === undefined) { onError(SHORT_DIGITS); return }
+    const accountId = storesSource ? source.accountId : undefined
     onError('')
     const save = async () => {
-      if (!loan) return api.addLoan({ name: loanName, lender, amount: amount ?? '', emi: monthlyEmi, rate: yearlyRate, firstDue, endDate: months === null ? '' : endAfter([firstDue], months), lastFour })
+      if (!loan) return api.addLoan({ name: loanName, lender, amount: amount ?? '', emi: monthlyEmi, rate: yearlyRate, firstDue, endDate: months === null ? '' : endAfter([firstDue], months), lastFour, accountId })
       // Months left as they were keep the end date, so that saving another change does not move it.
       const endDate = loan.status !== 'active' || months === loan.emisRemaining ? loan.endDate : months === null ? '' : await api.loanEndAfter(loan.id, months)
-      await api.changeLoan({ id: loan.id, name: loanName, lender, emi: monthlyEmi, rate: yearlyRate, endDate, lastFour })
+      await api.changeLoan({ id: loan.id, name: loanName, lender, emi: monthlyEmi, rate: yearlyRate, endDate, lastFour, accountId })
     }
     save()
       .then(async () => { if (loan) setEditLoan(''); else setAddingLoan(false); onLoans(await api.listLoans()); onInfo(loan ? 'Loan updated.' : 'Loan added.') })
@@ -558,13 +563,14 @@ function Directory({ money, storesDigits, storesEmis, emis, onEmis, cards, loans
       <h3>Loans <span>{loans.length}</span></h3>
       <div className="ledger-table">
         <table>
-          <thead><tr><th>Name</th>{storesDigits && <th>Last 4</th>}<th>Lender</th><th>EMI</th><th>Interest</th><th>Months left</th><th className="actions-head"></th></tr></thead>
+          <thead><tr><th>Name</th>{storesDigits && <th>Last 4</th>}<th>Lender</th>{storesSource && <th>Paid from</th>}<th>EMI</th><th>Interest</th><th>Months left</th><th className="actions-head"></th></tr></thead>
           <tbody>
             {loans.map((loan) => (
               <tr key={loan.id}>
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="Loan name" value={loanName} onChange={(event) => setLoanName(event.target.value)} /> : loan.name}</td>
                 {storesDigits && <td>{editLoan === loan.id ? <DigitsInput inline value={loanDigits} onChange={setLoanDigits} /> : loan.lastFour ?? '—'}</td>}
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="Lender" value={lender} onChange={(event) => setLender(event.target.value)} /> : loan.lender}</td>
+                {storesSource && <td>{editLoan === loan.id ? <span className="inline-source"><SourceSelect label="Paid from" value={paidFrom} accounts={accounts} cards={[]} onChange={setPaidFrom} /></span> : withDigits(accounts.find((account) => account.id === loan.accountId) ?? { name: '—' })}</td>}
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="EMI" value={emi} onChange={(event) => setEmi(event.target.value)} /> : money(loan.emiAmount)}</td>
                 <td>{editLoan === loan.id && loan.status === 'active' ? <input className="inline-input" aria-label="Interest rate, % a year" inputMode="decimal" placeholder="% a year" value={rate} onChange={(event) => setRate(event.target.value)} /> : Number(loan.annualInterestRate) > 0 ? `${Number(loan.annualInterestRate)}%` : '—'}</td>
                 <td>{editLoan === loan.id && loan.status === 'active' ? <><input className="inline-input" inputMode="numeric" aria-label="Months left" value={monthsLeft} onChange={(event) => setMonthsLeft(event.target.value)} /><small className="loan-closes" role="status">{closesIn(monthsLeft, loan.emisRemaining, closingMonth(loan))}</small></> : loan.status === 'active' ? <>{loan.emisRemaining}<small className="loan-closes">Closes {shortMonth(closingMonth(loan))}</small></> : '—'}</td>
@@ -572,17 +578,20 @@ function Directory({ money, storesDigits, storesEmis, emis, onEmis, cards, loans
                   <div className="row-actions">
                     {editLoan === loan.id
                       ? <button type="button" className="edit-icon" aria-label="Save loan" onClick={() => saveLoan(loan)}><Icon name="check" size={18} /></button>
-                      : <Pencil label="Edit loan" onClick={() => { setEditLoan(loan.id); setLoanName(loan.name); setLoanDigits(loan.lastFour ?? ''); setLender(loan.lender); setEmi(loan.emiAmount); setRate(Number(loan.annualInterestRate) > 0 ? String(Number(loan.annualInterestRate)) : ''); setMonthsLeft(loan.status === 'active' ? String(loan.emisRemaining) : '') }} />}
+                      : <Pencil label="Edit loan" onClick={() => { setEditLoan(loan.id); setPaidFrom(loan.accountId ? `account:${loan.accountId}` : ''); setLoanName(loan.name); setLoanDigits(loan.lastFour ?? ''); setLender(loan.lender); setEmi(loan.emiAmount); setRate(Number(loan.annualInterestRate) > 0 ? String(Number(loan.annualInterestRate)) : ''); setMonthsLeft(loan.status === 'active' ? String(loan.emisRemaining) : '') }} />}
                     <Trash label="Delete loan" confirm={confirm === loan.id} onAsk={() => onConfirm(loan.id)} onConfirm={() => removeLoan(loan)} />
                   </div>
                 </td>
               </tr>
             ))}
             {addingLoan && (
-              <tr><td colSpan={storesDigits ? 7 : 6}>
+              <tr><td colSpan={6 + Number(storesDigits) + Number(storesSource)}>
                 <div className="settings-loan-form">
-                  {storesEmis && <Field label="Paid from"><select value={paidFrom} onChange={(event) => setPaidFrom(event.target.value as 'bank' | 'card')}><option value="bank">Bank account</option><option value="card">Credit card</option></select></Field>}
-                  {paidFrom === 'card' ? <CardEmiForm cards={cards} onChanged={onEmis} onError={onError} onClose={() => setAddingLoan(false)} /> : <>
+                  {storesSource && sources.length > 0 && <Field label="Paid from"><SourceSelect value={paidFrom} accounts={accounts} cards={cards} onChange={setPaidFrom} /></Field>}
+                  {storesSource && sources.length > 0 && !paidFrom ? <>
+                    <p className="hint">An account makes it an ordinary loan. A credit card makes it a card EMI, billed on that card each month.</p>
+                    <div className="row-actions"><Button type="button" tone="ghost" onClick={() => setAddingLoan(false)}>Cancel</Button></div>
+                  </> : source.cardId ? <CardEmiForm cardId={source.cardId} cards={cards} onChanged={onEmis} onError={onError} onClose={() => setAddingLoan(false)} /> : <>
                   <Field label="Loan name"><input value={loanName} onChange={(event) => setLoanName(event.target.value)} /></Field>
                   <Field label="Lender (optional)"><input value={lender} onChange={(event) => setLender(event.target.value)} /></Field>
                   {storesDigits && <Field label="Last 4 digits (optional)"><DigitsInput value={loanDigits} onChange={setLoanDigits} /></Field>}
@@ -599,7 +608,7 @@ function Directory({ money, storesDigits, storesEmis, emis, onEmis, cards, loans
                 </div>
               </td></tr>
             )}
-            <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingLoan(true); setPaidFrom('bank'); setEditLoan(''); setMonthsLeft(''); setLoanName(''); setLoanDigits(''); setLender(''); setPrincipal(''); setEmi(''); setRate('') }}><Icon name="plus" size={18} />Add loan</button></td></tr>
+            <tr><td colSpan={6 + Number(storesDigits) + Number(storesSource)}><button type="button" className="add-row" onClick={() => { setAddingLoan(true); setPaidFrom(sources.length === 1 ? sources[0] : ''); setEditLoan(''); setMonthsLeft(''); setLoanName(''); setLoanDigits(''); setLender(''); setPrincipal(''); setEmi(''); setRate('') }}><Icon name="plus" size={18} />Add loan</button></td></tr>
           </tbody>
         </table>
       </div>

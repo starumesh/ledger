@@ -15,7 +15,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `expenses` | One-time or generated bills, including card purchases. |
 | `expense_payments` | Partial or full cash payments, dated, so a January bill paid in February stays in the right month. |
 | `income_entries` | Expected and received credits. |
-| `loans` | Home, personal, car, education, consumer, business, or other borrowing. |
+| `loans` | Home, personal, car, education, consumer, business, or other borrowing. `account_id` is the account it is paid from. |
 | `loan_installments` | Reducing-balance rows: opening principal, principal, interest, EMI, closing principal. |
 | `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
 | `receivables` / `receivable_repayments` | Money lent and each amount paid back. |

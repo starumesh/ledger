@@ -26,13 +26,13 @@ type Shared = {
 
 /** An account or a card in one choice, such as "card:<id>". */
 const sourceOf = (rule: Pick<RecurringRule, 'accountId' | 'cardId'>) => rule.cardId ? `card:${rule.cardId}` : rule.accountId ? `account:${rule.accountId}` : ''
-const readSource = (source: string) => ({ cardId: source.startsWith('card:') ? source.slice(5) : null, accountId: source.startsWith('account:') ? source.slice(8) : null })
+export const readSource = (source: string) => ({ cardId: source.startsWith('card:') ? source.slice(5) : null, accountId: source.startsWith('account:') ? source.slice(8) : null })
 
-function SourceSelect({ value, accounts, cards, onChange }: { value: string; accounts: Account[]; cards: CardRow[]; onChange: (value: string) => void }) {
+export function SourceSelect({ value, accounts, cards, label, onChange }: { value: string; /** Only where no label is beside it. */ label?: string; accounts: Account[]; cards: CardRow[]; onChange: (value: string) => void }) {
   const open = accounts.filter((account) => account.enabled || value === `account:${account.id}`)
   const usable = cards.filter((card) => card.enabled || value === `card:${card.id}`)
   return (
-    <select value={value} onChange={(event) => onChange(event.target.value)}>
+    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">Choose</option>
       {usable.length > 0 && <optgroup label="Cards">{usable.map((card) => <option key={card.id} value={`card:${card.id}`}>{withDigits(card)}</option>)}</optgroup>}
       {open.length > 0 && <optgroup label="Accounts">{open.map((account) => <option key={account.id} value={`account:${account.id}`}>{withDigits(account)}</option>)}</optgroup>}

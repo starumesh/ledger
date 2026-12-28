@@ -6,15 +6,15 @@ import { mapSupabaseError } from '../errors'
 import { db } from './client'
 import { addRecurringEntries, changeRecurring, listRecurring } from './recurring'
 
-let hasCardEmis = false
+let hasLoanSource = false
 
-/** Whether card EMIs can be stored yet. Until then they cannot be added. */
-export async function canStoreCardEmis(): Promise<boolean> {
-  if (hasCardEmis) return true
-  const { error } = await db().from('recurring_rules').select('emi_left').limit(1)
-  if (error) console.warn('Card EMIs cannot be stored:', error)
-  hasCardEmis = !error
-  return hasCardEmis
+/** Whether what a loan is paid from can be stored yet: an account, or a card for a card EMI. The account came last. */
+export async function canStoreLoanSource(): Promise<boolean> {
+  if (hasLoanSource) return true
+  const { error } = await db().from('loans').select('account_id').limit(1)
+  if (error) console.warn('What a loan is paid from cannot be stored:', error)
+  hasLoanSource = !error
+  return hasLoanSource
 }
 
 export const listCardEmis = async (): Promise<CardEmi[]> => ((await listRecurring()) ?? []).filter(isCardEmi)

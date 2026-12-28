@@ -6,7 +6,7 @@
 
 ## What it does
 
-- **Add loan** in Settings asks what it is paid from. A credit card gives a card EMI: card, name, monthly EMI, months left and outstanding amount.
+- **Add loan** in Settings asks what it is paid from, in one list of accounts and credit cards. An account gives an ordinary loan, which remembers it for paying EMIs. A credit card gives a card EMI: card, name, monthly EMI, months left and outstanding amount.
 - Each month's EMI is added to the card's bill on its bill day and waits to be confirmed. It stops after the last month.
 - The card on the ledger shows its available limit and what is left on its EMIs, with the month they close. Card health counts them too.
 

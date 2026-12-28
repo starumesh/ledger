@@ -381,6 +381,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .ledger-table .col-due, .ledger-table .col-bill { white-space: nowrap; }
 .ledger-table .col-amount { padding-right: 24px; }
 .row-actions { display: inline-flex; align-items: center; justify-content: flex-end; }
+.inline-source select { height: 36px; max-width: 180px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .loan-closes { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .inline-input { height: 36px; min-width: 0; width: 100%; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .column-menu { position: relative; }

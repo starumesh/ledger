@@ -14,12 +14,10 @@ type Shared = { cards: CardRow[]; onChanged: (message: string) => Promise<void>;
 
 const plain = (text: string) => parsePositiveAmount(text.replace(/[,\s]/g, ''))
 
-/** The fields of a card EMI. `emi` is left out for a new one. */
-export function CardEmiForm({ emi, cards, onChanged, onError, onClose }: Shared & { emi?: CardEmi; onClose: () => void }) {
+/** The fields of a card EMI. A new one has no `emi`, and gets its card from what it is paid from. */
+export function CardEmiForm({ emi, cardId, cards, onChanged, onError, onClose }: Shared & { emi?: CardEmi; cardId: string; onClose: () => void }) {
   const today = todayIso()
-  const usable = cards.filter((card) => card.enabled)
   const saved = emi && { amount: emi.amount, months: emisAfter(emi, today), left: leftAfter(emi, today) }
-  const [cardId, setCardId] = useState(emi?.cardId ?? (usable.length === 1 ? usable[0].id : ''))
   const [name, setName] = useState(emi?.notes ?? '')
   const [amount, setAmount] = useState(emi?.amount ?? '')
   const [months, setMonths] = useState(saved?.months ? String(saved.months) : '')
@@ -54,9 +52,7 @@ export function CardEmiForm({ emi, cards, onChanged, onError, onClose }: Shared 
 
   return (
     <>
-      <Field label="Card">{emi
-        ? <input value={card ? withDigits(card) : ''} readOnly />
-        : <select value={cardId} onChange={(event) => setCardId(event.target.value)}><option value="">{usable.length ? 'Choose a card' : 'No cards yet'}</option>{usable.map((item) => <option key={item.id} value={item.id}>{withDigits(item)}</option>)}</select>}</Field>
+      {emi && <Field label="Card"><input value={card ? withDigits(card) : ''} readOnly /></Field>}
       <Field label="Name"><input placeholder="e.g. Phone" value={name} onChange={(event) => setName(event.target.value)} /></Field>
       <Field label="Monthly EMI"><input inputMode="decimal" placeholder="e.g. 5000" value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
       <Field label="Months left"><input inputMode="numeric" placeholder="e.g. 6" value={months} onChange={(event) => setMonths(event.target.value)} />{(emi || card) && count && <small className="loan-closes" role="status">{closesIn(months, 1, `${emiSpan(emi?.dayOfMonth ?? card?.billingDay ?? 1, 1, today).first.slice(0, 7)}-01`)}</small>}</Field>
@@ -89,7 +85,7 @@ export function CardEmiTable({ emis, cards, money, confirm, onConfirm, onChanged
             {emis.map((emi) => {
               const card = cards.find((item) => item.id === emi.cardId)
               const months = emisAfter(emi, today)
-              if (editing === emi.id) return <tr key={emi.id}><td colSpan={6}><div className="settings-loan-form"><CardEmiForm emi={emi} cards={cards} onChanged={onChanged} onError={onError} onClose={() => setEditing('')} /></div></td></tr>
+              if (editing === emi.id) return <tr key={emi.id}><td colSpan={6}><div className="settings-loan-form"><CardEmiForm emi={emi} cardId={emi.cardId} cards={cards} onChanged={onChanged} onError={onError} onClose={() => setEditing('')} /></div></td></tr>
               return (
                 <tr key={emi.id}>
                   <td>{emi.notes}</td>

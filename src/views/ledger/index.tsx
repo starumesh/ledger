@@ -325,7 +325,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       )}
       {payingEmi && (
         <EmiPaymentSheet
-          emi={payingEmi.emi} name={payingEmi.name} accounts={accounts} currency={currency}
+          emi={payingEmi.emi} name={payingEmi.name} from={shown?.data.loans.find((loan) => loan.id === payingEmi.emi.loanId)?.accountId} accounts={accounts} currency={currency}
           onClose={() => setPayingEmi(null)}
           onSaved={(saved) => {
             setPayingEmi(null)
