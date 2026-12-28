@@ -171,6 +171,9 @@ function SignedApp() {
     return () => { active = false }
   }, [session])
 
+  // Settings is only for one's own ledger. A link to it from Family, such as the one to choose what to share, leaves Family.
+  useEffect(() => { if (view === 'settings') setShown('mine') }, [view])
+
   // The Ledger reports what is due each time it loads. The other screens have it looked up here.
   const checkReminders = () => {
     if (!profile || view === 'ledger') return
@@ -247,7 +250,7 @@ function SignedApp() {
             <span>Ledger</span>
           </a>
           <nav className="main-nav" aria-label="Main">
-            {VIEWS.map((item) => (
+            {VIEWS.filter((item) => !partner || item.id !== 'settings').map((item) => (
               <a key={item.id} href={`#/${item.id}`} className={[view === item.id && 'active', item.id === 'settings' && 'phone-only'].filter(Boolean).join(' ')} aria-current={view === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(item.id) }}>
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
@@ -259,7 +262,7 @@ function SignedApp() {
             <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
             {family?.partner && view !== 'settings' && view !== 'people' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => changeScreen(() => setShown(on ? 'family' : 'mine'), on)} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
-            <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
+            {!partner && <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>}
             <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
           </div>
         </div>

@@ -54,7 +54,7 @@ test('someone deletes their account and everything in it', async ({ page }) => {
   await openSection(page, 'Cards, people / vendors & loans')
   await page.getByRole('button', { name: 'Add loan' }).click()
   await page.getByLabel('Loan name').fill('Bike loan')
-  await page.getByLabel('Original amount').fill('60000')
+  await page.getByLabel('Outstanding amount').fill('60000')
   await page.getByLabel('Monthly EMI').fill('5000')
   await page.getByRole('button', { name: 'Save loan' }).click()
   await expect(page.getByText('Loan added.')).toBeVisible()
