@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { cardBillsDue, type CardPurchase } from '../src/domain/cardPurchase'
-import { billDateFor, statementMovements, withCardStatements, type StatementUpload } from '../src/domain/statements'
+import { billDateFor, cardBillNotes, cardBillProblems, statementMovements, withCardStatements, type StatementUpload } from '../src/domain/statements'
 
 const user = '11111111-1111-1111-1111-111111111111'
 const other = '22222222-2222-2222-2222-222222222222'
@@ -176,5 +176,29 @@ describe('the same rules on the ledger screen', () => {
   it('works out the bill date from the card cycle', () => {
     expect(billDateFor('2030-02-28', { billingDay: 8, dueDay: 28 })).toBe('2030-02-08')
     expect(billDateFor('2030-01-05', { billingDay: 18, dueDay: 5 })).toBe('2029-12-18')
+  })
+})
+
+describe('typing the total of a card bill', () => {
+  const buy = (id: string, amount: string, dueDate: string): CardPurchase => ({ id, cardId: card, amount, paymentMethod: 'credit_card', purchaseDate: dueDate, billingDate: dueDate, dueDate, status: 'pending' })
+  const notes = (amountDue: string, purchases: CardPurchase[]) => cardBillNotes({ cardId: card, month: '2030-02-01', amountDue, purchases, cardPayments: [], money: (value) => `Rs ${value}` })
+
+  it('says what the due becomes, and what is already entered', () => {
+    expect(notes('250.00', [])).toEqual(['Card bill due for February 2030 becomes Rs 250.00.'])
+    expect(notes('250.00', [buy('p1', '100.00', '2030-02-28')])).toEqual(['Card bill due for February 2030 becomes Rs 250.00. Rs 100.00 of it is already entered as purchases, so it is not counted again.'])
+  })
+
+  it('says when the purchases are more than the total', () => {
+    expect(notes('60.00', [buy('p1', '100.00', '2030-02-28')])).toEqual(['Purchases already entered for this bill add up to Rs 100.00, which is more than this total. The higher figure stays as the Card bill due.'])
+  })
+
+  it('mentions an earlier bill that is still unpaid', () => {
+    expect(notes('250.00', [buy('p1', '40.00', '2030-01-28')])[1]).toMatch(/^Rs 40\.00 from earlier bills on this card is still unpaid here\./)
+  })
+
+  it('needs a total and a due date in the month on screen', () => {
+    expect(cardBillProblems({ amount: '250.00', dueDate: '2030-02-26', month: '2030-02-01' })).toEqual([])
+    expect(cardBillProblems({ amount: null, dueDate: '', month: '2030-02-01' })).toEqual(['Enter the total due, such as 25000.', 'Enter the due date.'])
+    expect(cardBillProblems({ amount: '250.00', dueDate: '2030-03-01', month: '2030-02-01' })).toEqual(['Choose a due date in February 2030. For another month’s bill, open that month first.'])
   })
 })

@@ -1,8 +1,9 @@
 import type { AccountMovement } from './monthCards'
 import { monthEnd } from './monthCards'
-import type { CardPurchase } from './cardPurchase'
-import { cardCycle } from './cardPurchase'
+import type { CardPayment, CardPurchase } from './cardPurchase'
+import { cardCycle, cardPurchaseBalances } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
+import { monthLabel } from '../lib/format'
 
 /** Figures saved from an uploaded card or account statement. Loan statements update the loan itself. */
 export type StatementUpload = {
@@ -39,6 +40,29 @@ export function withCardStatements(expenses: CardPurchase[], uploads: StatementU
     purchases.push({ id: `statement-${bill.id}`, cardId: bill.cardId, amount: formatPaise(missing), paymentMethod: 'credit_card', purchaseDate: bill.statementDate, billingDate: bill.statementDate, dueDate: bill.dueDate, status: 'pending' })
   }
   return purchases
+}
+
+/** What saving a card bill's total will do, in the words shown before it is saved. `month` is the month it is due in. */
+export function cardBillNotes({ cardId, month, amountDue, purchases, cardPayments, money }: { cardId: string; month: string; amountDue: string; purchases: CardPurchase[]; cardPayments: CardPayment[]; money: (value: string) => string }): string[] {
+  const paise = (value: bigint) => money(formatPaise(value))
+  const already = billedInMonth(purchases, cardId, month.slice(0, 7))
+  const notes = [already > parsePaise(amountDue)
+    ? `Purchases already entered for this bill add up to ${paise(already)}, which is more than this total. The higher figure stays as the Card bill due.`
+    : `Card bill due for ${monthLabel(month)} becomes ${money(amountDue)}.${already > 0n ? ` ${paise(already)} of it is already entered as purchases, so it is not counted again.` : ''}`]
+  const balances = cardPurchaseBalances(purchases, cardPayments)
+  const earlier = purchases.reduce((sum, expense) => expense.cardId === cardId && dueOf(expense) < month ? sum + (balances.get(expense.id) ?? 0n) : sum, 0n)
+  if (earlier > 0n) notes.push(`${paise(earlier)} from earlier bills on this card is still unpaid here. If you have paid it, add the Card bill payment. If this bill includes it, it is counted in both months until then.`)
+  return notes
+}
+
+/** What stops a typed card bill from being saved. `amount` is null when it cannot be read. */
+export function cardBillProblems({ amount, dueDate, month }: { amount: string | null; dueDate: string; month: string }): string[] {
+  const problems: string[] = []
+  if (!amount) problems.push('Enter the total due, such as 25000.')
+  if (!dueDate) problems.push('Enter the due date.')
+  // A bill is kept by the month it is due in, so another month would add a second bill instead of changing this one.
+  else if (dueDate.slice(0, 7) !== month.slice(0, 7)) problems.push(`Choose a due date in ${monthLabel(month)}. For another month’s bill, open that month first.`)
+  return problems
 }
 
 /** What the saved entries already explain on an account in a month, in paise. */

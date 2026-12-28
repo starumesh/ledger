@@ -107,7 +107,8 @@ details[open] > :not(summary) { animation: reveal .2s ease-out; }
 
 /* Changing screens. The bars stay put while what is under them slides. */
 .topbar { view-transition-name: topbar; }
-.main { view-transition-name: screen; }
+/* Only while sliding: the name puts the screen on a layer of its own, and its pop-ups would then open under the bars. */
+:root[data-slide] .main { view-transition-name: screen; }
 ::view-transition { pointer-events: none; }
 ::view-transition-group(screen), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 ::view-transition-old(root) { display: none; }
@@ -306,13 +307,14 @@ code { font-size: 13px; }
 .deck-card header div { display: grid; flex: 1; min-width: 0; }
 .deck-card header strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .deck-card header span, .deck-card dt, .deck-main > span { color: var(--deck-muted); font-size: 13.5px; }
-.deck-card header button { min-height: 32px; padding: 0 11px; color: #fff; background: rgba(255, 255, 255, .13); border: 0; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.deck-card header button:hover { background: rgba(255, 255, 255, .22); }
+.deck-card header button, .deck-bill { min-height: 32px; padding: 0 11px; color: #fff; background: rgba(255, 255, 255, .13); border: 0; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.deck-card header button:hover, .deck-bill:hover { background: rgba(255, 255, 255, .22); }
 .deck-card :focus-visible { outline-color: #fff; }
 .deck-card header .deck-info { display: grid; place-items: center; width: 32px; padding: 0; }
 .deck-main { display: grid; margin: auto 0; padding: 14px 0; }
 .deck-main b { font-size: 28px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
 .deck-main em { color: #fff; font-size: 13.5px; font-style: normal; }
+.deck-bill { justify-self: start; margin-top: 10px; }
 .deck-main .is-late { justify-self: start; margin-top: 3px; padding: 1px 8px; color: #6d211f; background: #f8dcd9; border-radius: 6px; font-weight: 600; }
 .deck-card dl { display: flex; justify-content: space-between; gap: 14px; margin: 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .18); }
 .deck-card dd { margin: 1px 0 0; font-weight: 600; }

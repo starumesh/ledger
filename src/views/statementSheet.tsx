@@ -3,11 +3,11 @@ import { plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { leaveRef } from '../components/leaving'
-import { cardPurchaseBalances, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
+import type { CardPayment, CardPurchase } from '../domain/cardPurchase'
 import type { AccountMovement } from '../domain/monthCards'
 import { monthEnd } from '../domain/monthCards'
 import { formatPaise, parsePaise } from '../domain/money'
-import { accountTotals, billDateFor, billedInMonth, type StatementUpload } from '../domain/statements'
+import { accountTotals, billDateFor, cardBillNotes, type StatementUpload } from '../domain/statements'
 import { readAccountStatement, readCardStatement, readLoanStatement, type StatementKind, type TextLine } from '../domain/statementText'
 import { currentMonthStart, formatDate, monthLabel, parseNonNegativeAmount, parsePositiveAmount, shiftMonth, todayIso } from '../lib/format'
 import { PdfPasswordError, readPdfLines } from '../services/pdfText'
@@ -52,12 +52,31 @@ function readFigures(kind: StatementKind, lines: TextLine[]): { figures: Figures
   return severalMonths ? { figures: EMPTY, severalMonths } : { figures: { ...EMPTY, ...totals, month: month && `${month}-01` }, severalMonths }
 }
 
-const amountOf = (text: string, zero = false) => {
+export const amountOf = (text: string, zero = false) => {
   const plain = text.replace(/[,\s₹]/g, '')
   return plain ? (zero ? parseNonNegativeAmount(plain) : parsePositiveAmount(plain)) : null
 }
 
 export type SavedStatement = { text: string; month: string; undo?: () => Promise<void> }
+
+type CardUpload = Extract<StatementUpload, { kind: 'card' }>
+
+/** Saves the total of a card's bill in place of `previous`, the one saved for that month before. */
+export async function saveCardBill(card: CardRow, bill: Pick<CardUpload, 'dueDate' | 'amountDue' | 'outstanding'> & { statementDate: string }, previous: StatementUpload | undefined): Promise<SavedStatement> {
+  const month = `${bill.dueDate.slice(0, 7)}-01`
+  const statementDate = bill.statementDate && bill.statementDate <= bill.dueDate ? bill.statementDate : billDateFor(bill.dueDate, card)
+  await api.saveStatementUpload({ ...bill, kind: 'card', cardId: card.id, statementDate })
+  return {
+    text: `Card bill due ${previous ? 'updated' : 'added'} for ${card.name}.`, month,
+    undo: () => undoUpload((upload) => upload.kind === 'card' && upload.cardId === card.id && upload.month === month, previous),
+  }
+}
+
+async function undoUpload(isIt: (upload: StatementUpload) => boolean, previous: StatementUpload | undefined): Promise<void> {
+  if (previous) return api.saveStatementUpload(previous)
+  const added = (await api.listStatementUploads())?.find(isIt)
+  if (added) await api.deleteStatementUpload(added.id)
+}
 
 export function StatementSheet({ cards, loans, accounts, uploads, entered, currency, money, onClose, onSaved }: {
   cards: CardRow[]
@@ -159,12 +178,7 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
     if (kind === 'card') {
       const due = amountOf(figures.amountDue)
       if (!due) return []
-      const already = billedInMonth(entered.purchases, entityId, target.slice(0, 7))
-      if (already > parsePaise(due)) notes.push(`Purchases already entered for this bill add up to ${paise(already)}, which is more than the statement. The higher figure stays as the Card bill due.`)
-      else notes.push(`Card bill due for ${month} becomes ${money(due)}.${already > 0n ? ` ${paise(already)} of it is already entered as purchases, so it is not counted again.` : ''}`)
-      const balances = cardPurchaseBalances(entered.purchases, entered.cardPayments)
-      const earlier = entered.purchases.reduce((sum, expense) => expense.cardId === entityId && (expense.dueDate ?? expense.billingDate) < target ? sum + (balances.get(expense.id) ?? 0n) : sum, 0n)
-      if (earlier > 0n) notes.push(`${paise(earlier)} from earlier bills on this card is still unpaid here. If you have paid it, add the Card bill payment. If this statement includes it, it is counted in both months until then.`)
+      notes.push(...cardBillNotes({ cardId: entityId, month: target, amountDue: due, purchases: entered.purchases, cardPayments: entered.cardPayments, money }))
     } else if (kind === 'account') {
       const account = accounts.find((item) => item.id === entityId)
       const spent = amountOf(figures.spent, true)
@@ -199,22 +213,14 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
   }
 
   const save = async (): Promise<SavedStatement> => {
-    const restore = previous
-    const undo = async () => {
-      if (restore) return api.saveStatementUpload(restore)
-      const added = (await api.listStatementUploads())?.find((upload) => upload.month === target && (upload.kind === 'card' ? upload.cardId : upload.accountId) === entityId)
-      if (added) await api.deleteStatementUpload(added.id)
-    }
     const outstanding = amountOf(figures.outstanding, true)
     if (kind === 'card') {
       const card = cards.find((item) => item.id === entityId)!
-      const statementDate = figures.statementDate && figures.statementDate <= figures.dueDate ? figures.statementDate : billDateFor(figures.dueDate, card)
-      await api.saveStatementUpload({ kind, cardId: entityId, statementDate, dueDate: figures.dueDate, amountDue: amountOf(figures.amountDue)!, outstanding })
-      return { text: `Card bill due added for ${entityName}.`, month: target, undo }
+      return saveCardBill(card, { statementDate: figures.statementDate, dueDate: figures.dueDate, amountDue: amountOf(figures.amountDue)!, outstanding }, previous)
     }
     if (kind === 'account') {
       await api.saveStatementUpload({ kind, accountId: entityId, month: figures.month, spent: amountOf(figures.spent, true)!, received: amountOf(figures.received, true)! })
-      return { text: `Statement added for ${entityName}.`, month: target, undo }
+      return { text: `Statement added for ${entityName}.`, month: target, undo: () => undoUpload((upload) => upload.kind === 'account' && upload.accountId === entityId && upload.month === target, previous) }
     }
     const today = todayIso()
     const statementDate = figures.statementDate && figures.statementDate <= today ? figures.statementDate : today
