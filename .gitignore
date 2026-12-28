@@ -12,5 +12,6 @@ test-results
 playwright-report
 supabase/.temp
 supabase/.branches
-# Design notes from a local development plugin
+# Design notes and the task list, kept only on the computer they are written on
 docs/superpowers/
+TASKS.md
