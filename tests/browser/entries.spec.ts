@@ -39,7 +39,7 @@ test('income received goes into the account', async ({ page }) => {
 test('a loan EMI is paid from the entry form', async ({ page }) => {
   await openLedger(page)
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
-  await openSection(page, 'Cards, people / vendors & loans')
+  await openSection(page, 'Credit cards, people / vendors & loans')
   await page.getByRole('button', { name: 'Add loan' }).click()
   await page.getByLabel('Loan name').fill('Bike loan')
   await page.getByLabel('Outstanding amount').fill('60000')
@@ -55,7 +55,7 @@ test('a loan EMI is paid from the entry form', async ({ page }) => {
 
   // The money left the bank, so deleting the loan does not give it back.
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
-  await openSection(page, 'Cards, people / vendors & loans')
+  await openSection(page, 'Credit cards, people / vendors & loans')
   const loan = page.getByRole('row').filter({ hasText: 'Bike loan' })
   await expect(loan).toContainText('12%')
   await loan.getByRole('button', { name: 'Delete loan' }).click()

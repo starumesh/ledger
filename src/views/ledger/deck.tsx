@@ -4,6 +4,7 @@ import { accountMonth, cardMonth, loanMonth, type AccountMonth, type CardMonth, 
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import { parsePaise } from '../../domain/money'
 import { statementMovements, type BillStage } from '../../domain/statements'
+import { accountType, overdraftUse } from '../../domain/accounts'
 import { dueHint, formatDate, todayIso } from '../../lib/format'
 import type { Account, CardRow, LoanRow } from '../../services/repository'
 import type { LedgerData } from '../../services/screens'
@@ -54,20 +55,23 @@ export function LoanFace({ loan, figures, money, onEntries }: { loan: LoanRow; f
   )
 }
 
-const ACCOUNT_KINDS: Record<Account['kind'], string> = { bank: 'Bank account', cash: 'Cash', upi: 'UPI' }
-
 export function AccountFace({ account, figures, balanceOn, money, onEntries }: { account: Account; figures: AccountMonth; balanceOn: string; money: (value: bigint) => string; onEntries: () => void }) {
+  const type = accountType(account.kind)
+  const overdraft = account.kind === 'overdraft' && figures.balance !== null ? overdraftUse(figures.balance, account.overdraftLimit ? parsePaise(account.overdraftLimit) : null) : null
   return (
     <>
-      <header><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} /><div><strong>{account.name}</strong><span>{ACCOUNT_KINDS[account.kind]}<Digits of={account} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{type.label}<Digits of={account} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main">
         <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
         <b>{figures.balance === null ? '—' : <Counting paise={figures.balance} show={money} />}</b>
         {figures.balance === null && <em>Opened on {formatDate(account.openingOn)}</em>}
+        {overdraft && <em>You owe {money(overdraft.owed)}{overdraft.left !== null && `, ${money(overdraft.left)} of the limit left`}</em>}
       </div>
       <dl>
         <div><dt>Spent</dt><dd>{money(figures.spent)}</dd></div>
         <div><dt>Received</dt><dd>{money(figures.received)}</dd></div>
+        {figures.movedIn > 0n && <div><dt>Moved in</dt><dd>{money(figures.movedIn)}</dd></div>}
+        {figures.movedOut > 0n && <div><dt>Moved out</dt><dd>{money(figures.movedOut)}</dd></div>}
         {figures.lent > 0n && <div><dt>Lent</dt><dd>{money(figures.lent)}</dd></div>}
       </dl>
     </>

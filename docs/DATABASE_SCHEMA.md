@@ -173,6 +173,12 @@ The screen chooses a start and end date:
 
 `period_report` and `period_series` use the same window function as the month dashboard.
 
+## Accounts and transfers
+
+- `financial_accounts.kind` is `bank` (shown as Savings), `overdraft`, `pocket`, `wallet`, `cash` or `upi`. `upi` is only kept for accounts that already have it.
+- An overdraft can have a negative `opening_balance`. `overdraft_limit` is only shown. It never counts as money.
+- `account_transfers` holds money moved between two accounts of one person. It changes what each account holds, and is neither spending nor income. `cash_position_base`, `account_statement_gaps`, `account_activity` and `family_account_balance` all count it, as `accountMovements` does in the app.
+
 ## Row level security
 
 RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `account_approvals` lists every account, whether it is approved, and when it first was, and every other table also requires approval. `family_links`, `family_payments`, `account_approvals`, and `account_admins` have no grants and are reached only through functions. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.

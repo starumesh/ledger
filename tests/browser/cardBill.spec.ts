@@ -4,13 +4,13 @@ import { entry, goTo, openLedger, openSection } from './person'
 test('a card bill is typed on the card, edited and undone', async ({ page }) => {
   await openLedger(page)
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
-  await openSection(page, 'Cards, people / vendors & loans')
-  await page.getByRole('button', { name: 'Add card' }).click()
+  await openSection(page, 'Credit cards, people / vendors & loans')
+  await page.getByRole('button', { name: 'Add credit card' }).click()
   await page.getByLabel('Card name').fill('Travel card')
   // Billed on the 1st and due on the 28th, so this month's bill is always out and next month's never is.
   await page.getByLabel('Due day').fill('28')
   await page.getByRole('button', { name: 'Save card' }).click()
-  await expect(page.getByText('Card added.')).toBeVisible()
+  await expect(page.getByText('Credit card added.')).toBeVisible()
   await goTo(page, 'Ledger')
 
   const card = page.locator('.deck-card').filter({ hasText: 'Travel card' })

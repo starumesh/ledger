@@ -51,7 +51,7 @@ test('someone deletes their account and everything in it', async ({ page }) => {
   const username = await openLedger(page)
   await addEntry(page, { type: 'Rent', amount: '15000', notes: day(0), status: 'paid' })
   await page.goto('/#/settings')
-  await openSection(page, 'Cards, people / vendors & loans')
+  await openSection(page, 'Credit cards, people / vendors & loans')
   await page.getByRole('button', { name: 'Add loan' }).click()
   await page.getByLabel('Loan name').fill('Bike loan')
   await page.getByLabel('Outstanding amount').fill('60000')

@@ -1,5 +1,5 @@
 import type { AccountMovement } from './monthCards'
-import { monthEnd } from './monthCards'
+import { cameIn, monthEnd } from './monthCards'
 import type { CardPayment, CardPurchase } from './cardPurchase'
 import { cardCycle, cardPurchaseBalances, purchaseDateOf } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
@@ -99,7 +99,7 @@ export function accountTotals(movements: AccountMovement[], account: { id: strin
   const totals = { spent: 0n, received: 0n }
   for (const movement of movements) {
     if (movement.accountId !== account.id || movement.date < account.openingOn || !movement.date.startsWith(monthKey)) continue
-    totals[movement.kind === 'received' ? 'received' : 'spent'] += parsePaise(movement.amount)
+    totals[cameIn(movement) ? 'received' : 'spent'] += parsePaise(movement.amount)
   }
   return totals
 }

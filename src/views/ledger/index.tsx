@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { plainError } from '../../services/errors'
+import { usualAccount } from '../../domain/accounts'
 import { emptyDraft } from '../../domain/ledger'
 import { closingShown, nextClosing, type Closing } from '../../domain/closing'
 import type { CardPurchase } from '../../domain/cardPurchase'
@@ -184,7 +185,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     setUploading(false)
     if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
     const card = cards.find((item) => item.id === reminder.cardId)
-    openEntry({ draft: { ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.id ?? '', bank: card?.bank ?? '', account: accounts.find((account) => account.enabled)?.id ?? '' }, editing: null })
+    openEntry({ draft: { ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.id ?? '', bank: card?.bank ?? '', account: usualAccount(accounts)?.id ?? '' }, editing: null })
   }
   // A reminder picked under the bell on another screen waits here until the cards and accounts are in.
   useEffect(() => {
@@ -210,6 +211,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       else if (line.key.startsWith('income-')) await api.deleteIncome(id)
       else if (line.key.startsWith('receivable-')) await api.deleteReceivable(id)
       else if (line.key.startsWith('card-pay-')) await api.deleteCardPayment(id)
+      else if (line.key.startsWith('transfer-')) await api.deleteTransfer(id)
       void load()
     } catch (err) {
       setError(plainError(err, 'Could not delete the entry.'))

@@ -1,5 +1,6 @@
 import { readLaunchScreen, type LaunchScreen } from '../../domain/launch'
 import { mapSupabaseError } from '../errors'
+import type { AccountKind } from '../../domain/accounts'
 import { db } from './client'
 import { getProfile } from './account'
 
@@ -8,11 +9,13 @@ export type Category = { id: string; name: string; kind: 'income' | 'expense'; e
 export type Account = {
   id: string
   name: string
-  kind: 'cash' | 'bank' | 'upi'
+  kind: AccountKind
   openingBalance: string
   openingOn: string
   enabled: boolean
   lastFour?: string | null
+  /** How far below zero an overdraft may go. Null when that is not known. */
+  overdraftLimit?: string | null
 }
 
 /** Which parts of the screens show, plus the launch screen, which is kept with them. */
@@ -63,6 +66,7 @@ export const toAccount = (row: any): Account => ({
   openingOn: row.opening_on,
   enabled: row.enabled,
   lastFour: row.last_four,
+  overdraftLimit: row.overdraft_limit == null ? null : String(row.overdraft_limit),
 })
 
 export async function listAccounts(): Promise<Account[]> {
@@ -72,7 +76,7 @@ export async function listAccounts(): Promise<Account[]> {
   return (data ?? []).map(toAccount)
 }
 
-export async function saveAccount(input: { id?: string; name: string; kind: Account['kind']; openingBalance: string; openingOn: string; enabled: boolean; /** Left as it is when undefined. */ lastFour?: string | null }): Promise<void> {
+export async function saveAccount(input: { id?: string; name: string; kind: Account['kind']; openingBalance: string; openingOn: string; enabled: boolean; /** Left as it is when undefined. */ lastFour?: string | null; /** Left as it is when undefined. */ overdraftLimit?: string | null }): Promise<void> {
   const payload = {
     name: input.name.trim(),
     kind: input.kind,
@@ -80,6 +84,7 @@ export async function saveAccount(input: { id?: string; name: string; kind: Acco
     opening_on: input.openingOn,
     enabled: input.enabled,
     ...(input.lastFour === undefined ? {} : { last_four: input.lastFour }),
+    ...(input.overdraftLimit === undefined ? {} : { overdraft_limit: input.overdraftLimit }),
   }
   const query = input.id
     ? db().from('financial_accounts').update(payload).eq('id', input.id)
@@ -97,6 +102,17 @@ export async function canStoreLastFour(): Promise<boolean> {
   if (error) console.warn('The last 4 digits cannot be stored:', error)
   hasLastFour = !error
   return hasLastFour
+}
+
+let hasAccountTypes = false
+
+/** Whether overdrafts, pockets and wallets can be stored yet. Until then they are not offered. */
+export async function canStoreAccountTypes(): Promise<boolean> {
+  if (hasAccountTypes) return true
+  const { error } = await db().from('financial_accounts').select('overdraft_limit').limit(1)
+  if (error) console.warn('The newer kinds of account cannot be stored:', error)
+  hasAccountTypes = !error
+  return hasAccountTypes
 }
 
 export async function deleteAccount(id: string): Promise<void> {

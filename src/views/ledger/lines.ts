@@ -7,7 +7,7 @@ import { formatDate, todayIso } from '../../lib/format'
 import type { IncomeRow } from '../../services/repository'
 import type { LedgerData } from '../../services/screens'
 
-export type EditTarget = { table: 'expense' | 'income' | 'receivable'; id: string; amountPaid: string } | { table: 'card-payment'; id: string }
+export type EditTarget = { table: 'expense' | 'income' | 'receivable'; id: string; amountPaid: string } | { table: 'card-payment' | 'transfer'; id: string }
 
 export type Line = {
   key: string
@@ -21,6 +21,8 @@ export type Line = {
   status: string
   sortAt: string
   positive: boolean
+  /** Set on money moved between accounts, which is neither in nor out. */
+  moved?: boolean
   edit: EditTarget | null
   locked: string | null
   draft: EntryDraft
@@ -279,6 +281,27 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       edit: { table: 'card-payment', id: payment.id },
       locked: null,
       draft: paymentDraft,
+    })
+  }
+  for (const transfer of data.transfers ?? []) {
+    if (!within(transfer.movedOn)) continue
+    const transferDraft = { ...emptyDraft('Transfer', transfer.movedOn), amount: transfer.amount, account: transfer.from, toAccount: transfer.to, notes: transfer.notes }
+    lines.push({
+      key: `transfer-${transfer.id}`,
+      type: 'Transfer',
+      description: [transfer.notes, `Moved on ${formatDate(transfer.movedOn)}`].filter(Boolean).join(' · '),
+      person: '',
+      who: `${called(accounts, transfer.from)} to ${called(accounts, transfer.to)}`,
+      amount: transfer.amount,
+      bill: '',
+      due: '',
+      status: 'recorded',
+      sortAt: transfer.updatedAt,
+      positive: false,
+      moved: true,
+      edit: { table: 'transfer', id: transfer.id },
+      locked: null,
+      draft: transferDraft,
     })
   }
   return lines

@@ -52,6 +52,8 @@ const PATHS = {
   statement: <path d="M6 3.5h8l4 4v13H6v-17Zm8 0v4h4M12 17.5v-6m-2.5 2.5 2.5-2.5 2.5 2.5" />,
   download: <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4.5 19.5h15" />,
   target: <path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 4h.01" />,
+  wallet: <path d="M4 7.5V18a1.5 1.5 0 0 0 1.5 1.5h14V8.5h-14A1.5 1.5 0 0 1 4 7a1.5 1.5 0 0 1 1.5-1.5H17v3M15.5 14h.01" />,
+  transfer: <path d="M5 8.5h13.5M15 5l3.5 3.5L15 12M19 15.5H5.5M9 12l-3.5 3.5L9 19" />,
   plane: <path d="M10.5 13.5 4 11l1.5-1.5 6 .5 4.5-4.5c1-1 2.5-1.5 3.5-1 .5 1 0 2.5-1 3.5L14 12.5l.5 6L13 20l-2.5-6.5Zm0 0L7 17m-2.5-.5 3 3" />,
   gift: <path d="M4.5 9h15v3.5h-15zM6 12.5V20h12v-7.5M12 9v11M12 9S11 4.5 8.5 4.5 7 9 12 9Zm0 0s1-4.5 3.5-4.5S17 9 12 9Z" />,
 } satisfies Record<string, ReactNode>
@@ -97,6 +99,8 @@ export function kindIcon(type: string): IconName {
       return 'card'
     case 'Loan EMI':
       return 'bank'
+    case 'Transfer':
+      return 'transfer'
     case 'Receivable':
     case 'Repayment Received':
       return 'person'

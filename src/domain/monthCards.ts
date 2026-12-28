@@ -12,9 +12,15 @@ export type CardMonth = {
   outstanding: bigint
 }
 
-export type AccountMovement = { accountId: string; kind: 'received' | 'spent' | 'lent'; amount: string; date: string }
+/** Money moved from one account to another, by their ids. */
+export type Transfer = { id: string; from: string; to: string; amount: string; movedOn: string; notes: string; updatedAt: string }
+
+export type AccountMovement = { accountId: string; kind: 'received' | 'spent' | 'lent' | 'moved-in' | 'moved-out'; amount: string; date: string }
 
 type AccountPayment = { accountId: string; amount: string; paymentDate: string }
+
+/** Whether it added to the account. */
+export const cameIn = (movement: Pick<AccountMovement, 'kind'>): boolean => movement.kind === 'received' || movement.kind === 'moved-in'
 
 /** Every saved movement of money into or out of an account. */
 export function accountMovements(saved: {
@@ -25,6 +31,7 @@ export function accountMovements(saved: {
   cardPayments: AccountPayment[]
   loanPayments: AccountPayment[]
   repayments: AccountPayment[]
+  transfers: Transfer[]
 }): AccountMovement[] {
   const cashExpenses = new Set(saved.expenses.filter((expense) => expense.paymentMethod !== 'credit_card').map((expense) => expense.id))
   return [
@@ -32,6 +39,10 @@ export function accountMovements(saved: {
     ...saved.repayments.map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'received', amount: payment.amount, date: payment.paymentDate })),
     ...[...saved.expensePayments.filter((payment) => cashExpenses.has(payment.expenseId)), ...saved.cardPayments, ...saved.loanPayments].map((payment): AccountMovement => ({ accountId: payment.accountId, kind: 'spent', amount: payment.amount, date: payment.paymentDate })),
     ...saved.receivables.map((receivable): AccountMovement => ({ accountId: receivable.accountId, kind: 'lent', amount: receivable.amountLent, date: receivable.dateLent })),
+    ...saved.transfers.flatMap((transfer): AccountMovement[] => [
+      { accountId: transfer.from, kind: 'moved-out', amount: transfer.amount, date: transfer.movedOn },
+      { accountId: transfer.to, kind: 'moved-in', amount: transfer.amount, date: transfer.movedOn },
+    ]),
   ]
 }
 
@@ -39,6 +50,9 @@ export type AccountMonth = {
   spent: bigint
   received: bigint
   lent: bigint
+  /** Moved to and from other accounts of the person. */
+  movedIn: bigint
+  movedOut: bigint
   /** Null when the account opens after the balance date. */
   balance: bigint | null
 }
@@ -87,13 +101,13 @@ export function cardMonth(card: { id: string; billingDay: number; dueDay: number
 /** One account in one month. The balance follows the same rules as cash_position_base in the database. */
 export function accountMonth(account: { id: string; openingBalance: string; openingOn: string }, movements: AccountMovement[], monthKey: string, today: string): AccountMonth {
   const asOf = balanceDate(monthKey, today)
-  const totals = { spent: 0n, received: 0n, lent: 0n }
+  const totals = { spent: 0n, received: 0n, lent: 0n, movedIn: 0n, movedOut: 0n }
   let balance = parsePaise(account.openingBalance)
   for (const movement of movements) {
     if (movement.accountId !== account.id || movement.date < account.openingOn) continue
     const amount = parsePaise(movement.amount)
-    if (movement.date.startsWith(monthKey)) totals[movement.kind] += amount
-    if (movement.date <= asOf) balance += movement.kind === 'received' ? amount : -amount
+    if (movement.date.startsWith(monthKey)) totals[movement.kind === 'moved-in' ? 'movedIn' : movement.kind === 'moved-out' ? 'movedOut' : movement.kind] += amount
+    if (movement.date <= asOf) balance += cameIn(movement) ? amount : -amount
   }
   const dayBeforeOpening = new Date(Date.parse(`${account.openingOn}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
   return { ...totals, balance: asOf < dayBeforeOpening ? null : balance }

@@ -1,5 +1,6 @@
 import { AppError } from '../../services/errors'
 import { resolveType, paidOn, type EntryDraft } from '../../domain/ledger'
+import { usualAccount } from '../../domain/accounts'
 import { canBePlanned } from '../../domain/comingUp'
 import { withDigits } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
@@ -26,10 +27,16 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
   const kind = resolveType(draft.type, draft.flow)
   const name = draft.type.trim()
   if (planId && !canBePlanned(draft.type, draft.flow)) throw new AppError('Something from Coming up can only be added as an expense. Choose another type.')
+  if (editing && (kind === 'Transfer') !== (editing.table === 'transfer')) throw new AppError('A transfer and another kind of entry cannot be turned into each other. Delete this one and add a new one.')
+  if (kind === 'Transfer') {
+    if (date > todayIso()) throw new AppError('The date of a transfer cannot be in the future.')
+    await api.saveTransfer({ id: editing?.id ?? newId, from: draft.account, to: draft.toAccount, amount, movedOn: date, notes: draft.notes })
+    return null
+  }
   if (kind === 'Income' || kind === 'Investment Credit' || kind === 'Refund') {
     const category = await categoryId(draft.category || name, 'income', categories)
     const received = draft.status === 'received' || draft.status === 'paid'
-    const accountId = received ? await ensureAccount(accounts, draft.account) : (draft.account || accounts.find((account) => account.enabled)?.id || null)
+    const accountId = received ? await ensureAccount(accounts, draft.account) : (draft.account || usualAccount(accounts)?.id || null)
     const id = await api.saveIncome({
       id: editing?.table === 'income' ? editing.id : undefined,
       source: draft.source.trim() || name,
@@ -80,7 +87,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
       return null
     }
     const card = cards.find((item) => item.id === draft.card)
-    if (!card) throw new AppError('Choose an existing card. Add cards in Settings.')
+    if (!card) throw new AppError('Choose an existing card. Add credit cards in Settings.')
     if (kind === 'Card Bill Payment') {
       await api.payCardBill(newId, card.id, amount, date, await ensureAccount(accounts, draft.account))
       return null
@@ -131,7 +138,8 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
 
 export async function ensureAccount(accounts: Account[], preferred: string): Promise<string> {
   if (preferred && accounts.some((account) => account.id === preferred)) return preferred
-  if (accounts.find((account) => account.enabled)?.id) return accounts.find((account) => account.enabled)!.id
+  const usual = usualAccount(accounts)
+  if (usual) return usual.id
   throw new AppError('Add an account in Settings before recording a payment.')
 }
 

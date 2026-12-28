@@ -2,7 +2,7 @@ import { paymentsByCard, purchaseDateOf, type CardPayment, type CardPurchase } f
 import { INVESTED_NAMES, RETURN_NAMES, investedPayments, investmentEntries, type EntryLinks, type InvestedPayment, type Investment, type InvestmentEntry, type InvestmentMovement } from '../domain/investments'
 import type { Numbered } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
-import { accountMovements, type AccountMovement } from '../domain/monthCards'
+import { accountMovements, type AccountMovement, type Transfer } from '../domain/monthCards'
 import type { RecurringMarks } from '../domain/recurring'
 import { REMINDER_DAYS, addDays, type UnpaidEmi } from '../domain/reminders'
 import type { StatementUpload } from '../domain/statements'
@@ -45,6 +45,8 @@ export type LedgerData = {
   billPayments: BillPayment[]
   /** Money in and out of the accounts, which can be added up for each month. */
   movements: AccountMovement[]
+  /** At least those of the month. Null while they cannot be stored yet. */
+  transfers: Transfer[] | null
   emis: EmiTrackerRow[]
   unpaidEmis: UnpaidEmi[]
   /** At least those of the month, and those not fully repaid. */
@@ -107,6 +109,7 @@ export async function loadLedger(month: string): Promise<LedgerData> {
     cardPayments: toCardPayments(data.card_activity),
     billPayments: data.card_payments.map((row: Row): BillPayment => ({ id: row.id, cardId: row.card_id, accountId: row.account_id, amount: String(row.amount), paymentDate: row.payment_date, updatedAt: row.updated_at, statementDate: row.statement_date, dueDate: row.due_date })),
     movements: toMovements(data.account_activity),
+    transfers: data.transfers?.map(api.toTransfer) ?? null,
     emis: data.emis,
     unpaidEmis: api.toUnpaidEmis(data.unpaid.emis, data.unpaid.loans),
     receivables: api.newestFirst(data.receivables as Row[], (row) => row.date_lent).map(api.toReceivable),
@@ -138,7 +141,7 @@ async function loadInvestments(): Promise<{ investments: Investment[]; links: En
 }
 
 async function loadWholeLedger(month: string, through: string): Promise<LedgerData> {
-  const [report, expenses, income, emis, receivables, cards, loans, categories, accounts, statements, payments, people, opening, expensePayments, loanPayments, repayments, widgets, uploads, held, marks, unpaidEmis, addedBy] = await Promise.all([
+  const [report, expenses, income, emis, receivables, cards, loans, categories, accounts, statements, payments, people, opening, expensePayments, loanPayments, repayments, widgets, uploads, held, marks, unpaidEmis, addedBy, transfers] = await Promise.all([
     api.monthReport(month),
     api.listExpenses(),
     api.listIncome(),
@@ -161,16 +164,17 @@ async function loadWholeLedger(month: string, through: string): Promise<LedgerDa
     api.listRecurringMarks(),
     api.listUnpaidEmis(through),
     listAddedBy(),
+    api.listTransfers(),
   ])
   return {
-    report, expenses, income, emis, unpaidEmis, receivables, cards, loans, accounts, categories, people, opening, widgets, uploads, marks, addedBy,
+    report, expenses, income, emis, unpaidEmis, receivables, cards, loans, accounts, categories, people, opening, widgets, uploads, marks, addedBy, transfers,
     purchases: expenses.filter((expense) => expense.paymentMethod === 'credit_card'),
     cardPayments: paymentsByCard(statements, payments),
     billPayments: payments.flatMap((payment) => {
       const statement = statements.find((item) => item.id === payment.statementId)
       return payment.paymentDate.startsWith(month.slice(0, 7)) && statement ? [{ ...payment, cardId: statement.cardId, statementDate: statement.statementDate, dueDate: statement.dueDate }] : []
     }),
-    movements: accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments }),
+    movements: accountMovements({ expenses, income, receivables, expensePayments, cardPayments: payments, loanPayments, repayments, transfers: transfers ?? [] }),
     receivableNames: receivables.map((receivable) => receivable.personName),
     investments: held?.investments ?? null,
     links: held?.links,
@@ -195,10 +199,10 @@ export type AccountActivity = Pick<LedgerData, 'accounts' | 'movements' | 'uploa
 export async function loadAccountActivity(): Promise<AccountActivity> {
   const data = await ask('balance_activity', { p_today: todayIso() })
   if (data) return { accounts: data.accounts.map(api.toAccount), movements: toMovements(data.account_activity), uploads: data.uploads.map(api.toStatementUpload) }
-  const [accounts, expenses, income, expensePayments, receivables, cardPayments, loanPayments, repayments, uploads] = await Promise.all([
-    api.listAccounts(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listReceivables(), api.listStatementPayments(), api.listLoanPayments(), api.listReceivableRepayments(), api.listStatementUploads(),
+  const [accounts, expenses, income, expensePayments, receivables, cardPayments, loanPayments, repayments, uploads, transfers] = await Promise.all([
+    api.listAccounts(), api.listExpenses(), api.listIncome(), api.listExpensePayments(), api.listReceivables(), api.listStatementPayments(), api.listLoanPayments(), api.listReceivableRepayments(), api.listStatementUploads(), api.listTransfers(),
   ])
-  return { accounts, uploads, movements: accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments }) }
+  return { accounts, uploads, movements: accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments, transfers: transfers ?? [] }) }
 }
 
 const NO_LINKS: EntryLinks = { expenses: new Map(), income: new Map() }

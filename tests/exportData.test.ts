@@ -13,7 +13,7 @@ const emi = (patch: Partial<ExportSource['installments'][number]>): ExportSource
   emiAmount: '13500.00', closingPrincipal: '0', amountPaid: '0', paymentDate: null, status: 'upcoming', isOverdue: false, ...patch,
 })
 const source = (patch: Partial<ExportSource>): ExportSource => ({
-  expenses: [], income: [], installments: [], receivables: [], repayments: [], statements: [], cardPayments: [], uploads: [], movements: [],
+  expenses: [], income: [], installments: [], receivables: [], repayments: [], statements: [], cardPayments: [], uploads: [], movements: [], transfers: [],
   accounts: [{ id: 'a1', name: 'Salary account', openingOn: '2026-01-01' }], cards: [{ id: 'c1', name: 'Travel card' }], ...patch,
 })
 
@@ -65,6 +65,11 @@ describe('export rows', () => {
       uploads: [{ kind: 'card', id: 'u1', cardId: 'c1', month: '2027-01-01', statementDate: '2026-12-18', dueDate: '2027-01-05', amountDue: '900.00', outstanding: null, updatedAt: '' }],
     }), ALL, TODAY)
     expect(rows.map((row) => [row.Type, row.Amount, row['Amount settled'], row.Status])).toEqual([['Card expense', '600.00', '0.00', 'pending'], ['Card expense', '500.00', '0.00', 'pending'], ['Card bill, less than its entries', '-200.00', '0.00', 'pending']])
+  })
+
+  it('lists a transfer as neither money in nor out', () => {
+    const rows = exportRows(source({ transfers: [{ id: 't', from: 'a1', to: 'a1', amount: '200.00', movedOn: '2026-12-05', notes: 'Top-up', updatedAt: '' }] }), ALL, TODAY)
+    expect(rows.map((row) => [row.Type, row.Money, row.Amount, row.Account, row.Notes])).toEqual([['Transfer', 'Between accounts', '200.00', 'Salary account to Salary account', 'Top-up']])
   })
 
   it('leaves out later EMIs that are still unpaid', () => {
