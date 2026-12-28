@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Field } from '../components/ui'
 import { Icon, kindIcon } from '../components/icons'
+import { withDigits } from '../domain/lastFour'
 import { investmentKindOf, type Investment } from '../domain/investments'
 import { EXPENSE_KINDS } from '../domain/ledger'
 import { SUBSCRIPTION, changedSchedule, everyLabel, hasEnded, isInvestmentRule, isSubscription, repeatsOn, scheduleError, startSchedule, type Cadence, type RecurringRule, type ScheduleDraft } from '../domain/recurring'
@@ -33,8 +34,8 @@ function SourceSelect({ value, accounts, cards, onChange }: { value: string; acc
   return (
     <select value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">Choose</option>
-      {usable.length > 0 && <optgroup label="Cards">{usable.map((card) => <option key={card.id} value={`card:${card.id}`}>{card.name}</option>)}</optgroup>}
-      {open.length > 0 && <optgroup label="Accounts">{open.map((account) => <option key={account.id} value={`account:${account.id}`}>{account.name}</option>)}</optgroup>}
+      {usable.length > 0 && <optgroup label="Cards">{usable.map((card) => <option key={card.id} value={`card:${card.id}`}>{withDigits(card)}</option>)}</optgroup>}
+      {open.length > 0 && <optgroup label="Accounts">{open.map((account) => <option key={account.id} value={`account:${account.id}`}>{withDigits(account)}</option>)}</optgroup>}
     </select>
   )
 }
@@ -81,7 +82,8 @@ export function RuleCards({ rules, holdings = [], withHolding = false, accounts,
     <div className="settings-record-grid">
       {rules.map((rule) => {
         const name = rule.notes || (withHolding && holdings.find((holding) => holding.id === rule.investmentId)?.name) || rule.name
-        const place = cards.find((card) => card.id === rule.cardId)?.name ?? accounts.find((account) => account.id === rule.accountId)?.name
+        const source = cards.find((card) => card.id === rule.cardId) ?? accounts.find((account) => account.id === rule.accountId)
+        const place = source && withDigits(source)
         const holding = holdings.find((item) => item.id === rule.investmentId)?.name
         const editing = draft?.id === rule.id
         const set = (patch: Partial<RecurringRule & { schedule: ScheduleDraft }>) => setDraft((current) => current && { ...current, ...patch })

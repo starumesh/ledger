@@ -67,13 +67,14 @@ export const entry = (page: Page, name: string) => page.locator('#activity tbody
 /** A date some days from today, as India sees today. */
 export const day = (offset: number) => new Date(Date.now() + 5.5 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10)
 
-export async function addEntry(page: Page, fields: { type: string; amount: string; notes?: string; status?: string; loan?: string }) {
+export async function addEntry(page: Page, fields: { type: string; amount: string; notes?: string; status?: string; loan?: string; card?: string }) {
   await page.getByRole('button', { name: 'Add entry', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Add entry' })
   await sheet.getByLabel('Entry type').fill(fields.type)
   await sheet.getByLabel('Amount').fill(fields.amount)
   if (fields.notes) await sheet.locator('.entry-field-notes input, .entry-field-notes textarea').fill(fields.notes)
   if (fields.loan) await sheet.locator('.entry-field-loan select').selectOption(fields.loan)
+  if (fields.card) await sheet.locator('.entry-field-card select').selectOption(fields.card)
   if (fields.status) await sheet.locator('.entry-field-status select').selectOption(fields.status)
   await sheet.getByRole('button', { name: 'Add entry' }).click()
   await expect(sheet).toBeHidden()

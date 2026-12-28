@@ -12,6 +12,7 @@ export type Account = {
   openingBalance: string
   openingOn: string
   enabled: boolean
+  lastFour?: string | null
 }
 
 /** Which parts of the screens show, plus the launch screen, which is kept with them. */
@@ -61,27 +62,41 @@ export const toAccount = (row: any): Account => ({
   openingBalance: String(row.opening_balance),
   openingOn: row.opening_on,
   enabled: row.enabled,
+  lastFour: row.last_four,
 })
 
 export async function listAccounts(): Promise<Account[]> {
-  const { data, error } = await db().from('financial_accounts').select('id, name, kind, opening_balance, opening_on, enabled').order('name')
+  // Every column, because the last 4 digits are missing until their migration has been applied.
+  const { data, error } = await db().from('financial_accounts').select('*').order('name')
   if (error) throw mapSupabaseError(error)
   return (data ?? []).map(toAccount)
 }
 
-export async function saveAccount(input: { id?: string; name: string; kind: Account['kind']; openingBalance: string; openingOn: string; enabled: boolean }): Promise<void> {
+export async function saveAccount(input: { id?: string; name: string; kind: Account['kind']; openingBalance: string; openingOn: string; enabled: boolean; /** Left as it is when undefined. */ lastFour?: string | null }): Promise<void> {
   const payload = {
     name: input.name.trim(),
     kind: input.kind,
     opening_balance: input.openingBalance,
     opening_on: input.openingOn,
     enabled: input.enabled,
+    ...(input.lastFour === undefined ? {} : { last_four: input.lastFour }),
   }
   const query = input.id
     ? db().from('financial_accounts').update(payload).eq('id', input.id)
     : db().from('financial_accounts').insert(payload)
   const { error } = await query
   if (error) throw mapSupabaseError(error)
+}
+
+let hasLastFour = false
+
+/** Whether the last 4 digits of cards, accounts and loans can be stored yet. Until then their fields are left out. */
+export async function canStoreLastFour(): Promise<boolean> {
+  if (hasLastFour) return true
+  const { error } = await db().from('credit_cards').select('last_four').limit(1)
+  if (error) console.warn('The last 4 digits cannot be stored:', error)
+  hasLastFour = !error
+  return hasLastFour
 }
 
 export async function deleteAccount(id: string): Promise<void> {

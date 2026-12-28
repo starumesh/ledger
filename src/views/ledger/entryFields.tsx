@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { NEW_INVESTMENT, canonicalType, investmentEntry, paidOn, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../../domain/ledger'
+import { withDigits } from '../../domain/lastFour'
 import { cardCycle } from '../../domain/cardPurchase'
 import { Field } from '../../components/ui'
 import { Icon, kindIcon } from '../../components/icons'
@@ -151,16 +152,16 @@ function CardField({ draft, cards, onChange }: {
   cards: CardRow[]
   onChange: (next: EntryDraft) => void
 }) {
-  const selected = cards.find((card) => card.name.toLowerCase() === draft.card.trim().toLowerCase())
+  const selected = cards.find((card) => card.id === draft.card)
   return (
     <Field label="Card">
       <select value={draft.card} onChange={(event) => {
-        const card = cards.find((item) => item.name === event.target.value)
+        const card = cards.find((item) => item.id === event.target.value)
         const cycle = card ? cardCycle(draft.date || todayIso(), card.billingDay, card.dueDay) : { billDate: '', dueDate: '' }
         onChange({ ...draft, card: event.target.value, bank: card?.bank ?? draft.bank, ...cycle })
       }}>
         <option value="">{cards.length ? 'Choose a card' : 'No cards yet'}</option>
-        {cards.map((card) => <option key={card.id} value={card.name}>{card.name}</option>)}
+        {cards.map((card) => <option key={card.id} value={card.id}>{withDigits(card)}</option>)}
       </select>
       {!cards.length && <p className="hint">Add a card in Settings before recording a card entry.</p>}
       {selected && <p className="hint">Bill and due dates use this card’s saved cycle.</p>}
@@ -186,7 +187,7 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   if (field === 'amount') return <Field label="Amount"><div className="amount-input"><i aria-hidden="true">{currency === 'INR' ? '₹' : currency}</i><input inputMode="decimal" placeholder="0.00" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} /></div></Field>
   if (field === 'date') return <Field label="Date"><input type="date" value={draft.date} onChange={(event) => {
     const date = event.target.value
-    const card = canonicalType(draft.type) === 'Card Expense' ? cards.find((item) => item.name.toLowerCase() === draft.card.trim().toLowerCase()) : undefined
+    const card = canonicalType(draft.type) === 'Card Expense' ? cards.find((item) => item.id === draft.card) : undefined
     set({ date, ...(card ? cardCycle(date, card.billingDay, card.dueDay) : {}) })
   }} /></Field>
   if (field === 'dueDate') return <Field label="Due date"><input type="date" value={draft.dueDate} onChange={(event) => set({ dueDate: event.target.value })} /></Field>
@@ -198,9 +199,9 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
       </select>
     </Field>
   )
-  if (field === 'card' && editing?.table === 'card-payment') return <Field label="Card"><input value={draft.card} readOnly /></Field>
+  if (field === 'card' && editing?.table === 'card-payment') return <Field label="Card"><input value={withDigits(cards.find((card) => card.id === draft.card) ?? { name: '' })} readOnly /></Field>
   if (field === 'card') return <CardField draft={draft} cards={cards} onChange={onChange} />
-  if (field === 'loan') return <Field label="Loan"><select value={draft.loan} onChange={(event) => set({ loan: event.target.value, amount: draft.amount || (loans.find((loan) => loan.name === event.target.value)?.emiAmount ?? '') })}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.name}>{loan.name}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
+  if (field === 'loan') return <Field label="Loan"><select value={draft.loan} onChange={(event) => set({ loan: event.target.value, amount: draft.amount || (loans.find((loan) => loan.id === event.target.value)?.emiAmount ?? '') })}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.id}>{withDigits(loan)}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
   if (field === 'person') {
     const names = [...new Set(peopleNames)]
     const required = canonicalType(draft.type) === 'Receivable'
@@ -229,7 +230,7 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
     <Field label="Account">
       <select value={draft.account} onChange={(event) => set({ account: event.target.value })}>
         <option value="">{accounts.some((account) => account.enabled) ? 'Choose an account' : 'No active accounts'}</option>
-        {accounts.filter((account) => account.enabled || account.id === draft.account).map((account) => <option key={account.id} value={account.id}>{account.name}{account.enabled ? '' : ' (disabled)'}</option>)}
+        {accounts.filter((account) => account.enabled || account.id === draft.account).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.enabled ? '' : ' (disabled)'}</option>)}
       </select>
       {!accounts.some((account) => account.enabled) && <p className="hint">Add or enable an account in Settings first.</p>}
     </Field>

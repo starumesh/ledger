@@ -1,4 +1,5 @@
 import { Field } from '../components/ui'
+import { withDigits } from '../domain/lastFour'
 import { INVESTMENT_KINDS, type InvestmentKind } from '../domain/investments'
 import { changedSchedule, everyLabel, nextOnDay, scheduleError, startSchedule, type RecurringRule, type ScheduleDraft } from '../domain/recurring'
 import { formatDate, parsePositiveAmount, todayIso } from '../lib/format'
@@ -93,8 +94,8 @@ export function PaymentFields({ drafts, maturesOn, from, accounts, cards, canCho
         {(draft.adds || draft.rule) && <>
           <ScheduleFields draft={draft.schedule} weekly={draft.rule?.cadence === 'weekly'} canChoose={canChoose} onChange={(patch) => set({ schedule: { ...draft.schedule, ...patch } })} />
           {draft.card
-            ? <Field label="Card"><select value={draft.card} onChange={(event) => set({ card: event.target.value })}>{cards.map((card) => <option key={card.id} value={card.id}>{card.name}</option>)}</select></Field>
-            : <Field label={income ? 'Paid into' : 'Paid from'}><select value={draft.account} onChange={(event) => set({ account: event.target.value })}>{!accounts.some((account) => account.id === draft.account) && <option value={draft.account}>{draft.account ? 'An account you no longer use' : 'Choose'}</option>}{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></Field>}
+            ? <Field label="Card"><select value={draft.card} onChange={(event) => set({ card: event.target.value })}>{cards.map((card) => <option key={card.id} value={card.id}>{withDigits(card)}</option>)}</select></Field>
+            : <Field label={income ? 'Paid into' : 'Paid from'}><select value={draft.account} onChange={(event) => set({ account: event.target.value })}>{!accounts.some((account) => account.id === draft.account) && <option value={draft.account}>{draft.account ? 'An account you no longer use' : 'Choose'}</option>}{accounts.map((account) => <option key={account.id} value={account.id}>{withDigits(account)}</option>)}</select></Field>}
           <Field label="End date (optional)"><input type="date" value={draft.end ?? maturesOn} onChange={(event) => set({ end: event.target.value })} /></Field>
           <p className="hint">{!draft.adds ? 'Nothing new is added while this is off.' : first ? `The first one is for ${formatDate(first)}. Nothing is added after the end date.` : 'Nothing is added after the end date. Entries you have confirmed stay as they are.'}</p>
         </>}

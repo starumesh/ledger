@@ -1,6 +1,7 @@
 import { AppError } from '../../services/errors'
 import { resolveType, paidOn, type EntryDraft } from '../../domain/ledger'
 import { canBePlanned } from '../../domain/comingUp'
+import { withDigits } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
 import type { Investment } from '../../domain/investments'
 import { emiFor } from '../../domain/reminders'
@@ -61,16 +62,16 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
     return null
   }
   if (kind === 'Loan EMI') {
-    const loan = loans.find((item) => item.name.toLowerCase() === draft.loan.toLowerCase())
+    const loan = loans.find((item) => item.id === draft.loan)
     if (!loan) throw new AppError('Choose an existing loan. Add loans in Settings.')
     if (date > todayIso()) throw new AppError('The payment date cannot be in the future.')
     const emi = emiFor(await api.listUnpaidEmis('9999-12-31', loan.id), date)
-    if (!emi) throw new AppError(`${loan.name} has no EMI left to pay.`)
+    if (!emi) throw new AppError(`${withDigits(loan)} has no EMI left to pay.`)
     const left = parsePaise(emi.emiAmount) - parsePaise(emi.amountPaid)
     if (parsePaise(amount) > left) throw new AppError(`The EMI due ${formatDate(emi.dueDate)} has ${formatPaise(left)} left to pay. Enter that amount or less.`)
     const accountId = await ensureAccount(accounts, draft.account)
     const undo = await api.recordEmiPayment(emi, amount, date, accountId)
-    return { text: `${loan.name} EMI due ${formatDate(emi.dueDate)} ${parsePaise(amount) < left ? 'part paid' : 'paid'} from ${accounts.find((account) => account.id === accountId)?.name ?? 'your account'}.`, undo }
+    return { text: `${withDigits(loan)} EMI due ${formatDate(emi.dueDate)} ${parsePaise(amount) < left ? 'part paid' : 'paid'} from ${withDigits(accounts.find((account) => account.id === accountId) ?? { name: 'your account' })}.`, undo }
   }
   if (kind === 'Card Expense' || kind === 'Card Bill Payment') {
     if (kind === 'Card Bill Payment' && editing?.table === 'card-payment') {
@@ -78,7 +79,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
       await api.updateCardPayment(editing.id, amount, date, accountId)
       return null
     }
-    const card = cards.find((item) => item.name.toLowerCase() === draft.card.toLowerCase())
+    const card = cards.find((item) => item.id === draft.card)
     if (!card) throw new AppError('Choose an existing card. Add cards in Settings.')
     if (kind === 'Card Bill Payment') {
       await api.payCardBill(newId, card.id, amount, date, await ensureAccount(accounts, draft.account))

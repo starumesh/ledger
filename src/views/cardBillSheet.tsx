@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
 import { leaveRef } from '../components/leaving'
+import { withDigits } from '../domain/lastFour'
 import type { CardPayment, CardPurchase } from '../domain/cardPurchase'
 import { monthEnd } from '../domain/monthCards'
 import { cardBillNotes, cardBillProblems, type StatementUpload } from '../domain/statements'
@@ -37,8 +38,8 @@ export function CardBillSheet({ card, month, dueDate: usualDueDate, saved, purch
   const notes = amount ? cardBillNotes({ cardId: card.id, month, amountDue: amount, purchases, cardPayments, money }) : []
   return (
     <div className="sheet-back" ref={leaveRef} onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={`${card.name} bill`} onClick={(event) => event.stopPropagation()}>
-        <header className="entry-sheet-heading"><div><h2>{saved ? 'Edit bill' : 'Enter bill'}</h2><p>{card.name}, due in {monthLabel(month)}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={`${withDigits(card)} bill`} onClick={(event) => event.stopPropagation()}>
+        <header className="entry-sheet-heading"><div><h2>{saved ? 'Edit bill' : 'Enter bill'}</h2><p>{withDigits(card)}, due in {monthLabel(month)}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form className="entry-form" noValidate onSubmit={async (event) => {
           event.preventDefault()
           if (busy) return

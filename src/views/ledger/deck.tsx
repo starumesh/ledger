@@ -1,6 +1,7 @@
 import type { CardPurchase } from '../../domain/cardPurchase'
 import { Icon } from '../../components/icons'
 import { accountMonth, cardMonth, loanMonth, type AccountMonth, type CardMonth, type LoanMonth } from '../../domain/monthCards'
+import { withDigits, type Numbered } from '../../domain/lastFour'
 import { parsePaise } from '../../domain/money'
 import { statementMovements } from '../../domain/statements'
 import { dueHint, formatDate, todayIso } from '../../lib/format'
@@ -13,6 +14,9 @@ export type DeckItem =
   | { kind: 'loan'; source: LoanRow; month: LoanMonth }
   | { kind: 'account'; source: Account; month: AccountMonth }
 
+/** Kept off the name, which is cut short when it is long. */
+const Digits = ({ of: { lastFour } }: { of: Numbered }) => lastFour ? <> <b>••{lastFour}</b></> : null
+
 /** `onBill` is left out while a bill's total cannot be stored. */
 export function CreditCardFace({ card, figures, money, hasBill, onEntries, onHealth, onBill }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
@@ -21,7 +25,7 @@ export function CreditCardFace({ card, figures, money, hasBill, onEntries, onHea
     : figures.billed > 0n ? 'Bill paid' : 'No bill due this month'
   return (
     <>
-      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}</span></div><button type="button" className="deck-info" aria-label={`Card health for ${card.name}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
+      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}<Digits of={card} /></span></div><button type="button" className="deck-info" aria-label={`Card health for ${withDigits(card)}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{onBill && <button type="button" className="deck-bill" onClick={onBill}>{hasBill ? 'Edit bill' : 'Enter bill'}</button>}</div>
       <dl>
         <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
@@ -39,7 +43,7 @@ export function LoanFace({ loan, figures, money, onEntries }: { loan: LoanRow; f
     : figures.emi > 0n ? 'EMI paid' : 'No EMI this month'
   return (
     <>
-      <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{loan.lender === loan.name ? 'Loan' : `${loan.lender} loan`}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{loan.lender === loan.name ? 'Loan' : `${loan.lender} loan`}<Digits of={loan} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main"><span>EMI due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em></div>
       <dl>
         <div><dt>Due date</dt><dd>{figures.dueDate ? formatDate(figures.dueDate) : '—'}</dd></div>
@@ -55,7 +59,7 @@ const ACCOUNT_KINDS: Record<Account['kind'], string> = { bank: 'Bank account', c
 export function AccountFace({ account, figures, balanceOn, money, onEntries }: { account: Account; figures: AccountMonth; balanceOn: string; money: (value: bigint) => string; onEntries: () => void }) {
   return (
     <>
-      <header><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} /><div><strong>{account.name}</strong><span>{ACCOUNT_KINDS[account.kind]}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <header><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} /><div><strong>{account.name}</strong><span>{ACCOUNT_KINDS[account.kind]}<Digits of={account} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main">
         <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
         <b>{figures.balance === null ? '—' : <Counting paise={figures.balance} show={money} />}</b>

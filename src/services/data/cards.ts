@@ -7,6 +7,7 @@ export type CardRow = {
   id: string
   name: string
   bank: string
+  lastFour?: string | null
   creditLimit: string
   billingDay: number
   dueDay: number
@@ -27,7 +28,7 @@ function clampCardDay(day: number | null): number {
   return Math.min(day, 31)
 }
 
-export async function saveCard(input: { id?: string; name: string; bank: string; creditLimit: string; billingDay: number | null; dueDay: number | null; enabled: boolean }): Promise<string> {
+export async function saveCard(input: { id?: string; name: string; bank: string; creditLimit: string; billingDay: number | null; dueDay: number | null; enabled: boolean; /** Left as it is when undefined. */ lastFour?: string | null }): Promise<string> {
   const payload = {
     name: input.name.trim(),
     bank: input.bank.trim() || input.name.trim(),
@@ -35,6 +36,7 @@ export async function saveCard(input: { id?: string; name: string; bank: string;
     billing_day: clampCardDay(input.billingDay),
     due_day: clampCardDay(input.dueDay),
     enabled: input.enabled,
+    ...(input.lastFour === undefined ? {} : { last_four: input.lastFour }),
   }
   if (input.id) {
     const { error } = await db().from('credit_cards').update(payload).eq('id', input.id)

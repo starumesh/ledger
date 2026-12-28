@@ -307,6 +307,7 @@ code { font-size: 13px; }
 .deck-card header div { display: grid; flex: 1; min-width: 0; }
 .deck-card header strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .deck-card header span, .deck-card dt, .deck-main > span { color: var(--deck-muted); font-size: 13.5px; }
+.deck-card header span b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .deck-card header button, .deck-bill { min-height: 32px; padding: 0 11px; color: #fff; background: rgba(255, 255, 255, .13); border: 0; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .deck-card header button:hover, .deck-bill:hover { background: rgba(255, 255, 255, .22); }
 .deck-card :focus-visible { outline-color: #fff; }

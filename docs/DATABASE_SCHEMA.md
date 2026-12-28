@@ -30,6 +30,8 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 
 `card_statements`, `card_statement_payments`, and `expense_payments` are extra tables. Statement settlement and partial or late payments cannot be stored honestly without them.
 
+`financial_accounts`, `credit_cards` and `loans` have an optional `last_four`, the last 4 digits of the number, to tell apart two with the same name. A check allows exactly 4 digits, so a whole number cannot be stored. The app hides the field until `20270103090000_last_four_digits.sql` has run.
+
 Composite foreign keys use `(id, user_id)` so a category, account, card, loan, or receivable from another user cannot be referenced. Inserts from a signed-in session force `user_id` to `auth.uid()`.
 
 ## Loan math

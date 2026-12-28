@@ -1,5 +1,6 @@
 import { paymentsByCard, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { INVESTED_NAMES, RETURN_NAMES, investedPayments, investmentEntries, type EntryLinks, type InvestedPayment, type Investment, type InvestmentEntry, type InvestmentMovement } from '../domain/investments'
+import type { Numbered } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
 import { accountMovements, type AccountMovement } from '../domain/monthCards'
 import type { RecurringMarks } from '../domain/recurring'
@@ -176,7 +177,7 @@ async function loadWholeLedger(month: string, through: string): Promise<LedgerDa
   }
 }
 
-export type ReminderData = Pick<LedgerData, 'widgets' | 'purchases' | 'cardPayments' | 'uploads' | 'unpaidEmis'> & { cards: { id: string; name: string }[] }
+export type ReminderData = Pick<LedgerData, 'widgets' | 'purchases' | 'cardPayments' | 'uploads' | 'unpaidEmis'> & { cards: ({ id: string } & Numbered)[] }
 
 export async function loadReminderData(): Promise<ReminderData> {
   const today = todayIso()

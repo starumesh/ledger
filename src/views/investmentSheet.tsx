@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
+import { withDigits } from '../domain/lastFour'
 import { guideFor, type GuideId } from '../domain/guide'
 import { INVESTMENT_KINDS, NAMED_SECTIONS, sameHolding, type HoldingFigures, type Investment, type InvestmentEntry, type InvestmentField, type InvestmentKind } from '../domain/investments'
 import { formatPaise } from '../domain/money'
@@ -264,7 +265,7 @@ export function InvestmentSheet({ kind, section, pot, covered, onGuide, editing,
             {source === 'pay' && <>
               <Field label="Amount paid"><input inputMode="decimal" placeholder={draft.invested || '0.00'} value={pay.amount} onChange={(event) => setPay({ ...pay, amount: event.target.value })} /></Field>
               <Field label="Paid on"><input type="date" max={todayIso()} value={pay.date} onChange={(event) => setPay({ ...pay, date: event.target.value })} /></Field>
-              <Field label="Paid from"><select value={pay.account} onChange={(event) => setPay({ ...pay, account: event.target.value })}>{!accounts.length && <option value="">No accounts yet</option>}{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></Field>
+              <Field label="Paid from"><select value={pay.account} onChange={(event) => setPay({ ...pay, account: event.target.value })}>{!accounts.length && <option value="">No accounts yet</option>}{accounts.map((account) => <option key={account.id} value={account.id}>{withDigits(account)}</option>)}</select></Field>
             </>}
             {source === 'entered' && <ul className="invest-picks">{matching.map((entry) => (
               <li key={entry.id}><label><input type="checkbox" checked={picked.includes(entry.id)} onChange={(event) => setTicked(event.target.checked ? [...picked, entry.id] : picked.filter((id) => id !== entry.id))} /><span>{entry.type}<small>{[formatDate(entry.date), entry.notes].filter(Boolean).join(' · ')}</small></span><b>{money(entry.amount)}</b></label></li>

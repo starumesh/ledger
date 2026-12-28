@@ -1,4 +1,5 @@
 import { owedEmis, type UnpaidEmi } from '../../domain/reminders'
+import { withDigits } from '../../domain/lastFour'
 import { parsePaise } from '../../domain/money'
 import { mapSupabaseError } from '../errors'
 import { todayIso } from '../../lib/format'
@@ -9,6 +10,7 @@ export type LoanRow = {
   id: string
   name: string
   lender: string
+  lastFour?: string | null
   loanAccount: string | null
   loanType: string
   originalAmount: string
@@ -73,7 +75,7 @@ export async function emiTracker(month: string): Promise<EmiTrackerRow[]> {
 }
 
 /** Saves a loan with its EMIs. Without an end date they run until it is repaid. A rate of 0 stands for not entered. */
-export async function addLoan(input: { name: string; lender: string; amount: string; rate: string; emi: string; firstDue: string; endDate: string }): Promise<void> {
+export async function addLoan(input: { name: string; lender: string; amount: string; rate: string; emi: string; firstDue: string; endDate: string; /** Undefined while they cannot be stored. */ lastFour?: string | null }): Promise<void> {
   await call(db().rpc('add_loan', {
     p_name: input.name.trim(),
     p_lender: input.lender.trim() || input.name.trim(),
@@ -83,6 +85,7 @@ export async function addLoan(input: { name: string; lender: string; amount: str
     p_first_due: input.firstDue,
     p_end: input.endDate || null,
     p_today: todayIso(),
+    ...(input.lastFour === undefined ? {} : { p_last_four: input.lastFour }),
   }))
 }
 
@@ -121,7 +124,7 @@ export async function payInstallment(id: string, amount: string, date: string, a
 
 export function toUnpaidEmis(emis: any[], loans: any[]): UnpaidEmi[] {
   return owedEmis(
-    emis.sort((left, right) => left.due_date.localeCompare(right.due_date)).map((row) => ({ id: row.id, loanId: row.loan_id, loanName: row.loan_name, dueDate: row.due_date, emiAmount: String(row.emi_amount), amountPaid: String(row.amount_paid), paymentDate: row.payment_date })),
+    emis.sort((left, right) => left.due_date.localeCompare(right.due_date)).map((row) => ({ id: row.id, loanId: row.loan_id, loanName: withDigits({ name: row.loan_name, lastFour: loans.find((loan) => loan.id === row.loan_id)?.last_four }), dueDate: row.due_date, emiAmount: String(row.emi_amount), amountPaid: String(row.amount_paid), paymentDate: row.payment_date })),
     loans.map((row) => ({ id: row.id, status: row.status, statementDue: row.statement_due ?? null })),
   )
 }
@@ -167,7 +170,7 @@ export function listLoanPayments(): Promise<AccountPayment[]> {
 }
 
 /** A new EMI or rate applies to unpaid EMIs from today on. Without an end date they run until the loan is repaid. */
-export async function changeLoan(input: { id: string; name: string; lender: string; emi: string; rate: string; endDate: string }): Promise<void> {
+export async function changeLoan(input: { id: string; name: string; lender: string; emi: string; rate: string; endDate: string; /** Undefined while they cannot be stored. */ lastFour?: string | null }): Promise<void> {
   await call(db().rpc('change_loan', {
     p_loan_id: input.id,
     p_name: input.name.trim(),
@@ -176,6 +179,7 @@ export async function changeLoan(input: { id: string; name: string; lender: stri
     p_rate: input.rate,
     p_end: input.endDate || null,
     p_today: todayIso(),
+    ...(input.lastFour === undefined ? {} : { p_last_four: input.lastFour }),
   }))
 }
 

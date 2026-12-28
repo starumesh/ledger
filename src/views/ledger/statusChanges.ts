@@ -1,3 +1,4 @@
+import { withDigits } from '../../domain/lastFour'
 import { useState } from 'react'
 import { plainError } from '../../services/errors'
 import { formatPaise, parsePaise } from '../../domain/money'
@@ -89,7 +90,7 @@ export function useStatusChanges({ accounts, cards, notice, setNotice, setError,
       const accountId = await ensureAccount(accounts, line.draft.account)
       await record({ amount: formatPaise(left), paymentDate: todayIso(), accountId, notes: '' })
       const added = (await api.listRecordedPayments(kind, edit.id)).filter((payment) => !before.some((item) => item.id === payment.id)).map((payment) => payment.id)
-      const accountName = accounts.find((account) => account.id === accountId)?.name ?? 'your account'
+      const accountName = withDigits(accounts.find((account) => account.id === accountId) ?? { name: 'your account' })
       return {
         text: `${line.type} marked ${kind === 'expense' ? 'paid from' : 'repaid to'} ${accountName}, dated today.`,
         undo: () => api.deleteRecordedPayments(kind, added),
@@ -103,11 +104,11 @@ export function useStatusChanges({ accounts, cards, notice, setNotice, setError,
     void changeStatus(entry.id, async () => {
       if (entry.cardId) {
         await api.markCardPurchaseConfirmed(entry.id, true)
-        return { text: `${name} confirmed. It is paid through the bill for ${cards.find((card) => card.id === entry.cardId)?.name ?? 'your card'}.`, undo: () => api.markCardPurchaseConfirmed(entry.id, false) }
+        return { text: `${name} confirmed. It is paid through the bill for ${withDigits(cards.find((card) => card.id === entry.cardId) ?? { name: 'your card' })}.`, undo: () => api.markCardPurchaseConfirmed(entry.id, false) }
       }
       const date = confirmDate(entry, todayIso())
       const accountId = await ensureAccount(accounts, entry.accountId ?? '')
-      const accountName = accounts.find((account) => account.id === accountId)?.name ?? 'your account'
+      const accountName = withDigits(accounts.find((account) => account.id === accountId) ?? { name: 'your account' })
       if (entry.table === 'income') {
         await api.settleIncome(entry.id, accountId, { amount: entry.amount, date })
         return { text: `${name} confirmed, received in ${accountName} on ${formatDate(date)}.`, undo: () => api.settleIncome(entry.id, entry.accountId, null) }
