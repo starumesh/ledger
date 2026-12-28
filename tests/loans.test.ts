@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { closesIn, closingMonth, endAfter, readMonths } from '../src/domain/loanMonths'
+import { closesIn, closingMonth, endAfter, lenderOf, readMonths } from '../src/domain/loanMonths'
 import { buildSchedule } from '../src/domain/money'
 import { parseRate } from '../src/lib/format'
 
@@ -13,6 +13,11 @@ it('reads a yearly rate, and a blank one as not entered', () => {
 it('reads months left, and a blank field as not entered', () => {
   expect(['', ' 48 ', '1', '600'].map(readMonths)).toEqual([null, 48, 1, 600])
   expect(['0', '601', '-3', '4.5', 'ten'].map(readMonths)).toEqual([undefined, undefined, undefined, undefined, undefined])
+})
+
+it('calls the lender what its account is called now, or what was saved', () => {
+  const accounts = [{ id: 'a', name: 'HDFC', lastFour: '4321' }]
+  expect([{ lender: 'Old name', accountId: 'a' }, { lender: 'SBI', accountId: null }, { lender: 'Gone', accountId: 'b' }].map((loan) => lenderOf(loan, accounts))).toEqual(['HDFC ••4321', 'SBI', 'Gone'])
 })
 
 it('says which month a loan closes in, for what is saved and what is typed', () => {

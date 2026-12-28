@@ -12,7 +12,7 @@ export type LoanRow = {
   name: string
   lender: string
   lastFour?: string | null
-  /** The account it is paid from. */
+  /** The account chosen as its lender. Its EMIs are paid from it. */
   accountId?: string | null
   loanAccount: string | null
   loanType: string

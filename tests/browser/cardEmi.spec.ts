@@ -15,9 +15,9 @@ test('a card EMI takes from the limit until its months run out', async ({ page }
   await expect(page.getByText('Credit card added.')).toBeVisible()
 
   await page.getByRole('button', { name: 'Add loan' }).click()
-  await page.getByLabel('Paid from').selectOption('Main bank')
+  await page.getByLabel('Lender').selectOption('Main bank')
   await expect(page.getByLabel('Loan name')).toBeVisible()
-  await page.getByLabel('Paid from').selectOption('Travel card')
+  await page.getByLabel('Lender').selectOption('Travel card')
   await page.getByLabel('Name', { exact: true }).fill('Phone')
   await page.getByLabel('Monthly EMI').fill('5000')
   await page.getByLabel('Months left').fill('6')

@@ -248,7 +248,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       const name = withDigits(item.source)
       const entries = () => showActivity('all', name)
       if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} limit={cardLimit({ card: item.source, purchases: shown.billed, payments: data.cardPayments, uploads: data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
-      if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
+      if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} lender={accounts.find((account) => account.id === item.source.accountId)?.name ?? item.source.lender} figures={item.month} money={paise} onEntries={entries} /> }
       return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
     const hasDueCards = deck.some((item) => item.kind !== 'account' && item.month.due > 0n)

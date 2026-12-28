@@ -43,14 +43,14 @@ export function CreditCardFace({ card, figures, limit, money, stage, hasBill, on
   )
 }
 
-export function LoanFace({ loan, figures, money, onEntries }: { loan: LoanRow; figures: LoanMonth; money: (value: bigint) => string; onEntries: () => void }) {
+export function LoanFace({ loan, lender, figures, money, onEntries }: { loan: LoanRow; lender: string; figures: LoanMonth; money: (value: bigint) => string; onEntries: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
   const note = figures.due > 0n
     ? `${dueHint(figures.dueDate)}${figures.due < figures.emi ? `, part paid of ${money(figures.emi)}` : ''}`
     : figures.emi > 0n ? 'EMI paid' : 'No EMI this month'
   return (
     <>
-      <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{loan.lender === loan.name ? 'Loan' : `${loan.lender} loan`}<Digits of={loan} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{lender === loan.name ? 'Loan' : `${lender} loan`}<Digits of={loan} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main"><span>EMI due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em></div>
       <dl>
         <div><dt>Due date</dt><dd>{figures.dueDate ? formatDate(figures.dueDate) : '—'}</dd></div>

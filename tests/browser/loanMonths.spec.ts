@@ -15,7 +15,7 @@ const settings = async (page: Page, section: string) => {
 /** `from` is only needed when there is more than one account or card. */
 async function addLoan(page: Page, months: string, from?: string) {
   await page.getByRole('button', { name: 'Add loan' }).click()
-  if (from) await page.getByLabel('Paid from').selectOption(from)
+  if (from) await page.getByLabel('Lender').selectOption(from)
   await page.getByLabel('Loan name').fill('Bike loan')
   await page.getByLabel('Outstanding amount').fill('60000')
   await page.getByLabel('Monthly EMI').fill('5000')
@@ -49,7 +49,13 @@ test('an account needs no opening date, and a loan is kept by its months left', 
   const loan = page.getByRole('row').filter({ hasText: 'Bike loan' })
   await expect(loan.getByRole('cell', { name: `48 ${closes(48)}` })).toBeVisible()
 
+  await expect(loan.getByRole('cell', { name: 'Second bank' })).toBeVisible()
+
   await loan.getByRole('button', { name: 'Edit loan' }).click()
+  await page.getByLabel('Lender').selectOption('')
+  await page.getByRole('button', { name: 'Save loan' }).click()
+  await expect(page.getByText('Choose the lender.')).toBeVisible()
+  await page.getByLabel('Lender').selectOption('Second bank')
   await page.getByLabel('Months left').fill('30')
   await expect(page.getByText(closes(30))).toBeVisible()
   await page.getByRole('button', { name: 'Save loan' }).click()
