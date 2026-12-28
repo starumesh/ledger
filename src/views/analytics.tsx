@@ -9,6 +9,8 @@ import { widgetShown } from '../domain/widgets'
 import type { Report, Widgets } from '../services/repository'
 import * as api from '../services/repository'
 import { loadInsights, type InsightsData } from '../services/screens'
+import { Counting } from '../components/counting'
+import { formatPaise, parsePaise } from '../domain/money'
 
 type Mode = PeriodMode | 'custom'
 type Month = Report & { invested: string; spent: string }
@@ -63,6 +65,7 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
     ? `Your insights from ${dates}.`
     : mode === 'month' ? `Your insights for ${monthLabel(start)}.` : `Your insights for ${periodName(mode, Number(year), quarter)}, ${dates}.`
 
+  const amount = (value: string) => <Counting paise={parsePaise(value)} show={(paise) => money(formatPaise(paise))} />
   return (
     <section className="insights">
       <header className="page-head">
@@ -88,17 +91,17 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
       {!report || !totals ? (!error && <div className="skeleton" role="status"><span className="sr-only">Loading insights…</span><i /><i /></div>) : (
         <>
           <dl className="stat-row is-five">
-            <div><dt>Opening</dt><dd>{money(report.openingBalance)}</dd></div>
-            <div><dt>Income received</dt><dd>{money(report.incomeReceived)}</dd></div>
-            <div><dt>Cash expenses paid</dt><dd>{money(totals.spent)}</dd></div>
-            <div><dt>Invested</dt><dd>{money(totals.invested)}</dd></div>
-            <div><dt>Actual closing cash</dt><dd>{money(report.actualAvailableCash)}</dd></div>
+            <div><dt>Opening</dt><dd>{amount(report.openingBalance)}</dd></div>
+            <div><dt>Income received</dt><dd>{amount(report.incomeReceived)}</dd></div>
+            <div><dt>Cash expenses paid</dt><dd>{amount(totals.spent)}</dd></div>
+            <div><dt>Invested</dt><dd>{amount(totals.invested)}</dd></div>
+            <div><dt>Actual closing cash</dt><dd>{amount(report.actualAvailableCash)}</dd></div>
           </dl>
           <dl className="stat-row is-minor" aria-label="Cards and loans">
-            <div><dt>Card purchases</dt><dd>{money(report.cardPurchases)}</dd></div>
-            <div><dt>EMI principal paid</dt><dd>{money(report.emiPrincipal)}</dd></div>
-            <div><dt>EMI interest paid</dt><dd>{money(report.emiInterest)}</dd></div>
-            <div><dt>Loan principal still owed</dt><dd>{money(report.loanOutstandingPrincipal)}</dd></div>
+            <div><dt>Card purchases</dt><dd>{amount(report.cardPurchases)}</dd></div>
+            <div><dt>EMI principal paid</dt><dd>{amount(report.emiPrincipal)}</dd></div>
+            <div><dt>EMI interest paid</dt><dd>{amount(report.emiInterest)}</dd></div>
+            <div><dt>Loan principal still owed</dt><dd>{amount(report.loanOutstandingPrincipal)}</dd></div>
           </dl>
           {series.length > 1 && widgets && widgetShown(widgets, 'chart') && <MonthChart series={months} money={money} amountsHidden={amountsHidden} />}
           {breakdown && <div className="insights-breakdowns">

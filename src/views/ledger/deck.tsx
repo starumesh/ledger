@@ -6,6 +6,7 @@ import { statementMovements } from '../../domain/statements'
 import { dueHint, formatDate, todayIso } from '../../lib/format'
 import type { Account, CardRow, LoanRow } from '../../services/repository'
 import type { LedgerData } from '../../services/screens'
+import { Counting } from '../../components/counting'
 
 export type DeckItem =
   | { kind: 'card'; source: CardRow; month: CardMonth }
@@ -20,7 +21,7 @@ export function CreditCardFace({ card, figures, money, onEntries, onHealth }: { 
   return (
     <>
       <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}</span></div><button type="button" className="deck-info" aria-label={`Card health for ${card.name}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
-      <div className="deck-main"><span>Due this month</span><b>{money(figures.due)}</b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em></div>
       <dl>
         <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
         <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>
@@ -38,7 +39,7 @@ export function LoanFace({ loan, figures, money, onEntries }: { loan: LoanRow; f
   return (
     <>
       <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{loan.lender === loan.name ? 'Loan' : `${loan.lender} loan`}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
-      <div className="deck-main"><span>EMI due this month</span><b>{money(figures.due)}</b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <div className="deck-main"><span>EMI due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em></div>
       <dl>
         <div><dt>Due date</dt><dd>{figures.dueDate ? formatDate(figures.dueDate) : '—'}</dd></div>
         <div><dt>EMIs left</dt><dd>{figures.emisLeft} of {figures.emisTotal}</dd></div>
@@ -56,7 +57,7 @@ export function AccountFace({ account, figures, balanceOn, money, onEntries }: {
       <header><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} /><div><strong>{account.name}</strong><span>{ACCOUNT_KINDS[account.kind]}</span></div><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main">
         <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
-        <b>{figures.balance === null ? '—' : money(figures.balance)}</b>
+        <b>{figures.balance === null ? '—' : <Counting paise={figures.balance} show={money} />}</b>
         {figures.balance === null && <em>Opened on {formatDate(account.openingOn)}</em>}
       </div>
       <dl>

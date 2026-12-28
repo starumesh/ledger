@@ -8,6 +8,7 @@ import { currentMonthStart, monthLabel, shiftMonth, todayIso } from '../lib/form
 import { plainError } from '../services/errors'
 import { loadFamilyMonth } from '../services/family'
 import { BreakdownPanel } from './analytics'
+import { Counting } from '../components/counting'
 
 /** The Insights screen of Family: who paid what over a period, from the items the two share. */
 export function FamilyInsights({ partner, period, money, onEnded }: { partner: FamilyPerson; period: PeriodMode; money: (value: string) => string; onEnded: () => void }) {
@@ -66,9 +67,9 @@ export function FamilyInsights({ partner, period, money, onEnded }: { partner: F
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => setTries(tries + 1)}>Retry</button></Banner>}
       {!range ? <div className="panel empty"><p>Enter a year, such as {today.slice(0, 4)}.</p></div> : !months ? !error && <p>Loading what you share…</p> : months.length === 0 ? <div className="panel empty"><h3>This period has not started</h3></div> : <>
         <dl className="stat-row is-three" aria-label="Who paid what">
-          <div><dt>You paid</dt><dd>{show(mine)}</dd></div>
-          <div><dt>{partner.name} paid</dt><dd>{show(theirs)}</dd></div>
-          <div><dt>Together</dt><dd>{show(mine + theirs)}</dd></div>
+          <div><dt>You paid</dt><dd><Counting paise={mine} show={show} /></dd></div>
+          <div><dt>{partner.name} paid</dt><dd><Counting paise={theirs} show={show} /></dd></div>
+          <div><dt>Together</dt><dd><Counting paise={mine + theirs} show={show} /></dd></div>
         </dl>
         <div className="insights-breakdowns">
           <BreakdownPanel title="What you paid for" empty="Nothing you paid is shared in this period." rows={familyPaidByType(months, true)} money={money} />

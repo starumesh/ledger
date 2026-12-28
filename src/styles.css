@@ -103,7 +103,32 @@ details[open] > :not(summary) { animation: reveal .2s ease-out; }
 @keyframes fill { from { width: 0; } }
 
 /* Shell */
-.app { min-height: 100vh; }
+.app { min-height: 100vh; overflow-x: clip; }
+
+/* Changing screens. The bars stay put while what is under them slides. */
+.topbar { view-transition-name: topbar; }
+.main { view-transition-name: screen; }
+::view-transition { pointer-events: none; }
+::view-transition-group(screen), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-old(root) { display: none; }
+::view-transition-group(topbar), ::view-transition-group(tabs) { z-index: 1; }
+::view-transition-old(screen) { animation: screen-out .16s ease-in both; }
+::view-transition-new(screen) { animation: screen-in .34s cubic-bezier(.2, .7, .3, 1) .08s both; }
+:root { --slide: 72px; }
+:root[data-slide="back"] { --slide: -72px; }
+@keyframes screen-out { to { transform: translateX(calc(var(--slide) * -1)); opacity: 0; } }
+@keyframes screen-in { from { transform: translateX(var(--slide)); opacity: 0; } }
+
+/* An amount on its way to a new value. The true amount keeps its place underneath, and is the one read aloud. */
+.counting { position: relative; display: inline-block; }
+.counting[data-counting] { -webkit-text-fill-color: transparent; }
+.counting[data-counting]::after { content: attr(data-counting); content: attr(data-counting) / ''; position: absolute; top: 0; left: 0; white-space: nowrap; font-variant-numeric: tabular-nums; -webkit-text-fill-color: currentcolor; }
+
+/* The parts of the Ledger arrive one after another once the month has loaded. */
+.ledger-home > .overview, .ledger-home > .bills, .ledger-home > .activity { animation: arrive .42s cubic-bezier(.2, .7, .3, 1) backwards; }
+.ledger-home > .bills { animation-delay: .07s; }
+.ledger-home > .activity { animation-delay: .14s; }
+@keyframes arrive { from { transform: translateY(26px); opacity: 0; } }
 .topbar { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--line); }
 .topbar-inner { display: flex; align-items: center; gap: 36px; width: min(var(--max), 100%); height: 64px; margin: 0 auto; padding: 0 32px; }
 .topbar-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: 19px; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; }
@@ -256,7 +281,7 @@ code { font-size: 13px; }
 .overview.is-single .deck { width: min(100%, 460px); }
 .deck { display: flex; flex-direction: column; min-width: 0; }
 .deck-cards { display: grid; flex: 1; padding-bottom: 20px; touch-action: pan-y; }
-.deck-card { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; color: #fff; border: 1px solid rgba(255, 255, 255, .22); border-radius: 18px; transform-origin: bottom center; transition: transform .28s cubic-bezier(.2, .7, .3, 1), opacity .2s ease, filter .28s ease; user-select: none; }
+.deck-card { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; color: #fff; border: 1px solid rgba(255, 255, 255, .22); border-radius: 18px; transform-origin: bottom center; transition: transform .36s cubic-bezier(.2, .8, .25, 1), opacity .2s ease, filter .36s ease, box-shadow .2s ease; user-select: none; }
 .deck-card.is-credit { background: var(--deck-credit); }
 .deck-card.is-loan { background: var(--deck-loan); }
 .deck-card.is-account { background: var(--deck-account); }
@@ -268,11 +293,19 @@ code { font-size: 13px; }
 .deck-card > * { transition: opacity .2s ease, visibility .2s; }
 .deck-card[inert] > * { visibility: hidden; opacity: 0; }
 .is-dragging .deck-card { transition: none; }
-.is-dragging .deck-card[data-depth="0"] { cursor: grabbing; }
+.is-dragging .deck-card[data-depth="0"] { cursor: grabbing; box-shadow: var(--shadow-pop); }
+.deck-card.is-thrown { animation: throw .5s cubic-bezier(.3, .6, .3, 1); }
+.deck-card.is-thrown > * { visibility: visible; opacity: 1; }
+@keyframes throw {
+  0% { z-index: 4; transform: translateX(var(--from)) rotate(var(--tilt)); opacity: 1; filter: none; }
+  45% { z-index: 4; transform: translateX(calc(var(--side) * 64%)) rotate(calc(var(--side) * 9deg)); opacity: 1; filter: none; }
+  46% { z-index: 0; }
+  100% { z-index: 0; }
+}
 .deck-card header { display: flex; align-items: center; gap: 11px; }
 .deck-card header div { display: grid; flex: 1; min-width: 0; }
 .deck-card header strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.deck-card header span, .deck-card dt, .deck-main span { color: var(--deck-muted); font-size: 13.5px; }
+.deck-card header span, .deck-card dt, .deck-main > span { color: var(--deck-muted); font-size: 13.5px; }
 .deck-card header button { min-height: 32px; padding: 0 11px; color: #fff; background: rgba(255, 255, 255, .13); border: 0; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .deck-card header button:hover { background: rgba(255, 255, 255, .22); }
 .deck-card :focus-visible { outline-color: #fff; }
@@ -452,7 +485,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .insights-breakdown li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .insights-breakdown b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .insights-breakdown li > i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--tint); }
-.insights-breakdown li > i i { display: block; height: 100%; border-radius: 3px; background: var(--series-income); }
+.insights-breakdown li > i i { display: block; height: 100%; border-radius: 3px; background: var(--series-income); animation: fill .6s cubic-bezier(.2, .7, .3, 1); }
 
 /* Investments */
 .invest-start p { margin: -6px 0 16px; }
@@ -857,7 +890,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 @media (max-width: 720px) {
   .topbar-inner { gap: 12px; height: 56px; padding: 0 16px; }
   .main { padding: 18px 16px calc(206px + env(safe-area-inset-bottom)); }
-  .main-nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 12; justify-content: space-around; padding: 0 8px env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line); }
+  .main-nav { view-transition-name: tabs; position: fixed; right: 0; bottom: 0; left: 0; z-index: 12; justify-content: space-around; padding: 0 8px env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line); }
   .main-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 3px; height: 60px; padding: 0; font-size: 12.5px; }
   .main-nav a.active::after { top: -1px; right: 32%; bottom: auto; left: 32%; border-radius: 0 0 3px 3px; }
   .page-head { margin-bottom: 16px; }

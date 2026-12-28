@@ -3,6 +3,7 @@ import { Icon } from '../components/icons'
 import { formatPaise } from '../domain/money'
 import { axisTicks, type NetWorthPoint } from '../domain/netWorth'
 import { formatDate, monthLabel } from '../lib/format'
+import { Counting } from '../components/counting'
 
 /** How many months back each choice goes. */
 const RANGES = [{ id: '12', label: 'Last 12 months' }, { id: '36', label: 'Last 3 years' }, { id: 'all', label: 'All time' }]
@@ -35,16 +36,16 @@ export function NetWorth({ points, shown, calculating, amountsHidden, money, onC
         {shown && points.length > 13 && <select className="control" aria-label="Net worth period" value={range} onChange={(event) => setRange(event.target.value)}>{RANGES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>}
       </header>
       <div className="net-worth-figure" role="status">{shown
-        ? <strong>{paise(now.total)}</strong>
+        ? <strong><Counting paise={now.total} show={paise} /></strong>
         : <button type="button" className="calculate" disabled={calculating} onClick={onCalculate}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}</div>
       {!shown ? <p>Not calculated yet with your latest entries and investments. Tap Calculate to see it.</p> : (
         <>
           {before && <p>{change === 0n ? `The same as on ${formatDate(before.day)}.` : `${change > 0n ? 'Up' : 'Down'} ${paise(change < 0n ? -change : change)} since ${formatDate(before.day)}.`}{now.added.length > 0 && ` This includes ${names(now.added)}, counted for the first time.`}</p>}
           <dl className="net-worth-parts">
-            <div><dt>Bank and cash</dt><dd>{paise(now.cash)}</dd></div>
-            <div><dt>Investments</dt><dd>+ {paise(now.investments)}</dd></div>
-            <div><dt>Card dues</dt><dd>− {paise(now.cards)}</dd></div>
-            <div><dt>Loans</dt><dd>− {paise(now.loans)}</dd></div>
+            <div><dt>Bank and cash</dt><dd><Counting paise={now.cash} show={paise} /></dd></div>
+            <div><dt>Investments</dt><dd>+ <Counting paise={now.investments} show={paise} /></dd></div>
+            <div><dt>Card dues</dt><dd>− <Counting paise={now.cards} show={paise} /></dd></div>
+            <div><dt>Loans</dt><dd>− <Counting paise={now.loans} show={paise} /></dd></div>
           </dl>
           {visible.length > 1 && <Trend points={visible} paise={paise} amountsHidden={amountsHidden} />}
           <p className="net-worth-note">{points.length === 1 ? 'Your trend line starts here and adds a point at the end of each month.' : `The line starts on ${formatDate(points[0].day)}, the earliest month end there are figures for.`} Money that people owe you is not included.</p>

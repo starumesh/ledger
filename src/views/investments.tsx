@@ -21,6 +21,7 @@ import { RuleCards } from './recurringPanel'
 import { BreakdownPanel } from './analytics'
 import { InvestmentSheet } from './investmentSheet'
 import { NetWorth } from './netWorth'
+import { Counting } from '../components/counting'
 
 /** Financial and calendar quarters cover the same months, so one choice is enough here. */
 const FILTERS: { mode: PeriodMode; label: string }[] = [
@@ -220,13 +221,13 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
             <article className="balance">
               <span className="balance-label">Wealth</span>
               <div className="balance-figure" role="status">{held.length === 0 || showsWealth
-                ? <strong>{paise(wealth)}</strong>
+                ? <strong><Counting paise={wealth} show={paise} /></strong>
                 : <button type="button" className="calculate" disabled={calculating} onClick={() => void calculate()}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}</div>
               <p>{held.length === 0 ? 'Add what you hold to see what it is worth in total.' : !showsWealth ? 'Not calculated yet with your latest investments and entries. Tap Calculate to see it.' : `What your ${held.length === 1 ? 'investment is' : `${held.length} investments are`} worth, from the latest values you entered. Bank balances, loans and card dues are not included.`}</p>
               <dl className="balance-parts">
-                <div><dt>Invested</dt><dd>{paise(invested)}</dd></div>
-                <div><dt>{showsWealth && wealth < invested ? 'Loss' : 'Gain'} so far</dt><dd>{!showsWealth ? '—' : <>{gain(wealth - invested)}{invested > 0n && wealth !== invested ? <small> {percent(wealth - invested, invested)}</small> : ''}</>}</dd></div>
-                <div><dt>Going in monthly</dt><dd>{paise(monthly)}</dd></div>
+                <div><dt>Invested</dt><dd><Counting paise={invested} show={paise} /></dd></div>
+                <div><dt>{showsWealth && wealth < invested ? 'Loss' : 'Gain'} so far</dt><dd>{!showsWealth ? '—' : <><Counting paise={wealth - invested} show={gain} />{invested > 0n && wealth !== invested ? <small> {percent(wealth - invested, invested)}</small> : ''}</>}</dd></div>
+                <div><dt>Going in monthly</dt><dd><Counting paise={monthly} show={paise} /></dd></div>
                 <div><dt>Next to mature</dt><dd>{next ? <>{formatDate(next.investment.maturesOn)}<small> {next.investment.name}</small></> : '—'}</dd></div>
               </dl>
             </article>
