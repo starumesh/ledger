@@ -16,7 +16,8 @@ import { ConfirmList } from '../confirmList'
 import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from '../reminders'
 import { CardHealthSheet } from '../cardHealth'
-import { StatementSheet } from '../statementSheet'
+import { CardBillSheet } from '../cardBillSheet'
+import { StatementSheet, type SavedStatement } from '../statementSheet'
 import { currentMonthStart, monthLabel, todayIso, greeting } from '../../lib/format'
 import { widgetShown } from '../../domain/widgets'
 import * as api from '../../services/repository'
@@ -50,6 +51,9 @@ function workOut(month: string, data: LedgerData): Shown {
   }
 }
 
+/** The total kept for a card's bill in the month on screen, typed in or read from a statement. */
+const cardUpload = ({ month, data }: Shown, cardId: string) => data.uploads?.filter((upload) => upload.kind === 'card').find((upload) => upload.cardId === cardId && upload.month === month)
+
 const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
 
 export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, currency, money }: { paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
@@ -72,6 +76,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
   /** The card whose health is open. */
   const [healthOf, setHealthOf] = useState<string | null>(null)
+  /** The card whose bill is being typed in. */
+  const [billOf, setBillOf] = useState<string | null>(null)
   /** The day this month's recurring entries were last added, so that it is done once a day and not on every load. */
   const recurringDay = useRef('')
   const newestLoad = useRef(0)
@@ -155,7 +161,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         setUploading(false)
         return
       }
-      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         openEntry(NEW_ENTRY())
@@ -163,7 +169,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, comingUp, entry, uploading, payingEmi, healthOf])
+  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf])
 
   /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
   const payReminder = (reminder: Reminder) => {
@@ -171,6 +177,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     setEntry(null)
     setPayingEmi(null)
     setHealthOf(null)
+    setBillOf(null)
     setUploading(false)
     if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
     const card = cards.find((item) => item.id === reminder.cardId)
@@ -223,7 +230,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     const deckShows = { card: shows('cards'), loan: shows('emi'), account: shows('accounts') }
     const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
       const entries = () => showActivity('all', item.source.name)
-      if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} /> }
+      if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
       if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
       return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
@@ -251,6 +258,14 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     )
   }
   const healthCard = cards.find((card) => card.id === healthOf)
+  const billCard = shown?.deck.find((item) => item.kind === 'card' && item.source.id === billOf)
+  const statementSaved = (saved: SavedStatement) => {
+    setUploading(false)
+    setBillOf(null)
+    setNotice({ text: saved.text, undo: saved.undo })
+    if (saved.month === month) void load()
+    else onMonth(saved.month)
+  }
 
   return (
     <section className="ledger-home">
@@ -279,12 +294,14 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         <StatementSheet
           cards={cards} loans={shown.data.loans} accounts={accounts} uploads={shown.data.uploads} entered={shown.data} currency={currency} money={money}
           onClose={() => setUploading(false)}
-          onSaved={(saved) => {
-            setUploading(false)
-            setNotice({ text: saved.text, undo: saved.undo })
-            if (saved.month === month) void load()
-            else onMonth(saved.month)
-          }}
+          onSaved={statementSaved}
+        />
+      )}
+      {billCard?.kind === 'card' && shown && (
+        <CardBillSheet
+          card={billCard.source} month={shown.month} dueDate={billCard.month.dueDate} saved={cardUpload(shown, billCard.source.id)}
+          purchases={shown.data.purchases} cardPayments={shown.data.cardPayments} currency={currency} money={money}
+          onClose={() => setBillOf(null)} onSaved={statementSaved}
         />
       )}
       {healthCard && shown && (

@@ -13,7 +13,8 @@ export type DeckItem =
   | { kind: 'loan'; source: LoanRow; month: LoanMonth }
   | { kind: 'account'; source: Account; month: AccountMonth }
 
-export function CreditCardFace({ card, figures, money, onEntries, onHealth }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; onEntries: () => void; onHealth: () => void }) {
+/** `onBill` is left out while a bill's total cannot be stored. */
+export function CreditCardFace({ card, figures, money, hasBill, onEntries, onHealth, onBill }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
   const note = figures.due > 0n
     ? `${dueHint(figures.dueDate)}${figures.due < figures.billed ? `, part paid of ${money(figures.billed)}` : ''}`
@@ -21,7 +22,7 @@ export function CreditCardFace({ card, figures, money, onEntries, onHealth }: { 
   return (
     <>
       <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}</span></div><button type="button" className="deck-info" aria-label={`Card health for ${card.name}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
-      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{onBill && <button type="button" className="deck-bill" onClick={onBill}>{hasBill ? 'Edit bill' : 'Enter bill'}</button>}</div>
       <dl>
         <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
         <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>

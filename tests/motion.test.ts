@@ -28,3 +28,18 @@ test('screens change at once where sliding is unsupported or motion is reduced',
   expect(update).toHaveBeenCalledTimes(2)
   expect(start).not.toHaveBeenCalled()
 })
+
+test('a screen is marked as sliding only while it slides, so that pop-ups are not left under the bars', async () => {
+  const dataset: Record<string, string> = {}
+  const ends: (() => void)[] = []
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { dataset }, startViewTransition: () => ({ ready: Promise.resolve(), finished: new Promise<void>((resolve) => ends.push(resolve)) }) })
+  changeScreen(vi.fn(), true)
+  changeScreen(vi.fn(), false)
+  ends[0]()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(dataset.slide).toBe('back')
+  ends[1]()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(dataset).toEqual({})
+})
