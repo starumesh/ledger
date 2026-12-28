@@ -1,5 +1,5 @@
 import { monthEnd } from './monthCards'
-import { shiftMonth } from '../lib/format'
+import { monthLabel, shiftMonth } from '../lib/format'
 
 /** Months left as typed: null for a blank field, and undefined for anything that is not 1 to 600. */
 export function readMonths(text: string): number | null | undefined {
@@ -12,4 +12,23 @@ export function readMonths(text: string): number | null | undefined {
 export function endAfter(unpaid: string[], months: number): string {
   if (months <= unpaid.length) return unpaid[months - 1]
   return monthEnd(shiftMonth(unpaid[unpaid.length - 1], months - unpaid.length).slice(0, 7))
+}
+
+/** The month a saved loan's last EMI falls in, as its first day. An end date before the due day ends it a month earlier. */
+export function closingMonth(loan: { endDate: string; emiDueDay: number }): string {
+  const month = `${loan.endDate.slice(0, 7)}-01`
+  const lastDay = Number(monthEnd(loan.endDate.slice(0, 7)).slice(8, 10))
+  return Number(loan.endDate.slice(8, 10)) < Math.min(loan.emiDueDay, lastDay) ? shiftMonth(month, -1) : month
+}
+
+/** "Closes Nov 2030" for the months typed so far, or nothing while they cannot be read. `closes` is the month it closes in with `left` months. */
+export function closesIn(typed: string, left: number, closes: string): string {
+  const months = readMonths(typed)
+  return months ? `Closes ${shortMonth(shiftMonth(closes, months - left))}` : ''
+}
+
+/** "Nov 2030". */
+export const shortMonth = (monthStart: string): string => {
+  const [month, year] = monthLabel(monthStart).split(' ')
+  return `${month.slice(0, 3)} ${year}`
 }

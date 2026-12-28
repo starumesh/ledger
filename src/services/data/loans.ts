@@ -12,6 +12,8 @@ export type LoanRow = {
   name: string
   lender: string
   lastFour?: string | null
+  /** The account it is paid from. */
+  accountId?: string | null
   loanAccount: string | null
   loanType: string
   originalAmount: string
@@ -76,7 +78,7 @@ export async function emiTracker(month: string): Promise<EmiTrackerRow[]> {
 }
 
 /** Saves a loan with its EMIs. Without an end date they run until it is repaid. A rate of 0 stands for not entered. */
-export async function addLoan(input: { name: string; lender: string; amount: string; rate: string; emi: string; firstDue: string; endDate: string; /** Undefined while they cannot be stored. */ lastFour?: string | null }): Promise<void> {
+export async function addLoan(input: { name: string; lender: string; amount: string; rate: string; emi: string; firstDue: string; endDate: string; /** Undefined while they cannot be stored. */ lastFour?: string | null; /** Undefined while it cannot be stored. */ accountId?: string | null }): Promise<void> {
   await call(db().rpc('add_loan', {
     p_name: input.name.trim(),
     p_lender: input.lender.trim() || input.name.trim(),
@@ -87,6 +89,7 @@ export async function addLoan(input: { name: string; lender: string; amount: str
     p_end: input.endDate || null,
     p_today: todayIso(),
     ...(input.lastFour === undefined ? {} : { p_last_four: input.lastFour }),
+    ...(input.accountId === undefined ? {} : { p_account_id: input.accountId }),
   }))
 }
 
@@ -178,7 +181,7 @@ export async function loanEndAfter(id: string, months: number): Promise<string> 
 }
 
 /** A new EMI or rate applies to unpaid EMIs from today on. Without an end date they run until the loan is repaid. */
-export async function changeLoan(input: { id: string; name: string; lender: string; emi: string; rate: string; endDate: string; /** Undefined while they cannot be stored. */ lastFour?: string | null }): Promise<void> {
+export async function changeLoan(input: { id: string; name: string; lender: string; emi: string; rate: string; endDate: string; /** Undefined while they cannot be stored. */ lastFour?: string | null; /** Undefined while it cannot be stored. */ accountId?: string | null }): Promise<void> {
   await call(db().rpc('change_loan', {
     p_loan_id: input.id,
     p_name: input.name.trim(),
@@ -188,6 +191,7 @@ export async function changeLoan(input: { id: string; name: string; lender: stri
     p_end: input.endDate || null,
     p_today: todayIso(),
     ...(input.lastFour === undefined ? {} : { p_last_four: input.lastFour }),
+    ...(input.accountId === undefined ? {} : { p_account_id: input.accountId }),
   }))
 }
 

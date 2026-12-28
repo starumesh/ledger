@@ -9,7 +9,8 @@ import { Icon } from '../../components/icons'
 import { balanceDate } from '../../domain/monthCards'
 import { withDigits } from '../../domain/lastFour'
 import { formatPaise } from '../../domain/money'
-import { cardHealth } from '../../domain/cardHealth'
+import { cardHealth, cardLimit } from '../../domain/cardHealth'
+import type { CardEmi } from '../../domain/cardEmi'
 import { billStage, withCardStatements } from '../../domain/statements'
 import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingUp'
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
@@ -72,6 +73,8 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const [entry, setEntry] = useState<(EntryStart & { key: number }) | null>(null)
   /** Null until it has loaded, and while it cannot be stored yet. */
   const [plans, setPlans] = useState<Planned[] | null>(null)
+  /** Empty until they have loaded, and while they cannot be stored yet. */
+  const [emis, setEmis] = useState<CardEmi[]>([])
   /** What the Coming up pane opened with, or null while it is closed. */
   const [comingUp, setComingUp] = useState<ComingUpStart | null>(null)
   const [openingEditor, setOpeningEditor] = useState(false)
@@ -85,6 +88,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
   const recurringDay = useRef('')
   const newestLoad = useRef(0)
   const newestPlans = useRef(0)
+  const newestEmis = useRef(0)
   /** The months already looked at since the last change, so that going back to one shows it at once. */
   const seen = useRef(new Map<string, LedgerData>())
   const timesOpened = useRef(0)
@@ -113,6 +117,12 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     return api.listPlanned().then((data) => { if (turn === newestPlans.current) setPlans(data) }).catch((err) => console.error('Loading Coming up failed', err))
   }
 
+  /** The ledger still opens without them. */
+  const loadEmis = () => {
+    const turn = ++newestEmis.current
+    return api.listCardEmis().then((data) => { if (turn === newestEmis.current) setEmis(data) }).catch((err) => console.error('Loading card EMIs failed', err))
+  }
+
   /**
    * `asked` is true when the person taps Calculate. Any other load can only blank the projected closing.
    * `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date.
@@ -122,6 +132,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     setError('')
     if (!revisit) seen.current.clear()
     void loadPlans()
+    void loadEmis()
     return addRecurring().then(() => loadLedger(month)).then((data) => {
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
@@ -234,7 +245,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
       const name = withDigits(item.source)
       const entries = () => showActivity('all', name)
-      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
+      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} limit={cardLimit({ card: item.source, purchases: shown.billed, payments: data.cardPayments, uploads: data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
       if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
       return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
@@ -311,12 +322,12 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       {healthCard && shown && (
         <CardHealthSheet
           name={withDigits(healthCard)} month={month} money={money} onClose={() => setHealthOf(null)}
-          health={cardHealth({ card: healthCard, purchases: shown.billed, payments: shown.data.cardPayments, uploads: shown.data.uploads ?? [], monthKey: month.slice(0, 7), today: todayIso() })}
+          health={cardHealth({ card: healthCard, purchases: shown.billed, payments: shown.data.cardPayments, uploads: shown.data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })}
         />
       )}
       {payingEmi && (
         <EmiPaymentSheet
-          emi={payingEmi.emi} name={payingEmi.name} accounts={accounts} currency={currency}
+          emi={payingEmi.emi} name={payingEmi.name} from={shown?.data.loans.find((loan) => loan.id === payingEmi.emi.loanId)?.accountId} accounts={accounts} currency={currency}
           onClose={() => setPayingEmi(null)}
           onSaved={(saved) => {
             setPayingEmi(null)

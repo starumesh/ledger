@@ -7,7 +7,7 @@
 do $$
 begin
   if to_regprocedure('public.family_card_owed(uuid, date)') is null or to_regprocedure('public.card_statement_remainders()') is null then
-    raise exception using message = 'Run every earlier file before this one, up to 20270104090000_loan_balance_private.sql';
+    raise exception using message = 'Run every earlier file before this one, up to 20270106090000_loan_account.sql';
   end if;
 end $$;
 
@@ -113,7 +113,7 @@ begin
     select sum(greatest(u.amount_due - coalesce((
       select sum(e.amount) from public.expenses e
       where e.card_id = p_card and e.payment_method = 'credit_card' and date_trunc('month', coalesce(e.due_date, e.billing_date))::date = u.month
-    ), 0), 0)) from public.statement_uploads u where u.card_id = p_card and u.statement_date <= p_as_of
+    ), 0), 0)) from public.statement_uploads u where u.card_id = p_card and least(u.statement_date, (u.entered_at at time zone 'Asia/Kolkata')::date) <= p_as_of
   ), 0) - coalesce((
     select sum(p.amount) from public.card_statement_payments p join public.card_statements s on s.id = p.statement_id
     where s.card_id = p_card and p.payment_date <= p_as_of
@@ -191,6 +191,50 @@ as $fn$
     'entered_amount', entered_amount, 'entered_at', entered_at
   ) order by id), '[]'::jsonb)
   from public.statement_uploads where user_id = auth.uid();
+$fn$;
+
+-- Same as the earlier definition, except that an outstanding amount is owed from the day it is entered.
+create or replace function public.net_worth_balances(p_from date, p_today date)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $fn$
+declare
+  v_known date;
+  v_from date;
+  v_day date;
+  v_cards numeric;
+  v_loans numeric;
+  v_rows jsonb := '[]'::jsonb;
+begin
+  -- An account that is switched off is left out of every month, as it is elsewhere.
+  select least(
+    (select min(a.opening_on) - 1 from public.financial_accounts a where a.user_id = auth.uid() and a.enabled),
+    (select min(m.month_start) from public.month_opening_balances m where m.user_id = auth.uid())
+  ) into v_known;
+  v_from := least(greatest(coalesce(v_known, p_today), coalesce(p_from, p_today), (p_today - interval '10 years')::date), p_today);
+  v_day := (date_trunc('month', v_from) + interval '1 month - 1 day')::date;
+  loop
+    v_day := least(v_day, p_today);
+    select coalesce(sum(b.balance), 0) into v_cards
+    from public.card_purchase_balances(v_day) b
+    left join public.expenses e on e.id = b.expense_id
+    left join public.statement_uploads u on u.id = b.expense_id
+    where coalesce(e.purchase_date, e.billing_date, least(u.statement_date, (u.entered_at at time zone 'Asia/Kolkata')::date)) <= v_day;
+    select coalesce(sum(public.loan_owed(l.id, v_day)), 0) into v_loans from public.loans l where l.user_id = auth.uid();
+    v_rows := v_rows || jsonb_build_object(
+      'day', v_day,
+      'cash', public.money_text(public.cash_position(v_day)),
+      'cards', public.money_text(v_cards),
+      'loans', public.money_text(v_loans)
+    );
+    exit when v_day >= p_today;
+    v_day := (date_trunc('month', v_day) + interval '2 months - 1 day')::date;
+  end loop;
+  return v_rows;
+end;
 $fn$;
 
 notify pgrst, 'reload schema';

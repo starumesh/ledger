@@ -45,7 +45,9 @@ export function withCardStatements(expenses: CardPurchase[], uploads: StatementU
       left -= counted
       purchases[index] = { ...expense, dueDate: bill.dueDate, amount: counted === amount ? expense.amount : formatPaise(counted) }
     }
-    if (left > 0n) purchases.push({ id: `statement-${bill.id}`, cardId: bill.cardId, amount: formatPaise(left), paymentMethod: 'credit_card', purchaseDate: bill.statementDate, billingDate: bill.statementDate, dueDate: bill.dueDate, status: 'pending' })
+    // An outstanding amount is owed from the day it is entered, before its bill is out.
+    const entered = bill.enteredAt ? localDay(bill.enteredAt) : bill.statementDate
+    if (left > 0n) purchases.push({ id: `statement-${bill.id}`, cardId: bill.cardId, amount: formatPaise(left), paymentMethod: 'credit_card', purchaseDate: entered < bill.statementDate ? entered : bill.statementDate, billingDate: bill.statementDate, dueDate: bill.dueDate, status: 'pending' })
   }
   return purchases
 }
