@@ -157,7 +157,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
               ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
               : `A new entry is added ${everyLabel(repeatEvery).toLowerCase()} from its date for you to confirm, up to the end date if you set one.`}</p>}
           </div>}
-          {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
+          {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
           {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
           <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : title}</Button></div>
         </form>

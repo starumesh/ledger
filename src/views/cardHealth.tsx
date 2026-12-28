@@ -38,7 +38,7 @@ export function CardHealthSheet({ name, month, health, money, onClose }: { name:
             {limit ? <>
               <strong className="card-health-figure">{limit.percent === 0 && health.used > 0n ? 'Under 1%' : `${limit.percent}%`}</strong>
               <div className={`card-health-bar${limit.healthy ? '' : ' is-high'}`} aria-hidden="true"><i style={{ width: `${Math.min(limit.percent, 100)}%` }} /><b style={{ left: `${HEALTHY_USE}%` }} /></div>
-              <p>{money(formatPaise(health.used))} of {money(formatPaise(limit.total))} owed {usedOn}</p>
+              <p>{money(formatPaise(health.used))} of {money(formatPaise(limit.total))} owed {usedOn}{health.onEmis > 0n && `, with ${money(formatPaise(health.onEmis))} left on card EMIs`}</p>
             </> : <p>No limit is saved for this card yet. <a className="text-btn" href="#/settings">Add it in Settings</a></p>}
           </section>
           <section>

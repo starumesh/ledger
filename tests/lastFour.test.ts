@@ -39,9 +39,26 @@ beforeAll(async () => {
   `)
   for (const name of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   await db.exec(readFileSync('supabase/migrations/20270103090000_last_four_digits.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20270106090000_loan_account.sql', 'utf8'))
   await db.exec(`insert into auth.users values ('${asha}', 'a@x.y', '{"username":"asha"}'), ('${ravi}', 'r@x.y', '{"username":"ravi"}'); update account_approvals set approved = true;`)
 }, 60000)
 afterAll(() => db.close())
+
+describe('the account a loan is paid from', () => {
+  it('is kept, changed, left alone by an older page, and only ever one of your own', async () => {
+    const account = async (user: string) => (await as(user, `insert into financial_accounts (name, kind, opening_on) values ('Bank', 'bank', current_date) returning id`))[0].id
+    const [bank, theirs] = [await account(asha), await account(ravi)]
+    const add = (from: string) => as(asha, `select add_loan('Home', 'Bank', 100000, 0, 5000, current_date, null, current_date, null, '${from}') as id`)
+    await expect(add(theirs)).rejects.toThrow(/foreign key/)
+    const [{ id }] = await add(bank)
+    expect(await loan()).toMatchObject({ accountId: bank })
+    await as(asha, `select change_loan('${id}', 'Home', 'Bank', 5000, 0, null, current_date, null)`)
+    expect(await loan()).toMatchObject({ accountId: bank })
+    await as(asha, `delete from financial_accounts where id = '${bank}'`)
+    expect(await loan()).toMatchObject({ accountId: null, name: 'Home' })
+    await as(asha, 'delete from loans')
+  })
+})
 
 describe('storing them', () => {
   it('takes 4 digits and nothing longer', async () => {

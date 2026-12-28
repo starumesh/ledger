@@ -1,13 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
-import { goTo, openLedger, openSection } from './person'
+import { day, goTo, openLedger, openSection } from './person'
+
+/** What the app says for a loan with this many months left, counting this one. */
+const closes = (months: number) => {
+  const [year, month] = day(0).split('-').map(Number)
+  return `Closes ${new Date(Date.UTC(year, month - 2 + months, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`
+}
 
 const settings = async (page: Page, section: string) => {
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
   await openSection(page, section)
 }
 
-async function addLoan(page: Page, months: string) {
+/** `from` is only needed when there is more than one account or card. */
+async function addLoan(page: Page, months: string, from?: string) {
   await page.getByRole('button', { name: 'Add loan' }).click()
+  if (from) await page.getByLabel('Paid from').selectOption(from)
   await page.getByLabel('Loan name').fill('Bike loan')
   await page.getByLabel('Outstanding amount').fill('60000')
   await page.getByLabel('Monthly EMI').fill('5000')
@@ -30,22 +38,30 @@ test('an account needs no opening date, and a loan is kept by its months left', 
   await expect(problem).toBeHidden()
 
   await openSection(page, 'Cards, people / vendors & loans')
-  await addLoan(page, '4.5')
+  await addLoan(page, '4.5', 'Second bank')
   const wrong = page.getByText('Enter the months left as a whole number')
   await expect(wrong).toBeVisible()
   // It also goes by itself.
   await expect(wrong).toBeHidden({ timeout: 14_000 })
   await page.getByLabel('Months left').fill('48')
+  await expect(page.getByText(closes(48))).toBeVisible()
   await page.getByRole('button', { name: 'Save loan' }).click()
   const loan = page.getByRole('row').filter({ hasText: 'Bike loan' })
-  await expect(loan.getByRole('cell', { name: '48', exact: true })).toBeVisible()
+  await expect(loan.getByRole('cell', { name: `48 ${closes(48)}` })).toBeVisible()
 
   await loan.getByRole('button', { name: 'Edit loan' }).click()
   await page.getByLabel('Months left').fill('30')
+  await expect(page.getByText(closes(30))).toBeVisible()
   await page.getByRole('button', { name: 'Save loan' }).click()
-  await expect(loan.getByRole('cell', { name: '30', exact: true })).toBeVisible()
+  await expect(loan.getByRole('cell', { name: `30 ${closes(30)}` })).toBeVisible()
   await goTo(page, 'Ledger')
   await expect(page.locator('.deck-card').filter({ hasText: 'Bike loan' })).toContainText('30 of 30')
+
+  // Paying an EMI starts with the loan's own account.
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click()
+  await page.getByLabel('Entry type').fill('Loan EMI')
+  await page.locator('.entry-field-loan select').selectOption('Bike loan')
+  await expect(page.locator('.entry-field-account select option:checked')).toHaveText('Second bank')
 })
 
 test('Family shows no loan balance and has no Settings', async ({ page, browser }) => {

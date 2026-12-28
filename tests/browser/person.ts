@@ -11,6 +11,8 @@ let made = 0
 export const newName = () => `t${Date.now().toString(36)}_${process.pid}_${made += 1}`
 
 export async function createAccount(page: Page, username: string) {
+  // The app allows 20 new accounts an hour from one address, which all of these tests share.
+  expect((await owner.from('account_tries').delete().eq('kind', 'sign_up')).error).toBeNull()
   await page.goto('/#/register')
   await page.getByLabel('Username').fill(username)
   await page.getByLabel('Email').fill('someone@example.com')

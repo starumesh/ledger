@@ -102,12 +102,12 @@ export async function loadReminders(): Promise<Reminders> {
   return dueReminders({ purchases: withCardStatements(purchases, uploads ?? []), cardPayments, cards, emis: unpaidEmis, today: todayIso() })
 }
 
-export function EmiPaymentSheet({ emi, name, accounts, currency, onClose, onSaved }: { emi: UnpaidEmi; name: string; accounts: Account[]; currency: string; onClose: () => void; onSaved: (saved: { text: string; undo: () => Promise<void> }) => void }) {
+export function EmiPaymentSheet({ emi, name, from, accounts, currency, onClose, onSaved }: { emi: UnpaidEmi; name: string; /** The account the loan is paid from, if it has one. */ from?: string | null; accounts: Account[]; currency: string; onClose: () => void; onSaved: (saved: { text: string; undo: () => Promise<void> }) => void }) {
   const active = accounts.filter((account) => account.enabled)
   const left = parsePaise(emi.emiAmount) - parsePaise(emi.amountPaid)
   const [amount, setAmount] = useState(formatPaise(left))
   const [date, setDate] = useState(todayIso())
-  const [accountId, setAccountId] = useState(active[0]?.id ?? '')
+  const [accountId, setAccountId] = useState((active.find((account) => account.id === from) ?? active[0])?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
