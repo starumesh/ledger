@@ -15,3 +15,7 @@ supabase/.branches
 # Design notes and the task list, kept only on the computer they are written on
 docs/superpowers/
 TASKS.md
+# Settings and copies of local development tools
+.claude/
+.mcp.json
+*.bundle

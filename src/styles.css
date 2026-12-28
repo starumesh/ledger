@@ -173,7 +173,6 @@ details[open] > :not(summary) { animation: reveal .2s ease-out; }
 .add-statement:hover { background: var(--tint); }
 .text-btn { background: none; border: 0; padding: 8px 0; color: var(--accent); cursor: pointer; font-weight: 600; }
 .text-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
-.icon-btn { border: 0; background: transparent; font-size: 22px; cursor: pointer; }
 .edit-icon { width: 34px; height: 34px; flex: none; display: inline-grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; padding: 0; transition: color .15s ease, background .15s ease, transform .12s ease-out; }
 .edit-icon:hover { color: var(--ink); background: var(--tint); }
 .delete-confirm { min-height: 30px; padding: 0 11px; color: var(--negative); background: var(--negative-bg); border: 0; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -211,12 +210,11 @@ details[open] > :not(summary) { animation: reveal .2s ease-out; }
 .status-expected { background: var(--expected-bg); color: var(--expected); }
 .is-late { color: var(--negative); font-weight: 500; }
 .amount-pos { color: var(--positive); }
-.amount-neg { color: var(--negative); }
 
 /* Surfaces and tables */
 .card, .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .card { padding: 14px 16px; }
-.card span, .muted { color: var(--muted); font-size: 13px; }
+.card span { color: var(--muted); font-size: 13px; }
 .money { font-size: 24px; margin: 6px 0 0; }
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .split { display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 14px; }
@@ -230,15 +228,12 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; white-space: nowrap
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table-scroll { overflow-x: auto; }
 .table-scroll td { white-space: nowrap; }
-.modal-back { position: fixed; inset: 0; background: rgba(14, 26, 42, 0.45); display: grid; place-items: center; padding: 18px; }
 .modal { width: min(680px, 100%); max-height: 90vh; overflow: auto; background: var(--card); border-radius: 18px; padding: 16px; }
 .modal header { display: flex; justify-content: space-between; align-items: center; }
 .bars { display: grid; gap: 10px; }
-.bar-row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; }
 .bar { height: 10px; border-radius: 999px; background: var(--tint); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .bar i.out { background: var(--clay); }
-.equation { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .search { min-width: 180px; border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; background: var(--surface); }
 .config { max-width: 720px; margin: 8vh auto; padding: 24px; }
 code { font-size: 13px; }
