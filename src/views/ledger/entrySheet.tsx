@@ -14,6 +14,7 @@ import type { EditTarget, Line } from './lines'
 import { createHolding, holdingsFor } from './holdings'
 import { leftToPay, saveDraft } from './saveEntry'
 import { DraftField, ENTRY_FIELD_ORDER, KindField, OPTIONAL } from './entryFields'
+import { leaveRef } from '../../components/leaving'
 
 export type Notice = { text: string; undo?: () => Promise<void> }
 
@@ -73,7 +74,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
 
   return (
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>{title}</h2><p>{editing ? 'Update the linked record, amount, or dates.' : plan ? 'Fill in what is left. It then moves out of Coming up.' : 'Choose a type to see the relevant fields.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form className="entry-form" onSubmit={async (event) => {

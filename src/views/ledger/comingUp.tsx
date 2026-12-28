@@ -7,6 +7,7 @@ import { formatPaise, parsePaise } from '../../domain/money'
 import { currentMonthStart, formatDate, monthLabel, parseNonNegativeAmount, parsePositiveAmount, shiftMonth, todayIso } from '../../lib/format'
 import type { Category } from '../../services/repository'
 import * as api from '../../services/repository'
+import { leaveRef } from '../../components/leaving'
 
 /** Months that one tap chooses, and how many more the full list offers. */
 const NEAR_MONTHS = 6
@@ -78,7 +79,7 @@ export function ComingUp({ start, plans, categories, currency, money, covered, o
 
   const editing = form === 'new' ? null : form
   return (
-    <div className="coming-back" onClick={(event) => { if (event.target === event.currentTarget && !form) onClose() }}>
+    <div className="coming-back" ref={leaveRef} onClick={(event) => { if (event.target === event.currentTarget && !form) onClose() }}>
       <aside className="coming" role="dialog" aria-modal="true" aria-label="Coming up" tabIndex={-1} ref={pane}>
         <header>
           {form && <button type="button" className="edit-icon" aria-label="Back to the list" onClick={() => setForm(null)}><Icon name="back" /></button>}

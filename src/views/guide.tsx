@@ -6,6 +6,7 @@ import { formatPaise } from '../domain/money'
 import { potFigures, potPace, type Pot, type PotHolding } from '../domain/pots'
 import { formatDate, todayIso } from '../lib/format'
 import type { PotData } from '../services/potData'
+import { leaveRef } from '../components/leaving'
 
 /** What the guide opens with: every type, one type, or the types that fit a pot. */
 export type GuideStart = { view: 'list' } | { view: 'page'; id: GuideId } | { view: 'fit'; pot: Pot }
@@ -105,7 +106,7 @@ export function Guide({ start, holdings, pots, money, onStart, onClose }: {
     : 'What each type is, and what to know before you choose one.'
 
   return (
-    <div className="sheet-back guide-back" onClick={onClose}>
+    <div className="sheet-back guide-back" ref={leaveRef} onClick={onClose}>
       <div ref={sheet} className="sheet guide" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading">
           {shown && start.view !== 'page' && <button type="button" className="edit-icon" aria-label="Back" onClick={back}><Icon name="back" /></button>}

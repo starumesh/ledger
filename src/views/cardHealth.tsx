@@ -3,6 +3,7 @@ import { Icon } from '../components/icons'
 import { HEALTHY_USE, healthTip, type CardHealth } from '../domain/cardHealth'
 import { formatPaise } from '../domain/money'
 import { dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
+import { leaveRef } from '../components/leaving'
 
 function paymentText(health: CardHealth): { label: string; detail: string; tone: 'good' | 'bad' | 'plain' } {
   const due = `Due ${formatDate(health.dueDate)}`
@@ -28,7 +29,7 @@ export function CardHealthSheet({ name, month, health, money, onClose }: { name:
   const payment = paymentText(health)
   const usedOn = health.usedOn === todayIso() && health.usedOn !== health.billDate ? 'today' : `on the bill date, ${formatDate(health.usedOn)}`
   return (
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet card-health" role="dialog" aria-modal="true" aria-label={`Card health for ${name}`} onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>Card health</h2><p>{name}, {monthLabel(month)}</p></div><button type="button" className="edit-icon" aria-label="Close" autoFocus onClick={onClose}><Icon name="close" /></button></header>
         <div className="card-health-body">

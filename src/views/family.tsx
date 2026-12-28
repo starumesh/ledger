@@ -7,6 +7,7 @@ import { formatPaise, parsePaise } from '../domain/money'
 import { currentMonthStart, dueHint, formatDate, monthLabel, parsePositiveAmount, todayIso } from '../lib/format'
 import { AppError, plainError } from '../services/errors'
 import * as family from '../services/family'
+import { leaveRef } from '../components/leaving'
 
 type Money = (value: string) => string
 
@@ -192,7 +193,7 @@ function AddSheet({ item, partner, days, currency, onClose, onSaved }: { item: F
   }
 
   return (
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>{title}</h2><p>{isEntry
           ? `This goes into ${partner}’s ledger, marked as added by you. It does not change yours.`
