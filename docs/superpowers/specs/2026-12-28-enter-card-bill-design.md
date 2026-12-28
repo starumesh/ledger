@@ -2,7 +2,7 @@
 
 **Why:** A card's due looks as if it can only come from entered purchases. A total can already be typed, but only through "Enter the figures without a file" inside Upload statement, where nobody looks for it.
 
-**Approved on 2026-12-28.**
+**Approved on 2026-12-28.** `2026-12-28-card-outstanding-design.md` came later. It replaces the rule below that the higher figure stays, and adds the outstanding amount.
 
 ## What it does
 

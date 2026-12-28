@@ -53,12 +53,14 @@ Family view is the only way one account sees anything of another's money, and it
 
 - `family_links` and `family_payments` have no table grants. `family_shares` is limited to a person's own rows.
 - The other person's data is reached only through `security definer` functions (`family_view`, `add_family_entry`, `remove_family_entry`). Each call checks the caller, the link, the shared item, what they may do with it, and the shared months. Their helper functions cannot be called by a client.
-- Entries outside the shared months are not returned. Balances are returned only when shared. A payment for something that is not shared is returned as "Other payment", without its note or name.
+- Entries outside the shared months are not returned. Balances are returned only when shared, and what is owed on a loan never is. A transfer is returned without its note or the other account. A payment for something that is not shared is returned as "Other payment", without its note or name.
 - `invite_family` gives the same answer whether the username exists, has not answered, or declined. One invite can be open at a time, with 10 a day at most, and each ends after 30 days.
 - An entry the other person adds to a shared account or card belongs to the owner and records who added it. `set_user_id` lets only these functions name another owner.
 - Either person can stop. That deletes both people's shares at once, and each keeps their own data.
 
 `tests/family.test.ts` checks these limits as two users.
+
+One other `security definer` function changes rows by itself. `card_purchase_on_outstanding` is a trigger on `expenses` that adjusts the entered bill of the card a purchase is on. It has the owner's rights because someone in Family can add a purchase to a card that is not theirs. It only touches the row of that card and its owner, and nobody can call it directly. `tests/dataSafety.test.ts` lists every such function and fails for a new one.
 
 Unauthenticated requests have no table privileges. Reports are `security invoker` functions, so they run as the caller and see only that caller’s rows.
 
@@ -96,7 +98,9 @@ Turn off **Allow new users to sign up** in the Auth settings. Otherwise accounts
 
 - A user who can sign in can read and change everything in their own ledger. There are no separate roles inside an account. Someone they share with in Family sees or adds only what was shared.
 - `username_available` no longer has execute grants for `anon` or `authenticated`. Signup reports a taken username from the server function only.
-- Dates are civil dates as entered. The profile timezone is stored and is not used to shift those dates.
+- Statements are read inside the browser. The PDF and its password are not sent or stored, only the figures the person saves.
+- Cards, accounts and loans can keep the last 4 digits of their number. The database refuses more than that.
+- Dates are civil dates as entered. The profile timezone is stored and does not shift them.
 - The publishable key can be extracted from the built site. RLS is what keeps other users’ rows private. A bug in a policy would be visible to anyone with the key.
-- Hosted isolation was not executed against a live project in this workspace, because no project URL or key is configured. `tests/postgres.test.ts` runs the migrations and the user A / user B checks locally.
+- `tests/postgres.test.ts` runs the migrations and the user A / user B checks locally, and the browser tests run against a Supabase made for each run. `supabase/tests/rls_isolation.sql` still has to be run on a live project to check that one.
 - Email delivery and leaked-password protection depend on dashboard settings this repo cannot turn on for you.

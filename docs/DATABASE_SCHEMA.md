@@ -8,9 +8,12 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 |---|---|
 | `profiles` | Username, email copy, display name, currency (INR), timezone (`Asia/Kolkata`). No password column. |
 | `categories` | Income and expense categories. System rows can be disabled, not deleted. |
-| `financial_accounts` | Cash, bank, and UPI accounts with an opening balance on an opening date. |
+| `financial_accounts` | Savings, overdraft, pocket, wallet, cash and older UPI accounts, with an opening balance on an opening date. |
+| `account_transfers` | Money moved between two accounts of one person. |
+| `month_opening_balances` | An opening balance typed in for a month, used in place of the one worked out. |
 | `credit_cards` | Limit (0 means not entered), statement day, due day. |
-| `card_statements` | A bill: statement date, due date, total due, minimum due. |
+| `statement_uploads` | The figures of a card or account statement for a month, read from a PDF or typed in. For a card, `amount_due` is its bill. The PDF is never stored. |
+| `card_statements` | What a card payment is saved against. It does not decide the size of a bill, and goes when its last payment is deleted. |
 | `card_statement_payments` | Cash paid toward a statement. Not an expense. |
 | `expenses` | One-time or generated bills, including card purchases. |
 | `expense_payments` | Partial or full cash payments, dated, so a January bill paid in February stays in the right month. |
@@ -18,10 +21,15 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `loans` | Home, personal, car, education, consumer, business, or other borrowing. `account_id` is the account chosen as its lender, and `lender` keeps a name for when there is none. |
 | `loan_installments` | Reducing-balance rows: opening principal, principal, interest, EMI, closing principal. |
 | `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
+| `people` | Names to choose from for entries. |
 | `receivables` / `receivable_repayments` | Money lent and each amount paid back. |
 | `investments` | One row for each holding: its kind, the amount invested and value as on a date, and its terms. `expenses.investment_id` and `income_entries.investment_id` link ledger entries to it. |
 | `recurring_rules` | Weekly, monthly, quarterly, half-yearly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. On a card EMI, `emi_left` is what was outstanding when `emi_months` were left. |
-| `dashboard_preferences` | Which dashboard widgets are visible. |
+| `savings_pots` / `pot_moves` | Goals, and the money tagged for them. |
+| `planned_expenses` | The Coming up list. |
+| `dashboard_preferences` | Which parts of the screens show, the launch screen, and everyday spending. |
+| `family_links` / `family_shares` / `family_payments` | Two linked people, what each shares, and notes of what they paid towards it. |
+| `account_approvals` | Whether each account may be used. |
 | `account_admins` | The accounts that have the People screen. Only `make_admin`, in the SQL editor, adds one. |
 | `account_tries` | Wrong passwords and new accounts, counted to limit both. Erased after a day. |
 | `account_emails` | The contact email of each account. Not the sign-in address in `profiles.email`. |
@@ -57,12 +65,12 @@ Prepayment and term changes delete future installments that have no payments and
 For a window:
 
 - Opening cash is the sum of account positions on the day before the window.
-- An account contributes its opening balance once `as_of` is on or after the day before `opening_on`, then adds income received, receivable repayments, and subtracts cash expense payments, card statement payments, EMI and foreclosure payments, and amounts lent.
+- An account contributes its opening balance once `as_of` is on or after the day before `opening_on`, then adds income received, receivable repayments, and subtracts cash expense payments, card statement payments, EMI and foreclosure payments, and amounts lent. Transfers move money from one account to the other. An account statement adds what its month shows beyond the entries.
 - Expected income counts money received inside the window, otherwise the expected amount if it was not already received by the window’s end.
 - Cash expense obligations are non-card expenses whose due date (or billing date) falls in the window. Card purchases are reported as `cardPurchases` by `purchase_date` (or `billing_date` for older rows without one) and are not cash.
 - A payment whose bill was due outside the window is a late cash item, so a January bill paid in February hits February cash and stays a January obligation.
 - EMI obligations are installment amounts due in the window. Loan principal is a separate balance-sheet figure.
-- Card dues in the projection are card payments made in the window, plus card purchases whose bill is due in the window and is still unpaid at its end. Statement totals are not used. A statement is removed when its last payment is deleted.
+- Card dues in the projection are card payments made in the window, plus card bills that are due in the window and still unpaid at its end. See Card bills below for how much a bill is.
 - Lending in the window is cash out. Expected repayments are the remaining receivable for rows whose expected date is in the window. Repayments received are not added to income.
 
 Projected closing is:
@@ -70,6 +78,19 @@ Projected closing is:
 `opening + income - cash expenses - late expenses - EMIs due - other loan cash - card dues - late card payments - lending + expected repayments`
 
 Actual available cash is the cash position on `as_of` (today, or the window end when that is earlier).
+
+## Card bills
+
+A card's bill for a month is the amount in `statement_uploads.amount_due`, or the total of its purchases when there is none. `src/domain/statements.ts` and these functions follow the same rules, so a change to one side has to be made on the other:
+
+- `counted_card_purchases` counts purchases only up to the entered amount, the earliest first. `card_statement_remainders` is the part that no purchase explains. `card_purchase_balances` takes payments off, the oldest bill first.
+- `entered_amount` and `entered_at` are what was entered, and when. The trigger `card_purchase_on_outstanding` adds a purchase to `amount_due` when it was added after that and before the bill date. Changing or deleting that purchase changes the bill, also later. Purchases added from the bill date on do not.
+- An outstanding amount counts as owed from the day it was entered, before its bill date.
+- A payment counts only towards bills dated on or before the payment.
+
+## Card EMIs
+
+A card EMI is a rule in `recurring_rules` with a card, an end date, `emi_left` and `emi_months`. Its monthly entry is an ordinary purchase on the card. What is left falls evenly with each bill, and `src/domain/cardEmi.ts` works it out. The available limit is the limit, less what is owed on the card, less what is left on its EMIs. When a statement gave the whole outstanding amount, that is used instead, because it has the EMIs in it.
 
 ## Recurring entries
 
