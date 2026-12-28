@@ -3,6 +3,7 @@ import { cardBillsDue, cardPurchaseBalances, expenseInMonth, purchaseDateOf, typ
 import { CARD_EMI } from '../../domain/cardEmi'
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
+import { billStage, billedInMonth, countsOnTop, paidPurchases, raisedByEntries } from '../../domain/statements'
 import { formatDate, todayIso } from '../../lib/format'
 import type { IncomeRow } from '../../services/repository'
 import type { LedgerData } from '../../services/screens'
@@ -29,15 +30,26 @@ export type Line = {
   billCard?: string
   /** Set on an entry that repeats every month. 'waiting' until the person confirms it. */
   recurring?: 'waiting' | 'repeats'
+  /** What deleting it does to a card bill: lowers it by the amount, leaves it at the amount, or goes back to it. */
+  billAfter?: { change: 'lowers' | 'stays' | 'goes back'; amount: string }
   /** True on the month's part of a card EMI. */
   cardEmi?: boolean
-  /** The uploaded statement this line comes from. */
+  /** The uploaded statement or the entered bill this line comes from. */
   upload?: string
   /** Amounts shown with the description, kept apart so that they can be hidden. */
   figures?: { label: string; amount: string }[]
 }
 
 const UNPAID = new Set(['pending', 'partial', 'overdue', 'upcoming'])
+
+/** Said before a line is deleted, when that has to do with a card bill. */
+export function deleteNote({ billAfter }: Line, money: (value: string) => string): string | undefined {
+  if (!billAfter) return undefined
+  const amount = money(billAfter.amount)
+  if (billAfter.change === 'lowers') return `This also takes ${amount} off the card bill.`
+  if (billAfter.change === 'stays') return `The card bill stays at ${amount}.`
+  return `This removes the amount you entered. ${Number(billAfter.amount) > 0 ? `The bill goes back to ${amount}, added up from your entries.` : 'No bill is left for this month.'}`
+}
 
 /** Card purchases are left out here. They count through the card bill line in the month the bill is due. */
 export function stillToPay(line: Line): number {
@@ -58,6 +70,8 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
   const lines: Line[] = []
   const recurring = (mark: boolean | undefined, open: boolean) => mark === undefined ? undefined : mark && open ? 'waiting' as const : 'repeats' as const
   const balances = cardPurchaseBalances(billed, cardPayments)
+  const paid = paidPurchases(billed, balances, uploads)
+  const enteredBill = (cardId: string | null, due: string) => uploads.flatMap((upload) => upload.kind === 'card' && upload.cardId === cardId && upload.month.slice(0, 7) === due.slice(0, 7) ? [upload] : [])[0]
   const monthUploads = uploads.filter((upload) => upload.month === month)
   const billUpload = (cardId: string) => monthUploads.find((upload) => upload.kind === 'card' && upload.cardId === cardId)
   const unpaidBills = cardBillsDue(billed, cardPayments, monthKey)
@@ -67,10 +81,13 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     : [])
   for (const bill of [...unpaidBills.map((bill) => ({ ...bill, paid: false })), ...paidBills]) {
     const upload = billUpload(bill.cardId)
+    const billDate = upload?.kind === 'card' ? upload.statementDate : bill.billDate
+    const raised = upload?.kind === 'card' && raisedByEntries(upload)
+    const added = upload ? billedInMonth(data.purchases, bill.cardId, monthKey) : 0n
     lines.push({
       key: `card-due-${bill.cardId}-${bill.dueDate}`,
       type: 'Card bill due',
-      description: upload ? `From statement dated ${formatDate(upload.kind === 'card' ? upload.statementDate : bill.billDate)}` : `Bill dated ${formatDate(bill.billDate)}`,
+      description: `${!upload ? 'Added up from your entries' : raised ? 'Added up from your outstanding amount and entries' : billStage(billDate, todayIso()) === 'bill' ? 'Entered by you' : 'Outstanding entered by you'}, bill dated ${formatDate(billDate)}`,
       person: '',
       who: called(cards, bill.cardId),
       amount: bill.amount,
@@ -80,11 +97,12 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       sortAt: upload?.updatedAt ?? '',
       positive: false,
       edit: null,
-      locked: 'This is the unpaid total of the card purchases on this bill.',
+      locked: upload ? 'This is the unpaid part of the amount entered for this bill.' : 'This is the unpaid total of the card purchases on this bill.',
       draft: emptyDraft('Card bill payment', bill.dueDate),
       billCard: bill.cardId,
       upload: upload?.id,
-      figures: upload?.kind === 'card' && upload.outstanding ? [{ label: 'Outstanding', amount: upload.outstanding }] : undefined,
+      billAfter: upload && { change: 'goes back', amount: formatPaise(added) },
+      figures: upload?.kind !== 'card' ? undefined : raised ? [{ label: 'You entered', amount: upload.enteredAmount! }] : upload.outstanding ? [{ label: 'Outstanding', amount: upload.outstanding }] : undefined,
     })
   }
   for (const upload of monthUploads) {
@@ -112,6 +130,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
   for (const expense of expenses) {
     if (!expenseInMonth(expense, monthKey)) continue
     const card = expense.paymentMethod === 'credit_card'
+    const entered = card ? enteredBill(expense.cardId, expense.dueDate ?? expense.billingDate) : undefined
     const expenseDraft = emptyDraft(card ? 'Card expense' : expense.name, card ? purchaseDateOf(expense) : expense.billingDate)
     if (card) expenseDraft.billDate = expense.billingDate
     expenseDraft.flow = card ? '' : 'expense'
@@ -136,10 +155,11 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       amount: expense.amount,
       bill: card ? expense.billingDate : '',
       due: expense.dueDate ?? '',
-      status: card && balances.get(expense.id) === 0n ? 'paid' : expense.status,
+      status: card && paid(expense) ? 'paid' : expense.status,
       sortAt: expense.updatedAt,
       positive: false,
       edit: { table: 'expense', id: expense.id, amountPaid: expense.amountPaid },
+      billAfter: !card ? undefined : entered && !countsOnTop(entered, expense.createdAt) ? { change: 'stays', amount: entered.amountDue } : { change: 'lowers', amount: expense.amount },
       locked: null,
       cardEmi: card && expense.name === CARD_EMI,
       recurring: recurring(marks?.expenses.get(expense.id), Number(expense.amountPaid) === 0),

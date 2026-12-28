@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { KindIcon } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { dueHint, formatDate, monthLabel, todayIso } from '../../lib/format'
-import { stillToPay, type Line } from './lines'
+import { deleteNote, stillToPay, type Line } from './lines'
 
 const TABLE_COLUMNS = [
   { id: 'type', label: 'Type' },
@@ -46,10 +46,11 @@ function canDelete(line: Line): boolean {
   return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-')
 }
 
-function RowTools({ line, confirming, busy, onHealth, onEdit, onAsk, onCancel, onConfirm }: { line: Line; confirming: boolean; busy: boolean; onHealth?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
+function RowTools({ line, note, confirming, busy, onHealth, onEdit, onAsk, onCancel, onConfirm }: { line: Line; note?: string; confirming: boolean; busy: boolean; onHealth?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
   if (confirming) {
     return (
       <div className="row-actions">
+        {note && <span className="delete-note" role="status">{note}</span>}
         <button type="button" className="delete-confirm" aria-label="Confirm delete" disabled={busy} onClick={onConfirm}>Delete</button>
         <button type="button" className="edit-icon" aria-label="Keep entry" onClick={onCancel}><Icon name="close" size={18} /></button>
       </div>
@@ -173,7 +174,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
   const tools = (line: Line) => {
     const card = line.billCard
-    return <RowTools line={line} confirming={confirmKey === line.key} busy={deleting} onHealth={card ? () => onHealth(card) : undefined} onEdit={() => onEdit(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void onDelete(line)} />
+    return <RowTools line={line} note={deleteNote(line, money)} confirming={confirmKey === line.key} busy={deleting} onHealth={card ? () => onHealth(card) : undefined} onEdit={() => onEdit(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void onDelete(line)} />
   }
 
   return (

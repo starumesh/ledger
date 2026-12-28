@@ -5,7 +5,7 @@ import { withDigits, type Numbered } from '../../domain/lastFour'
 import type { CardLimit } from '../../domain/cardHealth'
 import { shortMonth } from '../../domain/loanMonths'
 import { parsePaise } from '../../domain/money'
-import { statementMovements } from '../../domain/statements'
+import { statementMovements, type BillStage } from '../../domain/statements'
 import { dueHint, formatDate, todayIso } from '../../lib/format'
 import type { Account, CardRow, LoanRow } from '../../services/repository'
 import type { LedgerData } from '../../services/screens'
@@ -20,7 +20,7 @@ export type DeckItem =
 const Digits = ({ of: { lastFour } }: { of: Numbered }) => lastFour ? <> <b>••{lastFour}</b></> : null
 
 /** `onBill` is left out while a bill's total cannot be stored. */
-export function CreditCardFace({ card, figures, limit, money, hasBill, onEntries, onHealth, onBill }: { card: CardRow; figures: CardMonth; limit: CardLimit; money: (value: bigint) => string; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void }) {
+export function CreditCardFace({ card, figures, limit, money, stage, hasBill, onEntries, onHealth, onBill }: { card: CardRow; figures: CardMonth; limit: CardLimit; money: (value: bigint) => string; stage: BillStage; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
   const note = figures.due > 0n
     ? `${dueHint(figures.dueDate)}${figures.due < figures.billed ? `, part paid of ${money(figures.billed)}` : ''}`
@@ -28,7 +28,7 @@ export function CreditCardFace({ card, figures, limit, money, hasBill, onEntries
   return (
     <>
       <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}<Digits of={card} /></span></div><button type="button" className="deck-info" aria-label={`Card health for ${withDigits(card)}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
-      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{onBill && <button type="button" className="deck-bill" onClick={onBill}>{hasBill ? 'Edit bill' : 'Enter bill'}</button>}</div>
+      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{onBill && <button type="button" className="deck-bill" onClick={onBill}>{`${hasBill ? 'Edit' : 'Enter'} ${stage}`}</button>}</div>
       <dl>
         <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
         <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>

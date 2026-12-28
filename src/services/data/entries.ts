@@ -20,6 +20,7 @@ export type ExpenseRow = {
   paymentDate: string | null
   notes: string | null
   status: string
+  createdAt: string
   updatedAt: string
   ledgerKind: string | null
   recurringRuleId: string | null
@@ -59,6 +60,7 @@ export const toExpense = (row: any): ExpenseRow => ({
   paymentDate: row.payment_date,
   notes: row.notes,
   status: row.derived_status,
+  createdAt: row.created_at,
   updatedAt: row.updated_at,
   ledgerKind: row.ledger_kind ?? null,
   recurringRuleId: row.recurring_rule_id ?? null,

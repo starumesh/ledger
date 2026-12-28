@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { goTo, openLedger, openSection } from './person'
+import { entry, goTo, openLedger, openSection } from './person'
 
 test('a card bill is typed on the card, edited and undone', async ({ page }) => {
   await openLedger(page)
@@ -7,6 +7,8 @@ test('a card bill is typed on the card, edited and undone', async ({ page }) => 
   await openSection(page, 'Cards, people / vendors & loans')
   await page.getByRole('button', { name: 'Add card' }).click()
   await page.getByLabel('Card name').fill('Travel card')
+  // Billed on the 1st and due on the 28th, so this month's bill is always out and next month's never is.
+  await page.getByLabel('Due day').fill('28')
   await page.getByRole('button', { name: 'Save card' }).click()
   await expect(page.getByText('Card added.')).toBeVisible()
   await goTo(page, 'Ledger')
@@ -45,4 +47,64 @@ test('a card bill is typed on the card, edited and undone', async ({ page }) => 
   await sheet.getByLabel('Total due').fill('19000')
   await sheet.getByRole('button', { name: 'Save bill' }).click({ timeout: 5000 })
   await expect(due).toHaveText('₹19,000.00')
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  // An entry on the card is only a record while the bill is entered.
+  const bill = entry(page, 'Card bill due')
+  await expect(bill).toContainText('Entered by you')
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click()
+  const add = page.getByRole('dialog', { name: 'Add entry' })
+  await add.getByLabel('Entry type').fill('Card expense')
+  await add.getByLabel('Amount').fill('30000')
+  await add.locator('.entry-field-card select').selectOption({ index: 1 })
+  await add.getByRole('button', { name: 'Add entry' }).click()
+  await expect(add).toBeHidden()
+  await expect(due).toHaveText('₹19,000.00')
+
+  // Next month's bill is not out yet. The entry above belongs to it, and adds up to it until an amount is entered.
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(bill).toContainText('Added up from your entries')
+  await expect(due).toHaveText('₹30,000.00')
+  await card.getByRole('button', { name: 'Enter outstanding' }).click()
+  await sheet.getByLabel('Outstanding amount').fill('12000')
+  await sheet.getByRole('button', { name: 'Save outstanding' }).click()
+  await expect(due).toHaveText('₹12,000.00')
+  await expect(card.getByRole('button', { name: 'Edit outstanding' })).toBeVisible()
+  await expect(bill).toContainText('Outstanding entered by you')
+
+  // Until the bill date, a new entry is added on top, and comes off again when it is deleted.
+  const addExpense = async (amount: string) => {
+    await page.getByRole('button', { name: 'Add entry', exact: true }).click()
+    await add.getByLabel('Entry type').fill('Card expense')
+    await add.getByLabel('Amount').fill(amount)
+    await add.locator('.entry-field-card select').selectOption({ index: 1 })
+    await add.getByRole('button', { name: 'Add entry' }).click()
+    await expect(add).toBeHidden()
+  }
+  await addExpense('500')
+  await expect(due).toHaveText('₹12,500.00')
+  await expect(bill).toContainText('Added up from your outstanding amount and entries')
+  await expect(bill).toContainText('You entered ₹12,000.00')
+  await page.getByRole('button', { name: 'Previous month' }).click()
+  const small = entry(page, 'Card expense').filter({ hasText: '₹500.00' })
+  await small.getByRole('button', { name: 'Delete' }).click()
+  await expect(small).toContainText('This also takes ₹500.00 off the card bill.')
+  await small.getByRole('button', { name: 'Confirm delete' }).click()
+  await expect(small).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(due).toHaveText('₹12,000.00')
+  await expect(bill).toContainText('Outstanding entered by you')
+
+  await bill.getByRole('button', { name: 'Delete' }).click()
+  await expect(bill).toContainText('The bill goes back to ₹30,000.00')
+  await bill.getByRole('button', { name: 'Keep entry' }).click()
+
+  await page.getByRole('button', { name: 'Previous month' }).click()
+  const record = entry(page, 'Card expense')
+  await record.getByRole('button', { name: 'Delete' }).click()
+  await expect(record).toContainText('The card bill stays at ₹12,000.00.')
+  await record.getByRole('button', { name: 'Confirm delete' }).click()
+  await expect(record).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(due).toHaveText('₹12,000.00')
 })
