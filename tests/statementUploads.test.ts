@@ -127,6 +127,12 @@ describe('uploaded card bill', () => {
     expect(await one<string>('select amount_due::text as value from statement_uploads')).toBe('60.00')
   })
 
+  it('is owed from the day it is entered, before the bill is out', async () => {
+    await bill('60')
+    const owed = (day: string) => one<string>(`select net_worth_balances('${day}', '${day}')->-1->>'cards' as value`)
+    expect([await owed('2020-01-31'), await owed('2029-12-31')]).toEqual(['0.00', '60.00'])
+  })
+
   it('starts again from an amount that is entered again', async () => {
     await bill('60')
     await buy('30', 'now()')

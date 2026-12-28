@@ -32,6 +32,8 @@ export type RecurringRule = {
   cardId: string | null
   investmentId: string | null
   enabled: boolean
+  /** Set on a card EMI. src/domain/cardEmi.ts says what it means. */
+  emi?: { left: string; months: number; since?: string } | null
 }
 
 /** The entry type that subscriptions added in Settings are saved with. */

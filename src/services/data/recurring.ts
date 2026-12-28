@@ -1,6 +1,6 @@
 import type { Cadence, RecurringMarks, RecurringRule } from '../../domain/recurring'
 import { mapSupabaseError } from '../errors'
-import { currentMonthStart, todayIso } from '../../lib/format'
+import { currentMonthStart, localDay, todayIso } from '../../lib/format'
 import { call, db, everyRow } from './client'
 import { listCategories, saveCategory } from './setup'
 
@@ -27,7 +27,8 @@ export async function canChooseFrequency(): Promise<boolean> {
 
 /** Null while recurring entries cannot be stored yet. */
 export async function listRecurring(): Promise<RecurringRule[] | null> {
-  const { data, error } = await db().from('recurring_rules').select('id, kind, cadence, start_date, end_date, day_of_month, name, amount, notes, account_id, card_id, investment_id, enabled').order('name')
+  // Every column, because those of card EMIs are missing until their migration has been applied.
+  const { data, error } = await db().from('recurring_rules').select('*').order('name')
   if (error && lacksRecurring(error)) {
     console.warn('Recurring entries cannot be stored:', error)
     return null
@@ -47,6 +48,7 @@ export async function listRecurring(): Promise<RecurringRule[] | null> {
     cardId: row.card_id,
     investmentId: row.investment_id,
     enabled: row.enabled,
+    emi: row.emi_left ? { left: String(row.emi_left), months: row.emi_months, since: localDay(row.created_at) } : null,
   }))
 }
 
@@ -101,9 +103,9 @@ export async function addRepeating(input: { type: string; notes: string; investm
 }
 
 /** Changes a recurring entry, and what it has added from today on that is not confirmed yet. `next` is set when it moves to other dates. */
-export async function changeRecurring(rule: Pick<RecurringRule, 'id' | 'cadence' | 'amount' | 'dayOfMonth' | 'notes' | 'accountId' | 'cardId' | 'investmentId' | 'endDate' | 'enabled'> & { next?: string | null }): Promise<void> {
+export async function changeRecurring(rule: Pick<RecurringRule, 'id' | 'cadence' | 'amount' | 'dayOfMonth' | 'notes' | 'accountId' | 'cardId' | 'investmentId' | 'endDate' | 'enabled' | 'emi'> & { next?: string | null }): Promise<void> {
   // Saved first, so that the entries added again below belong to the right investment.
-  const { error } = await db().from('recurring_rules').update({ investment_id: rule.investmentId }).eq('id', rule.id)
+  const { error } = await db().from('recurring_rules').update({ investment_id: rule.investmentId, ...(rule.emi ? { emi_left: rule.emi.left, emi_months: rule.emi.months } : {}) }).eq('id', rule.id)
   if (error) throw mapSupabaseError(error)
   await call(db().rpc(rule.next ? 'change_recurring_every' : 'change_recurring', {
     ...(rule.next ? { p_cadence: rule.cadence, p_next: rule.next } : {}),

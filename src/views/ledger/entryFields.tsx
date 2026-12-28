@@ -201,7 +201,11 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   )
   if (field === 'card' && editing?.table === 'card-payment') return <Field label="Card"><input value={withDigits(cards.find((card) => card.id === draft.card) ?? { name: '' })} readOnly /></Field>
   if (field === 'card') return <CardField draft={draft} cards={cards} onChange={onChange} />
-  if (field === 'loan') return <Field label="Loan"><select value={draft.loan} onChange={(event) => set({ loan: event.target.value, amount: draft.amount || (loans.find((loan) => loan.id === event.target.value)?.emiAmount ?? '') })}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.id}>{withDigits(loan)}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
+  if (field === 'loan') return <Field label="Loan"><select value={draft.loan} onChange={(event) => {
+    const loan = loans.find((item) => item.id === event.target.value)
+    const from = accounts.find((account) => account.enabled && account.id === loan?.accountId)
+    set({ loan: event.target.value, amount: draft.amount || (loan?.emiAmount ?? ''), account: from?.id ?? draft.account })
+  }}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.id}>{withDigits(loan)}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
   if (field === 'person') {
     const names = [...new Set(peopleNames)]
     const required = canonicalType(draft.type) === 'Receivable'

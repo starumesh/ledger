@@ -1,6 +1,9 @@
+import { emisAfter, emisOn, leftAfter, type CardEmi } from './cardEmi'
 import { cardPurchaseBalances, purchaseDateOf, type CardPayment, type CardPurchase } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
-import { cardMonth } from './monthCards'
+import { balanceDate, cardMonth } from './monthCards'
+import { occurrences } from './recurring'
+import { addDays } from './reminders'
 import type { StatementUpload } from './statements'
 
 /** The share of a card's limit, in percent, that is widely advised to stay under for a good credit score. */
@@ -15,6 +18,8 @@ export type CardHealth = {
   usedOn: string
   /** Owed on that day, in paise. This is close to what a bank reports for the month. */
   used: bigint
+  /** The part of it that is left on EMIs not billed yet. Zero when the bank's own total is used, which has them in it. */
+  onEmis: bigint
   /** Null when no limit is saved. The share is rounded down, so that it never reads 30% while under it. */
   limit: { total: bigint; percent: number; healthy: boolean; healthyAmount: bigint } | null
   payment: BillPayment
@@ -31,12 +36,56 @@ export function savedLimit(creditLimit: string): bigint | null {
   return limit > 0n ? limit : null
 }
 
+/** Everything owed on a card as its statement for the month says, EMIs included. Null when it does not say. */
+function bankTotal(uploads: StatementUpload[], cardId: string, monthKey: string): { total: bigint; on: string } | null {
+  for (const upload of uploads) {
+    if (upload.kind !== 'card' || upload.cardId !== cardId || !upload.month.startsWith(monthKey) || !upload.outstanding) continue
+    if (parsePaise(upload.outstanding) >= parsePaise(upload.amountDue)) return { total: parsePaise(upload.outstanding), on: upload.statementDate }
+  }
+  return null
+}
+
+export type CardLimit = {
+  /** The day the figures are for: today, or the last day of a past month. */
+  on: string
+  /** Null when no limit is saved. Never under zero. */
+  available: { total: bigint; left: bigint } | null
+  /** What is left on the card's EMIs that are not billed yet, and the last month one is billed in. Null without any. */
+  emis: { left: bigint; months: number; closes: string } | null
+}
+
+/** What can still be spent on a card. `purchases` already include what uploaded statements add. */
+export function cardLimit(input: Omit<Parameters<typeof cardHealth>[0], 'card'> & { card: { id: string; creditLimit: string } }): CardLimit {
+  const { card, monthKey, today } = input
+  const on = balanceDate(monthKey, today)
+  const emis = emisOn(input.emis ?? [], card.id, monthKey, on)
+  const onEmis = emis.reduce((sum, emi) => sum + leftAfter(emi, on), 0n)
+  const purchases = input.purchases.filter((expense) => expense.paymentMethod === 'credit_card' && expense.cardId === card.id && purchaseDateOf(expense) <= on)
+  const payments = input.payments.filter((payment) => payment.cardId === card.id && payment.paymentDate <= on)
+  let used = [...cardPurchaseBalances(purchases, payments).values()].reduce((sum, owed) => sum + owed, onEmis)
+  const stated = bankTotal(input.uploads, card.id, monthKey)
+  if (stated && stated.on <= on) {
+    const sum = (amounts: string[]) => amounts.reduce((total, amount) => total + parsePaise(amount), 0n)
+    // An EMI billed since then was already in the bank's total.
+    const billedSince = (input.emis ?? []).filter((emi) => emi.cardId === card.id).reduce((total, emi) => total + parsePaise(emi.amount) * BigInt(occurrences(emi, addDays(stated.on, 1), on < emi.endDate ? on : emi.endDate).length), 0n)
+    used = stated.total + sum(purchases.filter((expense) => purchaseDateOf(expense) > stated.on).map((expense) => expense.amount)) - billedSince - sum(payments.filter((payment) => payment.paymentDate > stated.on).map((payment) => payment.amount))
+  }
+  const total = savedLimit(card.creditLimit)
+  const left = total === null ? 0n : total - (used > 0n ? used : 0n)
+  return {
+    on,
+    available: total === null ? null : { total, left: left > 0n ? left : 0n },
+    emis: emis.length === 0 ? null : { left: onEmis, months: Math.max(...emis.map((emi) => emisAfter(emi, on))), closes: emis.map((emi) => emi.endDate).sort().at(-1)! },
+  }
+}
+
 /** How one card was used and paid in one month. `purchases` already include what uploaded statements add. */
 export function cardHealth(input: {
   card: { id: string; creditLimit: string; billingDay: number; dueDay: number }
   purchases: CardPurchase[]
   payments: CardPayment[]
   uploads: StatementUpload[]
+  emis?: CardEmi[]
   monthKey: string
   today: string
 }): CardHealth {
@@ -49,12 +98,15 @@ export function cardHealth(input: {
 
   const billDate = upload?.statementDate ?? month.billDate
   const usedOn = billDate < today ? billDate : today
-  // An outstanding amount entered before the bill date is already owed.
-  const entered = upload && `statement-${upload.id}`
-  const balances = cardPurchaseBalances(purchases.filter((expense) => purchaseDateOf(expense) <= usedOn || expense.id === entered), payments.filter((payment) => payment.paymentDate <= usedOn))
-  let used = [...balances.values()].reduce((sum, owed) => sum + owed, 0n)
+  const balances = cardPurchaseBalances(purchases.filter((expense) => purchaseDateOf(expense) <= usedOn), payments.filter((payment) => payment.paymentDate <= usedOn))
+  let onEmis = emisOn(input.emis ?? [], card.id, monthKey, usedOn).reduce((sum, emi) => sum + leftAfter(emi, usedOn), 0n)
+  let used = [...balances.values()].reduce((sum, owed) => sum + owed, onEmis)
   // The bank's own total covers what was never entered here, such as purchases turned into EMIs.
-  if (upload?.outstanding && parsePaise(upload.outstanding) >= parsePaise(upload.amountDue)) used = parsePaise(upload.outstanding)
+  const stated = bankTotal(input.uploads, card.id, monthKey)
+  if (stated) {
+    used = stated.total
+    onEmis = 0n
+  }
 
   const total = savedLimit(card.creditLimit)
   const limit = total === null ? null : {
@@ -78,7 +130,7 @@ export function cardHealth(input: {
     : month.due > 0n ? (month.dueDate < today ? 'overdue' : 'open')
     : missed ? 'late' : 'on-time'
 
-  return { billDate, usedOn, used, limit, payment, dueDate: month.dueDate, owed: month.due, paidOn }
+  return { billDate, usedOn, used, onEmis, limit, payment, dueDate: month.dueDate, owed: month.due, paidOn }
 }
 
 /** One thing to do next, the most pressing first. */

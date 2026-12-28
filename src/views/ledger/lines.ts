@@ -1,5 +1,6 @@
 import { emptyDraft, type EntryDraft } from '../../domain/ledger'
 import { cardBillsDue, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPurchase } from '../../domain/cardPurchase'
+import { CARD_EMI } from '../../domain/cardEmi'
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
 import { billStage, billedInMonth, countsOnTop, paidPurchases, raisedByEntries } from '../../domain/statements'
@@ -33,6 +34,8 @@ export type Line = {
   recurring?: 'waiting' | 'repeats'
   /** What deleting it does to a card bill: lowers it by the amount, leaves it at the amount, or goes back to it. */
   billAfter?: { change: 'lowers' | 'stays' | 'goes back'; amount: string }
+  /** True on the month's part of a card EMI. */
+  cardEmi?: boolean
   /** The uploaded statement or the entered bill this line comes from. */
   upload?: string
   /** Amounts shown with the description, kept apart so that they can be hidden. */
@@ -160,6 +163,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       edit: { table: 'expense', id: expense.id, amountPaid: expense.amountPaid },
       billAfter: !card ? undefined : entered && !countsOnTop(entered, expense.createdAt) ? { change: 'stays', amount: entered.amountDue } : { change: 'lowers', amount: expense.amount },
       locked: null,
+      cardEmi: card && expense.name === CARD_EMI,
       recurring: recurring(marks?.expenses.get(expense.id), Number(expense.amountPaid) === 0),
       draft: expenseDraft,
     })

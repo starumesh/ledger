@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardHealth, healthTip, savedLimit } from '../src/domain/cardHealth'
+import { cardHealth, cardLimit, healthTip, savedLimit } from '../src/domain/cardHealth'
 import { withCardStatements, type StatementUpload } from '../src/domain/statements'
 
 const card = { id: 'c1', creditLimit: '100000.00', billingDay: 10, dueDay: 28 }
@@ -26,8 +26,11 @@ describe('how much of a limit was used', () => {
   })
 
   it('counts an outstanding amount entered before the bill date', () => {
-    const uploads: StatementUpload[] = [{ kind: 'card', id: 'u', cardId: 'c1', month: '2027-01-01', statementDate: '2027-01-10', dueDate: '2027-01-28', amountDue: '9000.00', outstanding: null, updatedAt: '' }]
-    expect(health({ monthKey: '2027-01', uploads, purchases: withCardStatements([jan], uploads), payments: [] }).used).toBe(900000n)
+    const uploads: StatementUpload[] = [{ kind: 'card', id: 'u', cardId: 'c1', month: '2027-01-01', statementDate: '2027-01-10', dueDate: '2027-01-28', amountDue: '9000.00', outstanding: null, updatedAt: '', enteredAt: '2026-12-20T10:00:00Z' }]
+    const now = { monthKey: '2027-01', uploads, purchases: withCardStatements([jan], uploads), payments: [] }
+    expect(health(now).used).toBe(900000n)
+    expect(cardLimit({ card, ...now, today: '2026-12-26' }).available?.left).toBe(9100000n)
+    expect(cardLimit({ card, ...now, today: '2026-12-19' }).available?.left).toBe(9500000n)
   })
 
   it('leaves other cards out', () => {

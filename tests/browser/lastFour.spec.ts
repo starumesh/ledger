@@ -25,6 +25,7 @@ test('two cards with the same name are told apart by their last 4 digits', async
     await expect(page.getByRole('cell', { name: kept, exact: true })).toBeVisible()
   }
   await page.getByRole('button', { name: 'Add loan' }).click()
+  await page.getByLabel('Paid from').selectOption('Main bank ••9012')
   await page.getByLabel('Loan name').fill('Bike loan')
   await page.getByLabel('Last 4 digits').fill('7788')
   await page.getByLabel('Outstanding amount').fill('60000')
