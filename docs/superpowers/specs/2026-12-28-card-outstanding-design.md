@@ -12,4 +12,4 @@ Follows `2026-12-28-enter-card-bill-design.md` and replaces its rule that the hi
 - Entries on an entered bill are paid together, once the whole bill is.
 - An amount read from a PDF counts as entered, because it is checked before it is saved.
 
-`supabase/migrations/20270105090000_entered_card_bills.sql` applies the same rules to Projected closing, net worth and Family, and adds new entries on top of an outstanding amount. The app and the database must both have it, or their totals differ when entries exceed the entered amount.
+`supabase/migrations/20270107090000_entered_card_bills.sql` applies the same rules to Projected closing, net worth and Family, and adds new entries on top of an outstanding amount. The app and the database must both have it, or their totals differ when entries exceed the entered amount.
