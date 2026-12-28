@@ -103,7 +103,7 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 - `supabase/migrations` schema, functions, and RLS
 - `supabase/functions/username-signup` and `username-login` server-side username accounts
 - `scripts` what the publish workflow runs to update the database
-- `docs` setup, schema, and security notes. `docs/superpowers/specs` keeps why some features work as they do
+- `docs` setup, schema, and security notes
 
 Sign-in is a username and password. Supabase Auth still stores an email, so each account gets a random one at `users.ledger.invalid`. That address is not a mailbox and is never shown. Wrong passwords and new accounts are limited, as described in `docs/SECURITY.md`. Account creation runs in `username-signup`, which marks the auth user confirmed and returns a session. A new account waits until whoever runs the ledger approves it on the People screen, as described in `docs/SUPABASE_SETUP.md`. There is no email confirmation step. Someone who cannot sign in uses "Ask for help", and whoever runs the ledger emails them a temporary password, also described there. The contact email asked for at sign-up is kept apart from the sign-in address and only used for that.
 
