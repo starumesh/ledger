@@ -3,9 +3,11 @@ import { plainError } from '../../services/errors'
 import { Button, Field, KindIcon } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { dueHint, monthLabel, todayIso } from '../../lib/format'
+import { formatPaise, parsePaise } from '../../domain/money'
 import type { Report } from '../../services/repository'
 import * as api from '../../services/repository'
 import { pendingDues, stillToPay, type Line } from './lines'
+import { Counting } from '../../components/counting'
 
 const BILLS_SHOWN = 4
 
@@ -27,12 +29,13 @@ export function BalanceCard({ report, manualOpening, lines, month, closed, shows
     await onCalculate()
     setCalculating(false)
   }
+  const amount = (value: string) => <Counting paise={parsePaise(value)} show={(paise) => money(formatPaise(paise))} />
   return (
     <article className="balance">
       <span className="balance-label">Projected closing</span>
       <div className="balance-figure" role="status">
         {closed
-          ? <strong>{money(report.projection.closing)}</strong>
+          ? <strong>{amount(report.projection.closing)}</strong>
           : <button type="button" className="calculate" disabled={calculating} onClick={() => void calculate()}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}
       </div>
       <p>{closed
@@ -41,11 +44,11 @@ export function BalanceCard({ report, manualOpening, lines, month, closed, shows
       <dl className="balance-parts">
         <div>
           <dt>Opening{manualOpening !== null ? ' · Manual' : ''} <button type="button" aria-label={manualOpening !== null ? 'Edit opening balance' : 'Set opening balance'} onClick={onEditOpening}>{manualOpening !== null ? 'Edit' : 'Set'}</button></dt>
-          <dd>{money(report.openingBalance)}</dd>
+          <dd>{amount(report.openingBalance)}</dd>
         </div>
-        {shows('expectedIncome') && <div><dt>Expected in</dt><dd>{money(report.expectedIncome)}</dd></div>}
-        {shows('expenses') && <div><dt>Outgoing</dt><dd>{money(report.expensesPaid)}</dd></div>}
-        {shows('upcomingDues') && <div><dt>Pending dues</dt><dd>{money(pendingDues(lines).toFixed(2))}</dd></div>}
+        {shows('expectedIncome') && <div><dt>Expected in</dt><dd>{amount(report.expectedIncome)}</dd></div>}
+        {shows('expenses') && <div><dt>Outgoing</dt><dd>{amount(report.expensesPaid)}</dd></div>}
+        {shows('upcomingDues') && <div><dt>Pending dues</dt><dd>{amount(pendingDues(lines).toFixed(2))}</dd></div>}
       </dl>
     </article>
   )

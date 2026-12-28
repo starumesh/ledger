@@ -12,11 +12,18 @@ const FLICK_SPEED = 0.45
 export function CardDeck({ label, cards }: { label: string; cards: DeckCard[] }) {
   const [frontKey, setFrontKey] = useState(cards[0]?.key)
   const [drag, setDrag] = useState(0)
+  /** The card that has just left the front, and where it was let go. It flies off to that side, then tucks in behind. */
+  const [thrown, setThrown] = useState<{ key: string; side: 1 | -1; from: number } | null>(null)
   const start = useRef<{ id: number; x: number; at: number } | null>(null)
   const front = Math.max(0, cards.findIndex((card) => card.key === frontKey))
   const many = cards.length > 1
 
-  const show = (index: number) => setFrontKey(cards[(index + cards.length) % cards.length].key)
+  const show = (index: number, from = 0) => {
+    const next = cards[(index + cards.length) % cards.length]
+    if (next.key === cards[front].key) return
+    setThrown({ key: cards[front].key, side: index > front ? -1 : 1, from })
+    setFrontKey(next.key)
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     if (!many || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
     event.preventDefault()
@@ -37,7 +44,7 @@ export function CardDeck({ label, cards }: { label: string; cards: DeckCard[] })
     start.current = null
     setDrag(0)
     const swiped = Math.abs(distance) >= SWIPE_DISTANCE || (Math.abs(distance) >= FLICK_DISTANCE && speed >= FLICK_SPEED)
-    if (!cancelled && swiped) show(front + (distance < 0 ? 1 : -1))
+    if (!cancelled && swiped) show(front + (distance < 0 ? 1 : -1), distance)
   }
 
   return (
@@ -45,14 +52,16 @@ export function CardDeck({ label, cards }: { label: string; cards: DeckCard[] })
       <div className={`deck-cards${drag ? ' is-dragging' : ''}`} style={{ '--pull': Math.min(1, Math.abs(drag) / 160) } as CSSProperties} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={(event) => onPointerEnd(event, true)}>
         {cards.map((card, index) => {
           const depth = (index - front + cards.length) % cards.length
+          const flying = depth !== 0 && thrown?.key === card.key ? thrown : null
           return (
             <article
               key={card.key}
-              className={`deck-card is-${card.tone}`}
+              className={`deck-card is-${card.tone}${flying ? ' is-thrown' : ''}`}
               data-depth={Math.min(depth, 3)}
               aria-label={`${card.name}, ${index + 1} of ${cards.length}`}
               inert={depth !== 0}
-              style={depth === 0 && drag ? { transform: `translateX(${drag}px) rotate(${drag / 60}deg)` } : undefined}
+              style={depth === 0 && drag ? { transform: `translateX(${drag}px) rotate(${drag / 60}deg)` } : flying ? { '--side': flying.side, '--from': `${flying.from}px`, '--tilt': `${flying.from / 60}deg` } as CSSProperties : undefined}
+              onAnimationEnd={(event) => { if (event.animationName === 'throw' && event.target === event.currentTarget) setThrown((now) => now?.key === card.key ? null : now) }}
             >
               {card.body}
             </article>

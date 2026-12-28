@@ -15,6 +15,7 @@ import { People } from './views/people'
 import { AddEmail } from './views/accountHelp'
 import { Settings } from './views/settings'
 import { TopSwitch } from './components/topSwitch'
+import { changeScreen } from './components/screenChange'
 import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
@@ -34,6 +35,9 @@ const VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'insights', label: 'Insights', icon: 'insights' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
+
+/** Left to right, as in the top bar. People is reached from Settings. */
+const SCREEN_ORDER: View[] = [...VIEWS.map((item) => item.id), 'people']
 
 /** The screen named in the address. Anything after it names a part of that screen, as in #/settings/recurring. */
 const screenName = () => window.location.hash.replace('#/', '').split('/')[0]
@@ -63,6 +67,14 @@ function SignedApp() {
   /** Shown in place of the sign-in form after someone whose account is not approved tries to get in. */
   const [waiting, setWaiting] = useState(false)
   const [view, setView] = useState<View>(readView())
+  /** The screen being gone to. The address changes and the tap both ask for it, and only the first one slides. */
+  const heading = useRef(view)
+  const showView = useRef((next: View) => {
+    if (heading.current === next) return
+    const forward = SCREEN_ORDER.indexOf(next) > SCREEN_ORDER.indexOf(heading.current)
+    heading.current = next
+    changeScreen(() => setView(next), forward)
+  }).current
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState('')
   /** Someone without a contact email is asked for one before the ledger opens. They can put it off. */
@@ -102,12 +114,12 @@ function SignedApp() {
       else if (name === 'forgot' || name === 'reset') {
         setAuthView('login')
         window.location.hash = '#/login'
-      } else setView(readView())
+      } else showView(readView())
     }
     window.addEventListener('hashchange', onHash)
     onHash()
     return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+  }, [showView])
 
   useEffect(() => {
     if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
@@ -150,6 +162,7 @@ function SignedApp() {
         const next: View = launchPeriod(nextLaunch) ? 'insights' : 'ledger'
         window.history.replaceState(null, '', `#/${next}`)
         setMonth(currentMonthStart())
+        heading.current = next
         setView(next)
       }
       setProfile(nextProfile)
@@ -215,7 +228,7 @@ function SignedApp() {
 
   if (needsEmail) return <AddEmail username={profile.username} onDone={() => setNeedsEmail(false)} />
 
-  const go = (next: View) => { window.location.hash = `#/${next}`; setView(next) }
+  const go = (next: View) => { window.location.hash = `#/${next}`; showView(next) }
   const money = (value: string) => amountsHidden ? '₹ ••••••' : formatMoney(value || '0', profile.preferredCurrency)
   const toggleAmounts = () => {
     localStorage.setItem('ledger-hide-amounts', amountsHidden ? 'no' : 'yes')
@@ -244,7 +257,7 @@ function SignedApp() {
           <div className="topbar-tools">
             <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
             <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
-            {family?.partner && view !== 'settings' && view !== 'people' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => setShown(on ? 'family' : 'mine')} />}
+            {family?.partner && view !== 'settings' && view !== 'people' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => changeScreen(() => setShown(on ? 'family' : 'mine'), on)} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
             <a className="tool-btn desktop-only" href="#/settings" aria-label="Settings" title="Settings" aria-current={view === 'settings' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go('settings') }}><Icon name="settings" /></a>
             <button type="button" className="tool-btn" aria-label="Sign out" title={`Sign out ${name}`} onClick={() => api.signOut()}><Icon name="signout" /></button>
