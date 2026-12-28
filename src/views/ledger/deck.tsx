@@ -36,7 +36,7 @@ export function CreditCardFace({ card, figures, limit, money, stage, hasBill, on
         <div><dt>Outstanding</dt><dd>{money(figures.outstanding)}</dd></div>
       </dl>
       {(limit.available || limit.emis) && <div className="deck-limit">
-        {limit.available && <p>Available limit{limit.on === todayIso() ? '' : ` on ${formatDate(limit.on)}`} <b>{money(limit.available.left)}</b> of {money(limit.available.total)}</p>}
+        {limit.available && <p>Available{limit.on === todayIso() ? '' : ` on ${formatDate(limit.on)}`}: <b>{money(limit.available.left)}</b></p>}
         {limit.emis && <p>Card EMIs <b>{money(limit.emis.left)}</b> left, {limit.emis.months} {limit.emis.months === 1 ? 'month' : 'months'}, closes {shortMonth(`${limit.emis.closes.slice(0, 7)}-01`)}</p>}
       </div>}
     </>
@@ -71,7 +71,7 @@ export function AccountFace({ account, figures, balanceOn, money, onEntries }: {
         <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
         <b>{figures.balance === null ? '—' : <Counting paise={figures.balance} show={money} />}</b>
         {figures.balance === null && <em>Opened on {formatDate(account.openingOn)}</em>}
-        {overdraft && <em>You owe {money(overdraft.owed)}{overdraft.left !== null && `, ${money(overdraft.left)} of the limit left`}</em>}
+        {overdraft && <em>You owe {money(overdraft.owed)}{overdraft.left !== null && `. Available: ${money(overdraft.left)}`}</em>}
       </div>
       <dl>
         <div><dt>Spent</dt><dd>{money(figures.spent)}</dd></div>

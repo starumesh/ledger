@@ -49,7 +49,7 @@ test('money moves from the bank to a wallet and an overdraft', async ({ page }) 
   const edit = page.getByRole('dialog', { name: 'Edit entry' })
   await edit.getByLabel(/^To/).selectOption({ label: 'Business OD' })
   await edit.getByRole('button', { name: 'Save changes' }).click()
-  await expect(cardOf(page, 'Business OD').locator('.deck-main')).toContainText('You owe ₹1,000.00, ₹9,000.00 of the limit left')
+  await expect(cardOf(page, 'Business OD').locator('.deck-main')).toContainText('You owe ₹1,000.00. Available: ₹9,000.00')
   await expect(cardOf(page, 'Paytm').locator('.deck-main b')).toHaveText('₹0.00')
 
   await row.getByRole('button', { name: 'Delete' }).click()
