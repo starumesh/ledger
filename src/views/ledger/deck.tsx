@@ -3,7 +3,6 @@ import { Icon } from '../../components/icons'
 import { accountMonth, cardMonth, loanMonth, type AccountMonth, type CardMonth, type LoanMonth } from '../../domain/monthCards'
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import type { CardLimit } from '../../domain/cardHealth'
-import { shortMonth } from '../../domain/loanMonths'
 import { parsePaise } from '../../domain/money'
 import { statementMovements, type BillStage } from '../../domain/statements'
 import { accountType, overdraftUse } from '../../domain/accounts'
@@ -35,10 +34,7 @@ export function CreditCardFace({ card, figures, limit, money, stage, hasBill, on
         <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>
         <div><dt>Outstanding</dt><dd>{money(figures.outstanding)}</dd></div>
       </dl>
-      {(limit.available || limit.emis) && <div className="deck-limit">
-        {limit.available && <p>Available{limit.on === todayIso() ? '' : ` on ${formatDate(limit.on)}`}: <b>{money(limit.available.left)}</b></p>}
-        {limit.emis && <p>Card EMIs <b>{money(limit.emis.left)}</b> left, {limit.emis.months} {limit.emis.months === 1 ? 'month' : 'months'}, closes {shortMonth(`${limit.emis.closes.slice(0, 7)}-01`)}</p>}
-      </div>}
+      {limit.available && <p className="deck-limit">Available{limit.on === todayIso() ? '' : ` on ${formatDate(limit.on)}`}: <b>{money(limit.available.left)}</b></p>}
     </>
   )
 }
