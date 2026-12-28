@@ -5,13 +5,13 @@ import { everyRow, db, call } from './client'
 export const toStatementUpload = (row: any): StatementUpload => {
   const shared = { id: row.id, month: row.month, updatedAt: row.updated_at }
   return row.card_id
-    ? { ...shared, kind: 'card', cardId: row.card_id, statementDate: row.statement_date, dueDate: row.due_date, amountDue: String(row.amount_due), outstanding: row.outstanding === null ? null : String(row.outstanding) }
+    ? { ...shared, kind: 'card', cardId: row.card_id, statementDate: row.statement_date, dueDate: row.due_date, amountDue: String(row.amount_due), outstanding: row.outstanding === null ? null : String(row.outstanding), ...(row.entered_at && { enteredAmount: String(row.entered_amount), enteredAt: row.entered_at }) }
     : { ...shared, kind: 'account', accountId: row.account_id, spent: String(row.spent), received: String(row.received) }
 }
 
 /** Null while statements cannot be stored yet. */
 export async function listStatementUploads(): Promise<StatementUpload[] | null> {
-  const { data, error } = await everyRow(() => db().from('statement_uploads').select('id, card_id, account_id, month, statement_date, due_date, amount_due, outstanding, spent, received, updated_at'))
+  const { data, error } = await everyRow(() => db().from('statement_uploads').select('*'))
   if (error && ['PGRST205', '42P01'].includes((error as { code?: string }).code ?? '')) {
     console.warn('Statements cannot be stored:', error)
     return null

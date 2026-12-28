@@ -10,7 +10,7 @@ import { balanceDate } from '../../domain/monthCards'
 import { withDigits } from '../../domain/lastFour'
 import { formatPaise } from '../../domain/money'
 import { cardHealth } from '../../domain/cardHealth'
-import { withCardStatements } from '../../domain/statements'
+import { billStage, withCardStatements } from '../../domain/statements'
 import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingUp'
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
 import { ConfirmList } from '../confirmList'
@@ -54,6 +54,8 @@ function workOut(month: string, data: LedgerData): Shown {
 
 /** The total kept for a card's bill in the month on screen, typed in or read from a statement. */
 const cardUpload = ({ month, data }: Shown, cardId: string) => data.uploads?.filter((upload) => upload.kind === 'card').find((upload) => upload.cardId === cardId && upload.month === month)
+
+const stageOf = (shown: Shown, item: Extract<DeckItem, { kind: 'card' }>) => billStage(cardUpload(shown, item.source.id)?.statementDate ?? item.month.billDate, todayIso())
 
 const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
 
@@ -232,7 +234,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
       const name = withDigits(item.source)
       const entries = () => showActivity('all', name)
-      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
+      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
       if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
       return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
@@ -301,7 +303,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       )}
       {billCard?.kind === 'card' && shown && (
         <CardBillSheet
-          card={billCard.source} month={shown.month} dueDate={billCard.month.dueDate} saved={cardUpload(shown, billCard.source.id)}
+          card={billCard.source} month={shown.month} stage={stageOf(shown, billCard)} dueDate={billCard.month.dueDate} saved={cardUpload(shown, billCard.source.id)}
           purchases={shown.data.purchases} cardPayments={shown.data.cardPayments} currency={currency} money={money}
           onClose={() => setBillOf(null)} onSaved={statementSaved}
         />

@@ -2,7 +2,7 @@ import type { Account, CardRow, ExpenseRow, IncomeRow, InstallmentRow, Receivabl
 import { cardPurchaseBalances, purchaseDateOf } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
 import { monthEnd, type AccountMovement } from './monthCards'
-import { statementMovements, withCardStatements, type StatementUpload } from './statements'
+import { billedInMonth, paidPurchases, statementMovements, withCardStatements, type StatementUpload } from './statements'
 
 export const EXPORT_COLUMNS = [
   'Date', 'Type', 'Money', 'Amount', 'Amount settled', 'Settled on', 'Status', 'Category', 'Person / Vendor', 'Account', 'Card / Loan', 'Bill date', 'Due / expected date', 'Notes',
@@ -54,9 +54,10 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
     const cardId = statementOf.get(payment.statementId)?.cardId
     return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
   }))
+  const paid = paidPurchases(purchases, balances, source.uploads)
   const rows: ExportRow[] = []
 
-  for (const expense of source.expenses) {
+  for (const [index, expense] of source.expenses.entries()) {
     const card = expense.paymentMethod === 'credit_card'
     const owed = balances.get(expense.id)
     rows.push(row({
@@ -64,9 +65,9 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
       Type: card ? 'Card expense' : expense.name,
       Money: card ? 'On card' : 'Out',
       Amount: expense.amount,
-      'Amount settled': owed === undefined ? expense.amountPaid : formatPaise(parsePaise(expense.amount) - owed),
+      'Amount settled': owed === undefined ? expense.amountPaid : formatPaise(parsePaise(purchases[index].amount) - owed),
       'Settled on': expense.paymentDate ?? '',
-      Status: owed === 0n ? 'paid' : expense.status,
+      Status: card && paid(expense) ? 'paid' : expense.status,
       Category: expense.categoryName,
       'Person / Vendor': expense.personName ?? '',
       Account: card ? '' : accountName(expense.accountId),
@@ -89,6 +90,24 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
       'Card / Loan': cardName(purchase.cardId),
       'Bill date': purchase.billingDate,
       'Due / expected date': purchase.dueDate ?? '',
+    }))
+  }
+  // Entries can add up to more than the amount entered for their bill. Only that amount counts.
+  for (const bill of source.uploads) {
+    if (bill.kind !== 'card') continue
+    const extra = billedInMonth(source.expenses, bill.cardId, bill.month.slice(0, 7)) - parsePaise(bill.amountDue)
+    if (extra <= 0n) continue
+    const open = purchases.some((purchase) => purchase.cardId === bill.cardId && purchase.dueDate === bill.dueDate && (balances.get(purchase.id) ?? 0n) > 0n)
+    rows.push(row({
+      Date: bill.statementDate,
+      Type: 'Card bill, less than its entries',
+      Money: 'On card',
+      Amount: formatPaise(-extra),
+      'Amount settled': '0.00',
+      Status: !open ? 'paid' : bill.dueDate < today ? 'overdue' : 'pending',
+      'Card / Loan': cardName(bill.cardId),
+      'Bill date': bill.statementDate,
+      'Due / expected date': bill.dueDate,
     }))
   }
   for (const movement of statementMovements(source.uploads, source.movements, source.accounts)) {

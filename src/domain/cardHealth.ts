@@ -49,7 +49,9 @@ export function cardHealth(input: {
 
   const billDate = upload?.statementDate ?? month.billDate
   const usedOn = billDate < today ? billDate : today
-  const balances = cardPurchaseBalances(purchases.filter((expense) => purchaseDateOf(expense) <= usedOn), payments.filter((payment) => payment.paymentDate <= usedOn))
+  // An outstanding amount entered before the bill date is already owed.
+  const entered = upload && `statement-${upload.id}`
+  const balances = cardPurchaseBalances(purchases.filter((expense) => purchaseDateOf(expense) <= usedOn || expense.id === entered), payments.filter((payment) => payment.paymentDate <= usedOn))
   let used = [...balances.values()].reduce((sum, owed) => sum + owed, 0n)
   // The bank's own total covers what was never entered here, such as purchases turned into EMIs.
   if (upload?.outstanding && parsePaise(upload.outstanding) >= parsePaise(upload.amountDue)) used = parsePaise(upload.outstanding)

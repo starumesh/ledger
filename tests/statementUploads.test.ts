@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { cardBillsDue, type CardPurchase } from '../src/domain/cardPurchase'
-import { billDateFor, cardBillNotes, cardBillProblems, statementMovements, withCardStatements, type StatementUpload } from '../src/domain/statements'
+import { billDateFor, billStage, cardBillNotes, cardBillProblems, statementMovements, withCardStatements, type StatementUpload } from '../src/domain/statements'
 
 const user = '11111111-1111-1111-1111-111111111111'
 const other = '22222222-2222-2222-2222-222222222222'
@@ -49,8 +49,9 @@ beforeEach(async () => {
 const bill = (amount: string) => db.exec(`
   insert into statement_uploads (card_id, month, statement_date, due_date, amount_due) values ('${card}', '2030-02-01', '2030-02-08', '2030-02-26', ${amount})
   on conflict (user_id, card_id, month) do update set amount_due = excluded.amount_due`)
-const buy = (amount: string) => db.exec(`
-  insert into expenses (card_id, name, amount, payment_method, purchase_date, billing_date, due_date) values ('${card}', 'Card expense', ${amount}, 'credit_card', '2030-01-20', '2030-02-08', '2030-02-28')`)
+/** Added on the bill date, unless told otherwise. The bill is final by then. */
+const buy = (amount: string, added = "'2030-02-08 00:30+05:30'") => db.exec(`
+  insert into expenses (card_id, name, amount, payment_method, purchase_date, billing_date, due_date, created_at) values ('${card}', 'Card expense', ${amount}, 'credit_card', '2030-01-20', '2030-02-08', '2030-02-28', ${added})`)
 const pay = (amount: string, date: string) => db.exec(`
   with s as (insert into card_statements (card_id, statement_date, due_date, total_due, minimum_due) values ('${card}', '${date}', '${date}', ${amount}, 0) returning id)
   insert into card_statement_payments (statement_id, account_id, amount, payment_date) select id, '${bank}', ${amount}, '${date}' from s`)
@@ -84,10 +85,69 @@ describe('uploaded card bill', () => {
     expect(await one<string>(`select sum(balance)::text as value from card_purchase_balances('2030-02-28')`)).toBe('0.00')
   })
 
-  it('never lowers a bill below the purchases entered', async () => {
+  it('counts the amount entered even when the purchases are more, until that amount is removed', async () => {
     await buy('100')
+    await buy('30')
     await bill('60')
-    expect(await closing('2030-02-01')).toBe('900.00')
+    expect(await closing('2030-02-01')).toBe('940.00')
+    await pay('60', '2030-02-20')
+    expect(await one<string>(`select sum(balance)::text as value from card_purchase_balances('2030-02-28')`)).toBe('0.00')
+    await db.exec('delete from card_statement_payments; delete from card_statements; delete from expenses where amount = 100')
+    expect(await closing('2030-02-01')).toBe('940.00')
+    await db.exec('delete from statement_uploads')
+    expect(await closing('2030-02-01')).toBe('970.00')
+  })
+
+  it('goes up with entries added before the bill date, and down again when they change or go', async () => {
+    const due = () => one<string>(`select amount_due::text || ' of ' || entered_amount::text as value from statement_uploads`)
+    await buy('100', 'now()')
+    await bill('60')
+    expect(await due()).toBe('60.00 of 60.00')
+    await buy('30', 'now()')
+    await buy('7', "'2030-02-07 23:30+05:30'")
+    expect(await due()).toBe('97.00 of 60.00')
+    expect(await closing('2030-02-01')).toBe('903.00')
+    await buy('500')
+    expect(await due()).toBe('97.00 of 60.00')
+    await db.exec(`update expenses set amount = 40 where amount = 30; update expenses set amount = 90 where amount = 100; update expenses set notes = 'x'`)
+    expect(await due()).toBe('107.00 of 60.00')
+    await db.exec(`update expenses set billing_date = '2030-03-08', due_date = '2030-03-28' where amount = 7; delete from expenses where amount in (40, 90, 500)`)
+    expect(await due()).toBe('60.00 of 60.00')
+  })
+
+  it('stays out of the bills of other cards and other people', async () => {
+    await bill('60')
+    await actAs(other)
+    await db.exec(`insert into credit_cards (name, bank, credit_limit, billing_day, due_day) values ('B', 'Bank', 1, 8, 28);
+      insert into expenses (card_id, name, amount, payment_method, billing_date, due_date) select id, 'Card expense', 30, 'credit_card', '2030-02-08', '2030-02-28' from credit_cards`)
+    await actAs(user)
+    expect(await one<string>('select amount_due::text as value from statement_uploads')).toBe('60.00')
+    await db.exec(`insert into credit_cards (id, name, bank, credit_limit, billing_day, due_day) values ('bbbbbbbb-0000-0000-0000-000000000000', 'C', 'Bank', 1, 8, 28);
+      insert into expenses (card_id, name, amount, payment_method, billing_date, due_date) values ('bbbbbbbb-0000-0000-0000-000000000000', 'Card expense', 30, 'credit_card', '2030-02-08', '2030-02-28')`)
+    expect(await one<string>('select amount_due::text as value from statement_uploads')).toBe('60.00')
+  })
+
+  it('starts again from an amount that is entered again', async () => {
+    await bill('60')
+    await buy('30', 'now()')
+    await bill('200')
+    expect(await one<string>(`select amount_due::text || ' of ' || entered_amount::text as value from statement_uploads`)).toBe('200.00 of 200.00')
+    await db.exec('delete from expenses')
+    expect(await closing('2030-02-01')).toBe('800.00')
+  })
+
+  it('owes the partner in Family the same amount', async () => {
+    await buy('100')
+    await buy('30')
+    await bill('60')
+    await db.exec('reset role')
+    try {
+      expect(await one<string>(`select family_card_owed('${card}', '2030-02-28')::text as value`)).toBe('60.00')
+    } finally {
+      await db.exec('set role authenticated')
+    }
+    await actAs(other)
+    expect(await one<number>(`select count(*)::int as value from counted_card_purchases('${user}')`)).toBe(0)
   })
 })
 
@@ -164,7 +224,7 @@ describe('the same rules on the ledger screen', () => {
 
   it('shows one bill for the statement total', () => {
     expect(cardBillsDue(withCardStatements([purchase], [upload]), [], '2030-02')).toMatchObject([{ dueDate: '2030-02-26', amount: '250.00' }])
-    expect(cardBillsDue(withCardStatements([purchase], [{ ...upload, amountDue: '60.00' }]), [], '2030-02')).toMatchObject([{ amount: '100.00' }])
+    expect(cardBillsDue(withCardStatements([purchase], [{ ...upload, amountDue: '60.00' }]), [], '2030-02')).toMatchObject([{ amount: '60.00' }])
   })
 
   it('adds the missing account movements on the last day of the month', () => {
@@ -185,15 +245,18 @@ describe('typing the total of a card bill', () => {
 
   it('says what the due becomes, and what is already entered', () => {
     expect(notes('250.00', [])).toEqual(['Card bill due for February 2030 becomes Rs 250.00.'])
-    expect(notes('250.00', [buy('p1', '100.00', '2030-02-28')])).toEqual(['Card bill due for February 2030 becomes Rs 250.00. Rs 100.00 of it is already entered as purchases, so it is not counted again.'])
+    expect(notes('250.00', [buy('p1', '100.00', '2030-02-28')])).toEqual(['Card bill due for February 2030 becomes Rs 250.00. Your entries for it add up to Rs 100.00. They stay as records, and only the amount you enter here counts.'])
+    expect(notes('60.00', [buy('p1', '100.00', '2030-02-28')])[0]).toMatch(/^Card bill due for February 2030 becomes Rs 60\.00\./)
   })
 
-  it('says when the purchases are more than the total', () => {
-    expect(notes('60.00', [buy('p1', '100.00', '2030-02-28')])).toEqual(['Purchases already entered for this bill add up to Rs 100.00, which is more than this total. The higher figure stays as the Card bill due.'])
+  it('is an outstanding amount until the bill date, and a bill from then on', () => {
+    expect(billStage('2030-02-08', '2030-02-07')).toBe('outstanding')
+    expect(billStage('2030-02-08', '2030-02-08')).toBe('bill')
+    expect(cardBillProblems({ amount: null, dueDate: '2030-02-26', month: '2030-02-01', stage: 'outstanding' })).toEqual(['Enter the outstanding amount, such as 25000.'])
   })
 
   it('mentions an earlier bill that is still unpaid', () => {
-    expect(notes('250.00', [buy('p1', '40.00', '2030-01-28')])[1]).toMatch(/^Rs 40\.00 from earlier bills on this card is still unpaid here\./)
+    expect(notes('250.00', [buy('p1', '40.00', '2030-01-28')])[1]).toMatch(/^Rs 40\.00 from earlier bills on this card is still unpaid here and counts separately\./)
   })
 
   it('needs a total and a due date in the month on screen', () => {

@@ -6,7 +6,7 @@ const ALL = { start: '', end: '' }
 
 const expense = (patch: Partial<ExportSource['expenses'][number]>): ExportSource['expenses'][number] => ({
   id: 'e1', name: 'Rent', categoryId: null, categoryName: 'Rent', accountId: 'a1', cardId: null, personName: null, amount: '32000.00', amountPaid: '0.00', paymentMethod: 'bank',
-  billingDate: '2026-12-03', dueDate: '2026-12-05', paymentDate: null, notes: null, status: 'pending', updatedAt: '', ledgerKind: null, recurringRuleId: null, ...patch,
+  billingDate: '2026-12-03', dueDate: '2026-12-05', paymentDate: null, notes: null, status: 'pending', createdAt: '', updatedAt: '', ledgerKind: null, recurringRuleId: null, ...patch,
 })
 const emi = (patch: Partial<ExportSource['installments'][number]>): ExportSource['installments'][number] => ({
   id: 'i1', loanId: 'l1', loanName: 'Car loan', lender: 'Bank', installmentNumber: 1, dueDate: '2026-12-07', openingPrincipal: '0', principalComponent: '0', interestComponent: '0',
@@ -57,6 +57,14 @@ describe('export rows', () => {
       ],
     }), ALL, TODAY)
     expect(rows.map((row) => [row.Date, row.Money, row.Amount, row.Status])).toEqual([['2026-11-30', 'Out', '500.00', 'recorded'], ['2026-12-18', 'On card', '900.00', 'pending']])
+  })
+
+  it('takes off what entries add beyond the amount entered for the bill', () => {
+    const rows = exportRows(source({
+      expenses: ['600.00', '500.00'].map((amount, i) => expense({ id: `p${i}`, accountId: null, cardId: 'c1', amount, paymentMethod: 'credit_card', purchaseDate: '2026-12-01', billingDate: '2026-12-18', dueDate: '2027-01-05' })),
+      uploads: [{ kind: 'card', id: 'u1', cardId: 'c1', month: '2027-01-01', statementDate: '2026-12-18', dueDate: '2027-01-05', amountDue: '900.00', outstanding: null, updatedAt: '' }],
+    }), ALL, TODAY)
+    expect(rows.map((row) => [row.Type, row.Amount, row['Amount settled'], row.Status])).toEqual([['Card expense', '600.00', '0.00', 'pending'], ['Card expense', '500.00', '0.00', 'pending'], ['Card bill, less than its entries', '-200.00', '0.00', 'pending']])
   })
 
   it('leaves out later EMIs that are still unpaid', () => {

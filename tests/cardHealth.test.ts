@@ -25,6 +25,11 @@ describe('how much of a limit was used', () => {
     expect(health({ monthKey: '2027-01' })).toMatchObject({ used: 5000000n, usedOn: '2026-12-26' })
   })
 
+  it('counts an outstanding amount entered before the bill date', () => {
+    const uploads: StatementUpload[] = [{ kind: 'card', id: 'u', cardId: 'c1', month: '2027-01-01', statementDate: '2027-01-10', dueDate: '2027-01-28', amountDue: '9000.00', outstanding: null, updatedAt: '' }]
+    expect(health({ monthKey: '2027-01', uploads, purchases: withCardStatements([jan], uploads), payments: [] }).used).toBe(900000n)
+  })
+
   it('leaves other cards out', () => {
     expect(health({ purchases: [dec, { ...dec, id: 'x', cardId: 'c2' }] }).used).toBe(4500000n)
   })
