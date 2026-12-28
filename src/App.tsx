@@ -277,7 +277,8 @@ function SignedApp() {
           {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
           {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         </>}
-        {view === 'settings' && <Settings profile={profile} launch={launch} family={family} people={people} onDeleted={() => { setDeleted(true); void api.forgetSession() }} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
+        {/* The key starts it afresh for another person, so that nobody sees what was read for someone else. */}
+        {view === 'settings' && <Settings key={profile.id} profile={profile} launch={launch} family={family} people={people} onDeleted={() => { setDeleted(true); void api.forgetSession() }} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
         {view === 'people' && (people ? <People username={profile.username} onChanged={checkPeople} /> : <p role="status">This screen is only for the person who runs this ledger.</p>)}
       </main>
     </div>

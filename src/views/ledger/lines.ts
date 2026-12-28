@@ -1,6 +1,7 @@
 import { emptyDraft, type EntryDraft } from '../../domain/ledger'
 import { cardBillsDue, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPurchase } from '../../domain/cardPurchase'
 import { CARD_EMI } from '../../domain/cardEmi'
+import { lenderOf } from '../../domain/loanMonths'
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
 import { billStage, billedInMonth, countsOnTop, paidPurchases, raisedByEntries } from '../../domain/statements'
@@ -204,7 +205,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     lines.push({
       key: `emi-${emi.id}`,
       type: 'Loan EMI',
-      description: emi.lender === emi.loanName ? '' : emi.lender,
+      description: lenderNote(loans.find((loan) => loan.id === emi.loanId) ?? { name: emi.loanName, lender: emi.lender }, accounts),
       person: '',
       who: called(loans, emi.loanId) || emi.loanName,
       amount: emi.emiAmount,
@@ -250,7 +251,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     lines.push({
       key: `loan-${loan.id}`,
       type: 'Loan EMI',
-      description: loan.lender === loan.name ? '' : loan.lender,
+      description: lenderNote(loan, accounts),
       person: '',
       who: withDigits(loan),
       amount: loan.emiAmount,
@@ -318,6 +319,9 @@ function called(items: ({ id: string } & Numbered)[], id: string | null): string
   const item = items.find((one) => one.id === id)
   return item ? withDigits(item) : ''
 }
+
+/** Left out when it only repeats the loan's name. */
+const lenderNote = (loan: { name: string; lender: string; accountId?: string | null }, accounts: Parameters<typeof lenderOf>[1]) => distinctNote(lenderOf(loan, accounts), loan.name)
 
 function distinctNote(note: string | null, kind: string): string {
   const text = (note ?? '').trim()

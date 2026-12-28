@@ -1,5 +1,12 @@
+import { withDigits, type Numbered } from './lastFour'
 import { monthEnd } from './monthCards'
 import { monthLabel, shiftMonth } from '../lib/format'
+
+/** Who a loan is with: its account as it is called now, or the name saved with it. */
+export function lenderOf(loan: { lender: string; accountId?: string | null }, accounts: ({ id: string } & Numbered)[]): string {
+  const account = accounts.find((item) => item.id === loan.accountId)
+  return account ? withDigits(account) : loan.lender
+}
 
 /** Months left as typed: null for a blank field, and undefined for anything that is not 1 to 600. */
 export function readMonths(text: string): number | null | undefined {
