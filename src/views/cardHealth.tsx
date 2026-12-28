@@ -27,7 +27,6 @@ export function CardHealthSheet({ name, month, health, money, onClose }: { name:
 
   const { limit } = health
   const payment = paymentText(health)
-  const usedOn = health.usedOn === todayIso() && health.usedOn !== health.billDate ? 'today' : `on the bill date, ${formatDate(health.usedOn)}`
   return (
     <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet card-health" role="dialog" aria-modal="true" aria-label={`Card health for ${name}`} onClick={(event) => event.stopPropagation()}>
@@ -38,12 +37,21 @@ export function CardHealthSheet({ name, month, health, money, onClose }: { name:
             {limit ? <>
               <strong className="card-health-figure">{limit.percent === 0 && health.used > 0n ? 'Under 1%' : `${limit.percent}%`}</strong>
               <div className={`card-health-bar${limit.healthy ? '' : ' is-high'}`} aria-hidden="true"><i style={{ width: `${Math.min(limit.percent, 100)}%` }} /><b style={{ left: `${HEALTHY_USE}%` }} /></div>
-              <p>{money(formatPaise(health.used))} of {money(formatPaise(limit.total))} owed {usedOn}{health.onEmis > 0n && `, with ${money(formatPaise(health.onEmis))} left on card EMIs`}</p>
+              <dl className="card-health-parts">
+                {!health.fromBank && health.onEmis > 0n && <>
+                  <div><dt>Bills and purchases</dt><dd>{money(formatPaise(health.used - health.onEmis))}</dd></div>
+                  <div><dt>Loan left on card EMIs</dt><dd>{money(formatPaise(health.onEmis))}</dd></div>
+                </>}
+                <div><dt>Total used</dt><dd>{money(formatPaise(health.used))}</dd></div>
+              </dl>
+              {health.usedOn !== todayIso() && <p>On the bill date, {formatDate(health.usedOn)}</p>}
+              {health.fromBank && <p>From your statement, with any card EMIs included</p>}
             </> : <p>No limit is saved for this card yet. <a className="text-btn" href="#/settings">Add it in Settings</a></p>}
           </section>
           <section>
             <div className="card-health-row"><h3>Bill payment</h3><span className={`status${payment.tone === 'plain' ? '' : ` is-${payment.tone}`}`}>{payment.label}</span></div>
             <p>{payment.detail}</p>
+            {health.emiDue > 0n && <p>Includes a loan EMI of {money(formatPaise(health.emiDue))}</p>}
           </section>
           <p className="card-health-tip"><Icon name="health" size={18} /><span>{healthTip(health, money)}</span></p>
           <p className="hint">Worked out from your entries{limit ? ' and the limit saved now' : ''}. This is not your credit score.</p>

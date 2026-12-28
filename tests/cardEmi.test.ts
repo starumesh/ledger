@@ -34,20 +34,20 @@ describe('what is left on a card EMI', () => {
 
 describe('the available limit', () => {
   it('takes off what is owed and what is left on EMIs', () => {
-    expect(limit()).toEqual({ on: '2026-12-26', available: { total: 10000000n, left: 5800000n }, emis: { left: 3000000n, months: 6, closes: '2027-06-10' } })
-    expect(limit({ emis: [] })).toMatchObject({ available: { left: 8800000n }, emis: null })
+    expect(limit()).toEqual({ on: '2026-12-26', available: { total: 10000000n, left: 5800000n } })
+    expect(limit({ emis: [] })).toMatchObject({ available: { left: 8800000n } })
   })
 
   it('does not change when an EMI is billed, and frees up when the bill is paid', () => {
     const jan = { monthKey: '2027-01', today: '2027-01-15' }
-    expect(limit(jan)).toMatchObject({ available: { left: 5800000n }, emis: { left: 2500000n, months: 5 } })
+    expect(limit(jan)).toMatchObject({ available: { left: 5800000n } })
     expect(limit({ ...jan, payments: [{ cardId: 'c1', amount: '17000.00', paymentDate: '2027-01-14' }] })).toMatchObject({ available: { left: 7500000n } })
   })
 
   it('leaves out an EMI added later, one on another card and one that is over', () => {
-    expect(limit({ monthKey: '2026-11' }).emis).toBeNull()
-    expect(limit({ emis: [{ ...emi, cardId: 'c2' }] }).emis).toBeNull()
-    expect(limit({ monthKey: '2027-07', today: '2027-07-20' }).emis).toBeNull()
+    expect(limit({ monthKey: '2026-11' }).available!.left).toBe(10000000n)
+    expect(limit({ emis: [{ ...emi, cardId: 'c2' }] }).available!.left).toBe(8800000n)
+    expect(limit({ monthKey: '2027-07', today: '2027-07-20' }).available!.left).toBe(7800000n)
   })
 
   it('trusts the total on a statement, and counts only what came after it', () => {
@@ -57,12 +57,19 @@ describe('the available limit', () => {
     // 42,000 on the 8th, then 1,000 spent. The EMI of the 10th was already in the 42,000.
     expect(limit(jan).available).toEqual({ total: 10000000n, left: 5700000n })
     expect(limit({ ...jan, payments: [{ cardId: 'c1', amount: '5000.00', paymentDate: '2027-01-14' }] }).available!.left).toBe(6200000n)
-    expect(cardHealth({ ...both, ...jan })).toMatchObject({ used: 4200000n, onEmis: 0n })
+    expect(cardHealth({ ...both, ...jan })).toMatchObject({ used: 4200000n, onEmis: 0n, fromBank: true })
   })
 
   it('is not known without a limit, and never goes under zero', () => {
-    expect(limit({ card: { ...card, creditLimit: '0.00' } })).toMatchObject({ available: null, emis: { left: 3000000n } })
+    expect(limit({ card: { ...card, creditLimit: '0.00' } })).toMatchObject({ available: null })
     expect(limit({ card: { ...card, creditLimit: '20000.00' } }).available!.left).toBe(0n)
+  })
+
+  it('says how much of the month’s bill is EMIs', () => {
+    expect(cardHealth(both).emiDue).toBe(0n)
+    expect(cardHealth({ ...both, monthKey: '2027-01', today: '2027-01-15' })).toMatchObject({ emiDue: 500000n, owed: 500000n })
+    expect(cardHealth({ ...both, monthKey: '2027-07', today: '2027-07-20' }).emiDue).toBe(0n)
+    expect(cardHealth({ ...both, monthKey: '2027-01', today: '2027-01-15', emis: [{ ...emi, cardId: 'c2' }] }).emiDue).toBe(0n)
   })
 
   it('goes into card health too', () => {
@@ -70,6 +77,7 @@ describe('the available limit', () => {
     // The bill due in the month can be from the month before the EMI was added.
     expect(cardHealth({ ...both, card: { ...card, billingDay: 20, dueDay: 5 }, purchases: [] })).toMatchObject({ billDate: '2026-11-20', used: 3000000n, onEmis: 3000000n })
     expect(cardHealth({ ...both, monthKey: '2026-11' }).onEmis).toBe(0n)
+    expect(cardHealth(both).fromBank).toBe(false)
     expect(cardHealth({ ...both, emis: undefined })).toMatchObject({ used: 1200000n, onEmis: 0n })
   })
 })

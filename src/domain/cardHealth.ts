@@ -1,7 +1,7 @@
-import { emisAfter, emisOn, leftAfter, type CardEmi } from './cardEmi'
+import { emisOn, leftAfter, type CardEmi } from './cardEmi'
 import { cardPurchaseBalances, purchaseDateOf, type CardPayment, type CardPurchase } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
-import { balanceDate, cardMonth } from './monthCards'
+import { balanceDate, cardMonth, monthEnd } from './monthCards'
 import { occurrences } from './recurring'
 import { addDays } from './reminders'
 import type { StatementUpload } from './statements'
@@ -20,6 +20,10 @@ export type CardHealth = {
   used: bigint
   /** The part of it that is left on EMIs not billed yet. Zero when the bank's own total is used, which has them in it. */
   onEmis: bigint
+  /** True when the amount used is the bank's own total, which has EMIs in it. */
+  fromBank: boolean
+  /** The EMIs that are part of the month's bill, in paise. */
+  emiDue: bigint
   /** Null when no limit is saved. The share is rounded down, so that it never reads 30% while under it. */
   limit: { total: bigint; percent: number; healthy: boolean; healthyAmount: bigint } | null
   payment: BillPayment
@@ -50,16 +54,13 @@ export type CardLimit = {
   on: string
   /** Null when no limit is saved. Never under zero. */
   available: { total: bigint; left: bigint } | null
-  /** What is left on the card's EMIs that are not billed yet, and the last month one is billed in. Null without any. */
-  emis: { left: bigint; months: number; closes: string } | null
 }
 
 /** What can still be spent on a card. `purchases` already include what uploaded statements add. */
 export function cardLimit(input: Omit<Parameters<typeof cardHealth>[0], 'card'> & { card: { id: string; creditLimit: string } }): CardLimit {
   const { card, monthKey, today } = input
   const on = balanceDate(monthKey, today)
-  const emis = emisOn(input.emis ?? [], card.id, monthKey, on)
-  const onEmis = emis.reduce((sum, emi) => sum + leftAfter(emi, on), 0n)
+  const onEmis = emisOn(input.emis ?? [], card.id, monthKey, on).reduce((sum, emi) => sum + leftAfter(emi, on), 0n)
   const purchases = input.purchases.filter((expense) => expense.paymentMethod === 'credit_card' && expense.cardId === card.id && purchaseDateOf(expense) <= on)
   const payments = input.payments.filter((payment) => payment.cardId === card.id && payment.paymentDate <= on)
   let used = [...cardPurchaseBalances(purchases, payments).values()].reduce((sum, owed) => sum + owed, onEmis)
@@ -75,7 +76,6 @@ export function cardLimit(input: Omit<Parameters<typeof cardHealth>[0], 'card'> 
   return {
     on,
     available: total === null ? null : { total, left: left > 0n ? left : 0n },
-    emis: emis.length === 0 ? null : { left: onEmis, months: Math.max(...emis.map((emi) => emisAfter(emi, on))), closes: emis.map((emi) => emi.endDate).sort().at(-1)! },
   }
 }
 
@@ -108,6 +108,10 @@ export function cardHealth(input: {
     onEmis = 0n
   }
 
+  // An EMI is billed on the card's bill day. A statement can be dated a few days off it, so its month decides.
+  const billMonth = billDate.slice(0, 7)
+  const emiDue = (input.emis ?? []).filter((emi) => emi.cardId === card.id).reduce((sum, emi) => sum + parsePaise(emi.amount) * BigInt(occurrences(emi, `${billMonth}-01`, monthEnd(billMonth) < emi.endDate ? monthEnd(billMonth) : emi.endDate).length), 0n)
+
   const total = savedLimit(card.creditLimit)
   const limit = total === null ? null : {
     total,
@@ -130,7 +134,7 @@ export function cardHealth(input: {
     : month.due > 0n ? (month.dueDate < today ? 'overdue' : 'open')
     : missed ? 'late' : 'on-time'
 
-  return { billDate, usedOn, used, onEmis, limit, payment, dueDate: month.dueDate, owed: month.due, paidOn }
+  return { billDate, usedOn, used, onEmis, fromBank: stated !== null, emiDue, limit, payment, dueDate: month.dueDate, owed: month.due, paidOn }
 }
 
 /** One thing to do next, the most pressing first. */

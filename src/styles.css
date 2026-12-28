@@ -317,8 +317,7 @@ code { font-size: 13px; }
 .deck-main em { color: #fff; font-size: 13.5px; font-style: normal; }
 .deck-bill { justify-self: start; margin-top: 10px; }
 .deck-main .is-late { justify-self: start; margin-top: 3px; padding: 1px 8px; color: #6d211f; background: #f8dcd9; border-radius: 6px; font-weight: 600; }
-.deck-limit { margin-top: 12px; }
-.deck-card .deck-limit p { margin: 0; color: var(--deck-muted); font-size: 13.5px; }
+.deck-card .deck-limit { margin: 12px 0 0; color: var(--deck-muted); font-size: 13.5px; }
 .deck-limit b { color: #fff; font-weight: 600; }
 .deck-card dl { display: flex; justify-content: space-between; gap: 14px; margin: 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .18); }
 .deck-card dd { margin: 1px 0 0; font-weight: 600; }
@@ -832,6 +831,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .card-health-bar i { display: block; height: 100%; background: var(--positive); border-radius: 4px; }
 .card-health-bar.is-high i { background: var(--negative); }
 .card-health-bar b { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--ink); }
+/* What the used amount is made of. */
+.card-health-parts { display: grid; gap: 4px; margin: 0 0 8px; font-size: 14px; }
+.card-health-parts div { display: flex; justify-content: space-between; gap: 12px; }
+.card-health-parts dt { color: var(--muted); }
+.card-health-parts dd { margin: 0; }
+.card-health-parts div:last-child:not(:first-child) { padding-top: 6px; border-top: 1px solid var(--line); }
+.card-health-parts div:last-child :is(dt, dd) { color: var(--ink); font-weight: 600; }
 .card-health-tip { display: flex; gap: 10px; padding: 12px 14px; color: var(--ink); background: var(--tint); border-radius: 12px; }
 .card-health-tip .icon { flex: none; margin-top: 1px; color: var(--accent); }
 
