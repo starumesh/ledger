@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { goTo, openLedger, openSection } from './person'
+import { day, goTo, openLedger, openSection } from './person'
+
+/** What the app says for a loan with this many months left, counting this one. */
+const closes = (months: number) => {
+  const [year, month] = day(0).split('-').map(Number)
+  return `Closes ${new Date(Date.UTC(year, month - 2 + months, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`
+}
 
 const settings = async (page: Page, section: string) => {
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
@@ -36,14 +42,16 @@ test('an account needs no opening date, and a loan is kept by its months left', 
   // It also goes by itself.
   await expect(wrong).toBeHidden({ timeout: 14_000 })
   await page.getByLabel('Months left').fill('48')
+  await expect(page.getByText(closes(48))).toBeVisible()
   await page.getByRole('button', { name: 'Save loan' }).click()
   const loan = page.getByRole('row').filter({ hasText: 'Bike loan' })
-  await expect(loan.getByRole('cell', { name: '48', exact: true })).toBeVisible()
+  await expect(loan.getByRole('cell', { name: `48 ${closes(48)}` })).toBeVisible()
 
   await loan.getByRole('button', { name: 'Edit loan' }).click()
   await page.getByLabel('Months left').fill('30')
+  await expect(page.getByText(closes(30))).toBeVisible()
   await page.getByRole('button', { name: 'Save loan' }).click()
-  await expect(loan.getByRole('cell', { name: '30', exact: true })).toBeVisible()
+  await expect(loan.getByRole('cell', { name: `30 ${closes(30)}` })).toBeVisible()
   await goTo(page, 'Ledger')
   await expect(page.locator('.deck-card').filter({ hasText: 'Bike loan' })).toContainText('30 of 30')
 })

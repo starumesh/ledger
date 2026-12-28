@@ -317,6 +317,9 @@ code { font-size: 13px; }
 .deck-main em { color: #fff; font-size: 13.5px; font-style: normal; }
 .deck-bill { justify-self: start; margin-top: 10px; }
 .deck-main .is-late { justify-self: start; margin-top: 3px; padding: 1px 8px; color: #6d211f; background: #f8dcd9; border-radius: 6px; font-weight: 600; }
+.deck-limit { margin-top: 12px; }
+.deck-card .deck-limit p { margin: 0; color: var(--deck-muted); font-size: 13.5px; }
+.deck-limit b { color: #fff; font-weight: 600; }
 .deck-card dl { display: flex; justify-content: space-between; gap: 14px; margin: 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .18); }
 .deck-card dd { margin: 1px 0 0; font-weight: 600; }
 .deck-nav { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; }
@@ -378,6 +381,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .ledger-table .col-due, .ledger-table .col-bill { white-space: nowrap; }
 .ledger-table .col-amount { padding-right: 24px; }
 .row-actions { display: inline-flex; align-items: center; justify-content: flex-end; }
+.loan-closes { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .inline-input { height: 36px; min-width: 0; width: 100%; padding: 2px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .column-menu { position: relative; }
 .column-menu .kind-menu { position: absolute; right: 0; z-index: 5; min-width: 220px; max-height: none; padding: 8px 14px; box-shadow: var(--shadow-pop); transform-origin: top right; }

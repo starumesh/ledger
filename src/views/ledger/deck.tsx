@@ -2,6 +2,8 @@ import type { CardPurchase } from '../../domain/cardPurchase'
 import { Icon } from '../../components/icons'
 import { accountMonth, cardMonth, loanMonth, type AccountMonth, type CardMonth, type LoanMonth } from '../../domain/monthCards'
 import { withDigits, type Numbered } from '../../domain/lastFour'
+import type { CardLimit } from '../../domain/cardHealth'
+import { shortMonth } from '../../domain/loanMonths'
 import { parsePaise } from '../../domain/money'
 import { statementMovements } from '../../domain/statements'
 import { dueHint, formatDate, todayIso } from '../../lib/format'
@@ -18,7 +20,7 @@ export type DeckItem =
 const Digits = ({ of: { lastFour } }: { of: Numbered }) => lastFour ? <> <b>••{lastFour}</b></> : null
 
 /** `onBill` is left out while a bill's total cannot be stored. */
-export function CreditCardFace({ card, figures, money, hasBill, onEntries, onHealth, onBill }: { card: CardRow; figures: CardMonth; money: (value: bigint) => string; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void }) {
+export function CreditCardFace({ card, figures, limit, money, hasBill, onEntries, onHealth, onBill }: { card: CardRow; figures: CardMonth; limit: CardLimit; money: (value: bigint) => string; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
   const note = figures.due > 0n
     ? `${dueHint(figures.dueDate)}${figures.due < figures.billed ? `, part paid of ${money(figures.billed)}` : ''}`
@@ -32,6 +34,10 @@ export function CreditCardFace({ card, figures, money, hasBill, onEntries, onHea
         <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>
         <div><dt>Outstanding</dt><dd>{money(figures.outstanding)}</dd></div>
       </dl>
+      {(limit.available || limit.emis) && <div className="deck-limit">
+        {limit.available && <p>Available limit{limit.on === todayIso() ? '' : ` on ${formatDate(limit.on)}`} <b>{money(limit.available.left)}</b> of {money(limit.available.total)}</p>}
+        {limit.emis && <p>Card EMIs <b>{money(limit.emis.left)}</b> left, {limit.emis.months} {limit.emis.months === 1 ? 'month' : 'months'}, closes {shortMonth(`${limit.emis.closes.slice(0, 7)}-01`)}</p>}
+      </div>}
     </>
   )
 }

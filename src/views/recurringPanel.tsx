@@ -169,7 +169,7 @@ function AddPayment({ rules, accounts, cards, canChoose, onChanged, onError, onI
 export function RecurringPanel({ rules: all, ...shared }: Omit<Shared, 'canChoose'> & { rules: RecurringRule[] }) {
   const [canChoose, setCanChoose] = useState(false)
   useEffect(() => { void api.canChooseFrequency().then(setCanChoose) }, [])
-  const rules = all.filter((rule) => !isInvestmentRule(rule))
+  const rules = all.filter((rule) => !isInvestmentRule(rule) && !rule.emi)
   const active = rules.filter((rule) => rule.enabled && !hasEnded(rule, todayIso())).length
   return (
     <details className="panel settings-card settings-disclosure" id="settings-recurring">

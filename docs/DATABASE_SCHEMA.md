@@ -20,7 +20,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `loan_installment_payments` | EMI, partial, prepayment, or foreclosure cash, split into principal and interest. |
 | `receivables` / `receivable_repayments` | Money lent and each amount paid back. |
 | `investments` | One row for each holding: its kind, the amount invested and value as on a date, and its terms. `expenses.investment_id` and `income_entries.investment_id` link ledger entries to it. |
-| `recurring_rules` | Weekly, monthly, quarterly, half-yearly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. |
+| `recurring_rules` | Weekly, monthly, quarterly, half-yearly, or yearly templates, with an optional end date. `add_recurring_entries` adds their entries. On a card EMI, `emi_left` is what was outstanding when `emi_months` were left. |
 | `dashboard_preferences` | Which dashboard widgets are visible. |
 | `account_admins` | The accounts that have the People screen. Only `make_admin`, in the SQL editor, adds one. |
 | `account_tries` | Wrong passwords and new accounts, counted to limit both. Erased after a day. |

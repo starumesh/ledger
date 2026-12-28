@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { endAfter, readMonths } from '../src/domain/loanMonths'
+import { closesIn, closingMonth, endAfter, readMonths } from '../src/domain/loanMonths'
 import { buildSchedule } from '../src/domain/money'
 import { parseRate } from '../src/lib/format'
 
@@ -13,6 +13,11 @@ it('reads a yearly rate, and a blank one as not entered', () => {
 it('reads months left, and a blank field as not entered', () => {
   expect(['', ' 48 ', '1', '600'].map(readMonths)).toEqual([null, 48, 1, 600])
   expect(['0', '601', '-3', '4.5', 'ten'].map(readMonths)).toEqual([undefined, undefined, undefined, undefined, undefined])
+})
+
+it('says which month a loan closes in, for what is saved and what is typed', () => {
+  expect([['2030-11-30', 1], ['2030-11-05', 10], ['2027-02-28', 31], ['2027-01-04', 5]].map(([endDate, emiDueDay]) => closingMonth({ endDate: endDate as string, emiDueDay: emiDueDay as number }))).toEqual(['2030-11-01', '2030-10-01', '2027-02-01', '2026-12-01'])
+  expect(['48', '12', '1', '', '4.5'].map((typed) => closesIn(typed, 12, '2027-11-01'))).toEqual(['Closes Nov 2030', 'Closes Nov 2027', 'Closes Dec 2026', '', ''])
 })
 
 describe('loans', () => {

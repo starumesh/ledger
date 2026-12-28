@@ -1,5 +1,6 @@
 import { emptyDraft, type EntryDraft } from '../../domain/ledger'
 import { cardBillsDue, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPurchase } from '../../domain/cardPurchase'
+import { CARD_EMI } from '../../domain/cardEmi'
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
 import { formatDate, todayIso } from '../../lib/format'
@@ -28,6 +29,8 @@ export type Line = {
   billCard?: string
   /** Set on an entry that repeats every month. 'waiting' until the person confirms it. */
   recurring?: 'waiting' | 'repeats'
+  /** True on the month's part of a card EMI. */
+  cardEmi?: boolean
   /** The uploaded statement this line comes from. */
   upload?: string
   /** Amounts shown with the description, kept apart so that they can be hidden. */
@@ -138,6 +141,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       positive: false,
       edit: { table: 'expense', id: expense.id, amountPaid: expense.amountPaid },
       locked: null,
+      cardEmi: card && expense.name === CARD_EMI,
       recurring: recurring(marks?.expenses.get(expense.id), Number(expense.amountPaid) === 0),
       draft: expenseDraft,
     })
