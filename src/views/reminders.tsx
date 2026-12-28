@@ -13,6 +13,7 @@ import type { Account, PeopleWaiting } from '../services/repository'
 import * as api from '../services/repository'
 import { loadReminderData } from '../services/screens'
 import { waitingText } from './people'
+import { leaveRef } from '../components/leaving'
 
 /** What the bell lists, or 'off' when it is turned off in Settings. */
 export type Reminders = Reminder[] | 'off'
@@ -128,7 +129,7 @@ export function EmiPaymentSheet({ emi, name, accounts, currency, onClose, onSave
   }
 
   return (
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label="Record EMI payment" onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>Record EMI payment</h2><p>{name}, due {formatDate(emi.dueDate)}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form className="entry-form" onSubmit={(event) => {

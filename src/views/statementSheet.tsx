@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
+import { leaveRef } from '../components/leaving'
 import { cardPurchaseBalances, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import type { AccountMovement } from '../domain/monthCards'
 import { monthEnd } from '../domain/monthCards'
@@ -238,7 +239,7 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
 
   const notes = showFields ? effect() : []
   return (
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label="Upload statement" onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>Upload statement</h2><p>One statement adds one entry. You check the figures before saving.</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form className="entry-form" onSubmit={async (event) => {

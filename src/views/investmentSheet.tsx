@@ -10,6 +10,7 @@ import { formatDate, parseNonNegativeAmount, todayIso } from '../lib/format'
 import type { Account, CardRow } from '../services/repository'
 import * as api from '../services/repository'
 import { PaymentFields, monthlyAmountOf, paymentErrors, savePayments, startPayments } from './investmentPayments'
+import { leaveRef } from '../components/leaving'
 
 const FIELD_ORDER: InvestmentField[] = ['institution', 'monthlyAmount', 'units', 'annualRate', 'startedOn', 'maturesOn', 'maturityAmount']
 const FIELD_INPUT: Record<InvestmentField, 'text' | 'amount' | 'number' | 'date'> = { institution: 'text', monthlyAmount: 'amount', units: 'number', annualRate: 'number', startedOn: 'date', maturesOn: 'date', maturityAmount: 'amount' }
@@ -211,7 +212,7 @@ export function InvestmentSheet({ kind, section, pot, covered, onGuide, editing,
   }
 
   return (
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={editing ? 'Edit investment' : 'Add investment'} onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>{editing ? 'Edit investment' : 'Add investment'}</h2><p>{editing ? 'Update its value, or any of its details.' : pot ? `It will count towards your ${pot.name} pot.` : 'Something you already hold, or are starting now.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form ref={form} className="entry-form" onSubmit={(event) => {

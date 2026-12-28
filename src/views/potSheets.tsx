@@ -8,6 +8,7 @@ import { plainError } from '../services/errors'
 import { setMoneyAside, type PotData } from '../services/potData'
 import type { Account } from '../services/repository'
 import * as api from '../services/repository'
+import { leaveRef } from '../components/leaving'
 
 const amountOf = (text: string) => parsePositiveAmount(text.replace(/[,\s₹]/g, ''))
 
@@ -22,7 +23,7 @@ function PotDialog({ title, about, errors, busy, submit, onSubmit, onClose, extr
   }, [onClose])
   useEffect(() => { if (errors.length) form.current?.scrollTo({ top: 0 }) }, [errors])
   return (
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" ref={leaveRef} onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>{title}</h2><p>{about}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form ref={form} className="entry-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (!busy) onSubmit() }}>

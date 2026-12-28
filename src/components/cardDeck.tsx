@@ -1,15 +1,18 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Icon } from './icons'
 
 export type DeckCard = { key: string; name: string; tone: 'credit' | 'loan' | 'account'; body: ReactNode }
 
 const SWIPE_DISTANCE = 56
+/** A quick flick counts as a swipe over a shorter distance. Speed is in pixels per millisecond. */
+const FLICK_DISTANCE = 20
+const FLICK_SPEED = 0.45
 
 /** A stack of cards. Swipe, use the arrows, or pick a dot to bring another card to the front. */
 export function CardDeck({ label, cards }: { label: string; cards: DeckCard[] }) {
   const [frontKey, setFrontKey] = useState(cards[0]?.key)
   const [drag, setDrag] = useState(0)
-  const start = useRef<{ id: number; x: number } | null>(null)
+  const start = useRef<{ id: number; x: number; at: number } | null>(null)
   const front = Math.max(0, cards.findIndex((card) => card.key === frontKey))
   const many = cards.length > 1
 
@@ -21,7 +24,7 @@ export function CardDeck({ label, cards }: { label: string; cards: DeckCard[] })
   }
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!many || event.button !== 0 || (event.target as HTMLElement).closest('button')) return
-    start.current = { id: event.pointerId, x: event.clientX }
+    start.current = { id: event.pointerId, x: event.clientX, at: event.timeStamp }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
   const onPointerMove = (event: PointerEvent) => {
@@ -30,14 +33,16 @@ export function CardDeck({ label, cards }: { label: string; cards: DeckCard[] })
   const onPointerEnd = (event: PointerEvent, cancelled = false) => {
     if (start.current?.id !== event.pointerId) return
     const distance = event.clientX - start.current.x
+    const speed = Math.abs(distance) / Math.max(1, event.timeStamp - start.current.at)
     start.current = null
     setDrag(0)
-    if (!cancelled && Math.abs(distance) >= SWIPE_DISTANCE) show(front + (distance < 0 ? 1 : -1))
+    const swiped = Math.abs(distance) >= SWIPE_DISTANCE || (Math.abs(distance) >= FLICK_DISTANCE && speed >= FLICK_SPEED)
+    if (!cancelled && swiped) show(front + (distance < 0 ? 1 : -1))
   }
 
   return (
     <section className="deck" aria-label={label} aria-roledescription="carousel" onKeyDown={onKeyDown}>
-      <div className={`deck-cards${drag ? ' is-dragging' : ''}`} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={(event) => onPointerEnd(event, true)}>
+      <div className={`deck-cards${drag ? ' is-dragging' : ''}`} style={{ '--pull': Math.min(1, Math.abs(drag) / 160) } as CSSProperties} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={(event) => onPointerEnd(event, true)}>
         {cards.map((card, index) => {
           const depth = (index - front + cards.length) % cards.length
           return (
