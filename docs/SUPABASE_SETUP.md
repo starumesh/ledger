@@ -1,6 +1,6 @@
 # Supabase setup
 
-No project URL or key is stored in this repository. The app is not connected to a hosted project until you complete these steps.
+No project URL or key is stored in this repository. The app is not connected to a hosted project until you complete these steps. For a project that is already running, section 4 keeps it up to date.
 
 ## 1. Create the project
 
@@ -44,19 +44,21 @@ Restart `npm run dev` after changing env vars.
 
 ## 4. Migrations
 
-`Deploy to GitHub Pages` brings the database and the functions up to date before each publish, once it has an access token:
+`Deploy to GitHub Pages` brings the database and the functions up to date before each publish, once it has an access token. For a project with real data, first check that there is a recent backup under Database → Backups, or export the entries from Settings in the app.
 
 1. In Supabase, open [Access tokens](https://supabase.com/dashboard/account/tokens) and generate a new one. Limit it to this project, and give it **Database** (read and write), **Edge Functions** (read and write) and **Project settings** (read only).
 2. In GitHub, open Settings → Secrets and variables → Actions, and add it as a repository secret named `SUPABASE_ACCESS_TOKEN`.
 3. In Actions, open **Deploy to GitHub Pages** and choose **Run workflow**. Its `supabase` job lists the files it found already in the database and the ones it ran.
 
+**If a feature is missing on the live site,** its database file has probably not run. Without the token the publish still succeeds and the site gets the new code, but the `supabase` job skips **Update the database** and leaves a warning. The app then hides what it cannot store, such as Enter bill, transfers, the newer account types, and Coming up. Add the token and run the workflow again.
+
 The token can change everything in the database, so it goes nowhere else. Only a push to `main` or a run started by hand uses it, never a pull request.
 
-`scripts/updateDatabase.mjs` runs each file in `supabase/migrations` once, in filename order. It writes each one down in `supabase_migrations.schema_migrations`, the table the Supabase CLI uses. Files that were run by hand before that are recognised and only written down. A file that fails leaves nothing behind, and the site is not published until it works. A new file needs a number higher than every earlier one.
+`scripts/updateDatabase.mjs` runs each file in `supabase/migrations` once, in filename order. It writes each one down in `supabase_migrations.schema_migrations`, the table the Supabase CLI uses. Files that were run by hand before that are recognised and only written down. A file that fails leaves nothing behind, and the site is not published until it works. A new file needs a number higher than every earlier one, also those in pull requests that will be merged first. Two files with the same number, or a lower one that arrives after a higher one has run, stop the update.
 
 If the job says that a file has not run but newer ones have, nothing was changed. Read the note at the top of that file. If it is safe to run late, run it in the SQL editor. If the database already has what it adds, only write it down: `insert into supabase_migrations.schema_migrations (version) values ('its number');`. Then run the workflow again.
 
-**By hand:** without the token, run every new file in the SQL editor in filename order, as the database owner.
+**By hand:** without the token, run every new file in the SQL editor in filename order, as the database owner. Running an earlier file again puts back older versions of functions, so run every later file again after it.
 
 `supabase/seed.sql` is intentionally empty. Do not load sample finances into the project.
 

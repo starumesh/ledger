@@ -1,14 +1,29 @@
 # Ledger
 
-Personal finance for one household: monthly cash position, bills, credit cards, loans and EMIs, income, and money lent to other people. Each signed-in user sees only their own rows.
+Personal finance for one household: monthly cash position, bills, credit cards, loans and EMIs, income, investments, and money lent to other people. Each signed-in user sees only their own rows, and what someone chose to share with them in Family.
 
 The browser is a Vite + React + TypeScript client. PostgreSQL functions in Supabase are the source of the monthly and yearly figures. The client formats those figures and does not keep a second set of totals.
+
+## What it does
+
+| Screen | What is on it |
+| --- | --- |
+| Ledger | One month at a time: projected closing, a stack of credit cards, loans and accounts, what needs confirming, and every entry. Entries are added with +, and statements are read from a PDF or typed in. **Coming up** lists expenses expected later. |
+| Investments | What is held and what it is worth, net worth over time, savings pots for goals, and a guide to common ways to save. |
+| Insights | Income, expenses and invested money for a month, quarter, year or a range of dates. |
+| Settings | Accounts, credit cards, people, loans, categories, recurring entries, sharing with Family, what each screen shows, export and import. |
+| People | Only for whoever runs the ledger: approving accounts and helping people who cannot sign in. |
+
+The bell lists card bills and EMIs that are due. With Family, two people can each share chosen items and switch between their own ledger and the shared one.
+
+Features that need a newer database than the one connected are hidden, or say that they are not available, until its files have run. If something described here is missing on a live site, see section 4 of [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 
 ## Stack
 
 - React 19, TypeScript, Vite
 - Supabase Auth and Postgres, with row level security
 - `@supabase/supabase-js` using the publishable key only
+- `pdfjs-dist` to read statements in the browser
 - Static hosting on GitHub Pages, Vercel, or Cloudflare Pages
 
 ## Local setup
@@ -29,7 +44,7 @@ npm install
 npm run dev
 ```
 
-Open the printed local URL. Without those two variables the app shows a configuration screen and no balances.
+Open the printed local URL. Without those two variables the app only says “Ledger is not available right now”, and the browser console says what is missing.
 
 ```
 npm test
@@ -42,7 +57,7 @@ npm run build
 
 ### Browser tests
 
-`tests/browser` clicks through the real app: signing up, adding, paying and deleting an entry, and opening each screen. They need Docker, and run against a Supabase on your own computer, never the live project:
+`tests/browser` clicks through the real app: signing up, entries, credit card bills and EMIs, accounts and transfers, loans, Coming up, Family, and the People screen. They need Docker, and run against a Supabase on your own computer, never the live project:
 
 ```
 npx supabase@3.8.0 start
@@ -68,6 +83,12 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 ## Product rules
 
 - A credit-card purchase is an expense and increases the card balance. Paying the statement is cash out and is not a second expense.
+- The amount entered for a card bill, typed or read from a statement, is the bill. Its purchases stay as records, even when they add up to more. Without an entered amount, the bill is the total of its purchases.
+- Before the bill date the entered amount is what is outstanding, and a purchase added after it goes on top. From the bill date on it is final.
+- A card EMI is part of the card's bill each month. What is left on it takes from the card's available limit.
+- A transfer between two of a person's own accounts is neither spending nor income.
+- An overdraft can go below zero, which lowers cash and net worth. Its unused limit is never counted as money.
+- Only credit cards are cards here. A debit card spends from its account.
 - An EMI payment settles an installment. Principal reduces the loan balance. Interest is interest. The EMI is not also recorded as an expense.
 - Outstanding principal is the original amount minus principal actually applied. It is not the original amount minus every rupee of EMI, and it is not the sum of unpaid EMIs.
 - Lending money leaves cash and creates a receivable. A repayment returns cash and is not income.
@@ -77,7 +98,8 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 
 - `src/views` screens. The Ledger screen is a folder: `index.tsx` holds it together, and its parts are the entry form, the activity list, the cards at the top, and how a month's lines are worked out
 - `src/services` Supabase client, errors, and `repository.ts`, which gathers what is read and written. The code is in `src/services/data`, a file for each feature
-- `src/domain` rounding and date bounds used by tests and by the analytics date picker
+- `src/domain` the rules without any screen or request: card bills, balances for the month on screen, investments, pots, reminders, and dates. Most tests are about these
+- `src/components` parts that several screens use
 - `supabase/migrations` schema, functions, and RLS
 - `supabase/functions/username-signup` and `username-login` server-side username accounts
 - `scripts` what the publish workflow runs to update the database
