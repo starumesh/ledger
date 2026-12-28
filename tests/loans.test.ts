@@ -1,12 +1,18 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { endAfter, readMonths } from '../src/domain/loanMonths'
 import { buildSchedule } from '../src/domain/money'
 import { parseRate } from '../src/lib/format'
 
 it('reads a yearly rate, and a blank one as not entered', () => {
   expect(['', '9.25', ' 9.50 % ', '0', '100'].map(parseRate)).toEqual(['0', '9.25', '9.5', '0', '100'])
   expect(['-1', '101', 'nine', '9.12345', '9,5'].map(parseRate)).toEqual([null, null, null, null, null])
+})
+
+it('reads months left, and a blank field as not entered', () => {
+  expect(['', ' 48 ', '1', '600'].map(readMonths)).toEqual([null, 48, 1, 600])
+  expect(['0', '601', '-3', '4.5', 'ten'].map(readMonths)).toEqual([undefined, undefined, undefined, undefined, undefined])
 })
 
 describe('loans', () => {
@@ -162,6 +168,25 @@ describe('loans', () => {
     expect((await emis(id)).map((row) => row.emi)).toEqual(['5000.00', '2000.00'])
     expect([await report('loanOutstandingPrincipal'), await one(`select loan_owed('${id}', '${today}')::text as value`)]).toEqual(['0.00', '0'].map((value, index) => index ? expect.stringMatching(/^0/) : value))
     await expect(db.exec(`select delete_loan('${id}', '${today}')`)).rejects.toThrow('Active loan not found')
+  })
+
+  it('has as many EMIs left as were typed, for a new loan and after a payment', async () => {
+    const left = () => one<number>(`select (loan_overview()->0->>'emisRemaining')::int as value`)
+    const unpaid = async (id: string) => (await db.query<{ due: string }>(`select due_date::text as due from loan_installments where loan_id = '${id}' and status <> 'paid' order by due_date`)).rows.map((row) => row.due)
+    for (const months of [1, 7, 48]) {
+      await db.exec('delete from loans')
+      await add({ end: endAfter([first(0)], months) })
+      expect(await left()).toBe(months)
+    }
+    await db.exec('delete from loans')
+    const id = await add()
+    await pay(id, 1, 5000)
+    for (const months of [12, 1, 60, 19]) {
+      await change(id, { end: endAfter(await unpaid(id), months) })
+      expect(await left()).toBe(months)
+    }
+    await change(id, { end: null })
+    expect(await left()).toBe(19)
   })
 
   it('removes a loan without payments completely, and never lets payments go with a loan', async () => {

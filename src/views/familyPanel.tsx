@@ -44,10 +44,11 @@ export function InviteList({ invites, onAnswered }: { invites: FamilyInvite[]; o
 
 type Item = { kind: ShareKind; id: string; name: string }
 
+/** What is owed on a loan is never shared, so loans have no choice about a balance. */
 const GROUPS: { kind: ShareKind; label: string; balance: string; add: string }[] = [
   { kind: 'account', label: 'Accounts', balance: 'Show the balance', add: 'Can add entries' },
   { kind: 'card', label: 'Cards', balance: 'Show what is owed on it', add: 'Can add entries' },
-  { kind: 'loan', label: 'Loans', balance: 'Show what is left on it', add: 'Can add what they paid' },
+  { kind: 'loan', label: 'Loans', balance: '', add: 'Can add what they paid' },
   { kind: 'pot', label: 'Savings pots', balance: 'Show how much is saved', add: 'Can add towards the goal' },
   { kind: 'bill', label: 'Bills', balance: '', add: 'Can add what they paid' },
 ]

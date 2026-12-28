@@ -8,6 +8,7 @@ import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { savedLimit } from '../domain/cardHealth'
 import { savedDigits, typedDigits } from '../domain/lastFour'
+import { endAfter, readMonths } from '../domain/loanMonths'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
 import type { RecurringRule } from '../domain/recurring'
@@ -30,6 +31,8 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
   const [widgets, setWidgets] = useState<Widgets | null>(null)
   const latestWidgets = useRef<Widgets>({})
   const [error, setError] = useState('')
+  /** Stays on the screen, unlike other errors, because nothing below it is complete. */
+  const [loadError, setLoadError] = useState('')
   const [info, setInfo] = useState('')
   const [username, setUsername] = useState(profile.username)
   const [displayName, setDisplayName] = useState(profile.displayName)
@@ -63,15 +66,23 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
         setLoans(nextLoans)
         setPeople(nextPeople)
       })
-      .catch((err) => active && setError(plainError(err)))
+      .catch((err) => active && setLoadError(plainError(err)))
     return () => { active = false }
   }, [profile.id])
 
   useEffect(() => {
     if (!info) return
+    // What went wrong before has since worked.
+    setError('')
     const timer = window.setTimeout(() => setInfo(''), 6000)
     return () => window.clearTimeout(timer)
   }, [info])
+
+  useEffect(() => {
+    if (!error) return
+    const timer = window.setTimeout(() => setError(''), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [error])
 
   const showProfile = () => {
     setUsername(profile.username)
@@ -143,6 +154,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
           ...(toAnswer ? [] : [['settings-delete', 'Delete account']]),
         ].map(([id, label]) => <button key={id} type="button" onClick={() => goToSection(id)}>{label}</button>)}
       </nav>
+      {loadError && <Banner tone="error">{loadError}</Banner>}
       {(error || info) && <div className="settings-message">
         <div>{error && <Banner tone="error">{error}</Banner>}{info && <Banner tone="ok">{info}</Banner>}</div>
         <button type="button" className="edit-icon" aria-label="Dismiss message" onClick={() => { setError(''); setInfo('') }}><Icon name="close" size={18} /></button>
@@ -242,13 +254,14 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
                 <Field label="Kind"><select value={accountKind} onChange={(event) => setAccountKind(event.target.value as Account['kind'])}><option value="bank">Bank</option><option value="cash">Cash</option><option value="upi">UPI</option></select></Field>
                 {storesDigits && accountKind !== 'cash' && <Field label="Last 4 digits (optional)"><DigitsInput value={accountDigits} onChange={setAccountDigits} /></Field>}
                 <Field label="Opening balance"><input inputMode="decimal" value={opening} onChange={(event) => setOpening(event.target.value)} /></Field>
-                <Field label="Opening date"><input type="date" value={openingOn} onChange={(event) => setOpeningOn(event.target.value)} /></Field>
+                <Field label="Opening date (optional)"><input type="date" value={openingOn} onChange={(event) => setOpeningOn(event.target.value)} /></Field>
+                {!openingOn && <p className="hint">Left blank, it stays {formatDate(account.openingOn)}.</p>}
                 <label className="settings-option settings-account-enabled"><input type="checkbox" checked={accountEnabled} onChange={(event) => setAccountEnabled(event.target.checked)} /><span>Available for new entries</span></label>
                 <div className="settings-account-actions"><Button type="button" tone="ghost" onClick={() => setEditingAccount('')}>Cancel</Button><Button type="button" onClick={() => {
                   const amount = parseNonNegativeAmount(opening)
-                  if (!accountName.trim() || !amount || !openingOn) { setError('Enter an account name, valid opening balance, and opening date.'); return }
+                  if (!accountName.trim() || !amount) { setError('Enter an account name and a valid opening balance.'); return }
                   if (digitsShort()) { setError(SHORT_DIGITS); return }
-                  api.saveAccount({ id: account.id, name: accountName, kind: accountKind, openingBalance: amount, openingOn, enabled: accountEnabled, lastFour: digitsToSave() })
+                  api.saveAccount({ id: account.id, name: accountName, kind: accountKind, openingBalance: amount, openingOn: openingOn || account.openingOn, enabled: accountEnabled, lastFour: digitsToSave() })
                     .then(async () => { setEditingAccount(''); setAccounts(await api.listAccounts()); setInfo('Account updated.') })
                     .catch((err) => setError(plainError(err)))
                 }}>Save account</Button></div>
@@ -277,17 +290,18 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
             <Field label="Kind"><select value={accountKind} onChange={(event) => setAccountKind(event.target.value as Account['kind'])}><option value="bank">Bank</option><option value="cash">Cash</option><option value="upi">UPI</option></select></Field>
             {storesDigits && accountKind !== 'cash' && <Field label="Last 4 digits (optional)"><DigitsInput value={accountDigits} onChange={setAccountDigits} /></Field>}
             <Field label="Opening balance"><input inputMode="decimal" value={opening} onChange={(event) => setOpening(event.target.value)} /></Field>
-            <Field label="Opening date"><input type="date" value={openingOn} onChange={(event) => setOpeningOn(event.target.value)} /></Field>
+            <Field label="Opening date (optional)"><input type="date" value={openingOn} onChange={(event) => setOpeningOn(event.target.value)} /></Field>
+            {!openingOn && <p className="hint">Left blank, the opening balance is what the account holds today. Entries dated before then do not change it.</p>}
             <div className="settings-account-actions">
               <Button type="button" tone="ghost" onClick={() => setAddingAccount(false)}>Cancel</Button>
               <Button type="button" onClick={() => {
                 const amount = parseNonNegativeAmount(opening)
-                if (!accountName.trim() || !amount || !openingOn) {
-                  setError('Account name, valid opening balance, and date are required.')
+                if (!accountName.trim() || !amount) {
+                  setError('Enter an account name and a valid opening balance.')
                   return
                 }
                 if (digitsShort()) { setError(SHORT_DIGITS); return }
-                api.saveAccount({ name: accountName, kind: accountKind, openingBalance: amount, openingOn, enabled: true, lastFour: digitsToSave() })
+                api.saveAccount({ name: accountName, kind: accountKind, openingBalance: amount, openingOn: openingOn || todayIso(), enabled: true, lastFour: digitsToSave() })
                   .then(async () => { setAddingAccount(false); setAccountName(''); setOpening('0'); setOpeningOn(''); setAccounts(await api.listAccounts()); setInfo('Account added.') })
                   .catch((err) => setError(plainError(err)))
               }}>Save account</Button>
@@ -416,7 +430,7 @@ function Directory({ money, storesDigits, cards, loans, people, confirm, onConfi
   const [emi, setEmi] = useState('')
   const [rate, setRate] = useState('')
   const [editLoan, setEditLoan] = useState('')
-  const [loanEnd, setLoanEnd] = useState('')
+  const [monthsLeft, setMonthsLeft] = useState('')
   const [addingCard, setAddingCard] = useState(false)
   const [addingLoan, setAddingLoan] = useState(false)
   const fail = (err: unknown) => onError(blockedDelete(err))
@@ -438,17 +452,21 @@ function Directory({ money, storesDigits, cards, loans, people, confirm, onConfi
     // EMIs of a new loan are due on the 1st, from this month.
     const firstDue = `${todayIso().slice(0, 8)}01`
     if (!loanName.trim()) { onError('Enter a loan name.'); return }
-    if (!loan && !amount) { onError('Enter a valid original amount greater than zero.'); return }
+    if (!loan && !amount) { onError('Enter a valid outstanding amount greater than zero.'); return }
     if (!monthlyEmi) { onError('Enter a valid monthly EMI greater than zero.'); return }
     if (!yearlyRate) { onError('Enter an interest rate from 0 to 100, or leave it blank.'); return }
-    if (!loan && loanEnd && loanEnd < firstDue) { onError('Choose an end date that is not in the past.'); return }
+    const months = readMonths(monthsLeft)
+    if (months === undefined) { onError('Enter the months left as a whole number from 1 to 600, or leave it blank.'); return }
     const lastFour = storesDigits ? savedDigits(loanDigits) : undefined
     if (storesDigits && lastFour === undefined) { onError(SHORT_DIGITS); return }
     onError('')
-    const saved = loan
-      ? api.changeLoan({ id: loan.id, name: loanName, lender, emi: monthlyEmi, rate: yearlyRate, endDate: loanEnd, lastFour })
-      : api.addLoan({ name: loanName, lender, amount: amount ?? '', emi: monthlyEmi, rate: yearlyRate, firstDue, endDate: loanEnd, lastFour })
-    saved
+    const save = async () => {
+      if (!loan) return api.addLoan({ name: loanName, lender, amount: amount ?? '', emi: monthlyEmi, rate: yearlyRate, firstDue, endDate: months === null ? '' : endAfter([firstDue], months), lastFour })
+      // Months left as they were keep the end date, so that saving another change does not move it.
+      const endDate = loan.status !== 'active' || months === loan.emisRemaining ? loan.endDate : months === null ? '' : await api.loanEndAfter(loan.id, months)
+      await api.changeLoan({ id: loan.id, name: loanName, lender, emi: monthlyEmi, rate: yearlyRate, endDate, lastFour })
+    }
+    save()
       .then(async () => { if (loan) setEditLoan(''); else setAddingLoan(false); onLoans(await api.listLoans()); onInfo(loan ? 'Loan updated.' : 'Loan added.') })
       .catch(fail)
   }
@@ -527,7 +545,7 @@ function Directory({ money, storesDigits, cards, loans, people, confirm, onConfi
       <h3>Loans <span>{loans.length}</span></h3>
       <div className="ledger-table">
         <table>
-          <thead><tr><th>Name</th>{storesDigits && <th>Last 4</th>}<th>Lender</th><th>EMI</th><th>Interest</th><th>End date</th><th className="actions-head"></th></tr></thead>
+          <thead><tr><th>Name</th>{storesDigits && <th>Last 4</th>}<th>Lender</th><th>EMI</th><th>Interest</th><th>Months left</th><th className="actions-head"></th></tr></thead>
           <tbody>
             {loans.map((loan) => (
               <tr key={loan.id}>
@@ -536,12 +554,12 @@ function Directory({ money, storesDigits, cards, loans, people, confirm, onConfi
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="Lender" value={lender} onChange={(event) => setLender(event.target.value)} /> : loan.lender}</td>
                 <td>{editLoan === loan.id ? <input className="inline-input" aria-label="EMI" value={emi} onChange={(event) => setEmi(event.target.value)} /> : money(loan.emiAmount)}</td>
                 <td>{editLoan === loan.id && loan.status === 'active' ? <input className="inline-input" aria-label="Interest rate, % a year" inputMode="decimal" placeholder="% a year" value={rate} onChange={(event) => setRate(event.target.value)} /> : Number(loan.annualInterestRate) > 0 ? `${Number(loan.annualInterestRate)}%` : '—'}</td>
-                <td>{editLoan === loan.id && loan.status === 'active' ? <input className="inline-input" type="date" aria-label="End date" value={loanEnd} onChange={(event) => setLoanEnd(event.target.value)} /> : loan.endDate ? formatDate(loan.endDate) : '—'}</td>
+                <td>{editLoan === loan.id && loan.status === 'active' ? <input className="inline-input" inputMode="numeric" aria-label="Months left" value={monthsLeft} onChange={(event) => setMonthsLeft(event.target.value)} /> : loan.status === 'active' ? loan.emisRemaining : '—'}</td>
                 <td>
                   <div className="row-actions">
                     {editLoan === loan.id
                       ? <button type="button" className="edit-icon" aria-label="Save loan" onClick={() => saveLoan(loan)}><Icon name="check" size={18} /></button>
-                      : <Pencil label="Edit loan" onClick={() => { setEditLoan(loan.id); setLoanName(loan.name); setLoanDigits(loan.lastFour ?? ''); setLender(loan.lender); setEmi(loan.emiAmount); setRate(Number(loan.annualInterestRate) > 0 ? String(Number(loan.annualInterestRate)) : ''); setLoanEnd(loan.endDate ?? '') }} />}
+                      : <Pencil label="Edit loan" onClick={() => { setEditLoan(loan.id); setLoanName(loan.name); setLoanDigits(loan.lastFour ?? ''); setLender(loan.lender); setEmi(loan.emiAmount); setRate(Number(loan.annualInterestRate) > 0 ? String(Number(loan.annualInterestRate)) : ''); setMonthsLeft(loan.status === 'active' ? String(loan.emisRemaining) : '') }} />}
                     <Trash label="Delete loan" confirm={confirm === loan.id} onAsk={() => onConfirm(loan.id)} onConfirm={() => removeLoan(loan)} />
                   </div>
                 </td>
@@ -553,11 +571,11 @@ function Directory({ money, storesDigits, cards, loans, people, confirm, onConfi
                   <Field label="Loan name"><input value={loanName} onChange={(event) => setLoanName(event.target.value)} /></Field>
                   <Field label="Lender (optional)"><input value={lender} onChange={(event) => setLender(event.target.value)} /></Field>
                   {storesDigits && <Field label="Last 4 digits (optional)"><DigitsInput value={loanDigits} onChange={setLoanDigits} /></Field>}
-                  <Field label="Original amount"><input inputMode="decimal" placeholder="e.g. 1200000" value={principal} onChange={(event) => setPrincipal(event.target.value)} /></Field>
+                  <Field label="Outstanding amount"><input inputMode="decimal" placeholder="e.g. 1200000" value={principal} onChange={(event) => setPrincipal(event.target.value)} /></Field>
                   <Field label="Monthly EMI"><input inputMode="decimal" placeholder="e.g. 25000" value={emi} onChange={(event) => setEmi(event.target.value)} /></Field>
                   <Field label="Interest rate, % a year (optional)"><input inputMode="decimal" placeholder="e.g. 9.5" value={rate} onChange={(event) => setRate(event.target.value)} /></Field>
-                  <Field label="End date (optional)"><input type="date" value={loanEnd} onChange={(event) => setLoanEnd(event.target.value)} /></Field>
-                  <p className="hint">EMIs run every month until the end date, or until the loan is repaid if you leave it blank. If you have already repaid some of it, enter what you still owe as the original amount.</p>
+                  <Field label="Months left (optional)"><input inputMode="numeric" placeholder="e.g. 48" value={monthsLeft} onChange={(event) => setMonthsLeft(event.target.value)} /></Field>
+                  <p className="hint">The outstanding amount is what you still owe today. Months left counts this month’s EMI. Leave it blank to work it out from the amount and EMI. You can change it later, for example after a prepayment.</p>
                   <div className="row-actions">
                     <Button type="button" tone="ghost" onClick={() => setAddingLoan(false)}>Cancel</Button>
                     <Button type="button" onClick={() => saveLoan()}>Save loan</Button>
@@ -565,7 +583,7 @@ function Directory({ money, storesDigits, cards, loans, people, confirm, onConfi
                 </div>
               </td></tr>
             )}
-            <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingLoan(true); setEditLoan(''); setLoanEnd(''); setLoanName(''); setLoanDigits(''); setLender(''); setPrincipal(''); setEmi(''); setRate('') }}><Icon name="plus" size={18} />Add loan</button></td></tr>
+            <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingLoan(true); setEditLoan(''); setMonthsLeft(''); setLoanName(''); setLoanDigits(''); setLender(''); setPrincipal(''); setEmi(''); setRate('') }}><Icon name="plus" size={18} />Add loan</button></td></tr>
           </tbody>
         </table>
       </div>

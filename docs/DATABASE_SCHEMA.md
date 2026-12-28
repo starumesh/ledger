@@ -129,7 +129,7 @@ A pot tracks progress towards a goal by tagging money and investments the person
 Two people can link and share chosen items. It needs the recurring entries and savings pots migrations first.
 
 - `family_links` holds invites and the one accepted link between two people.
-- `family_shares` has a row for each shared item: view or add, the first and last shared month, and whether its balance shows.
+- `family_shares` has a row for each shared item: view or add, the first and last shared month, and whether its balance shows. What is owed on a loan is never shared, and a check refuses it.
 - `family_payments` holds what the other person put towards a shared loan, bill or pot. These are notes: they change neither ledger, and count only on the Family screen.
 - `family_view(p_month)` returns the shared items of both people for a month. `src/domain/family.ts` works out bills left and who paid what from it. No other report reads it, so neither person's own figures include the other's money.
 - An entry added to a shared account or card is an ordinary ledger entry of the owner, with `added_by` and `added_by_name`.

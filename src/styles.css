@@ -741,7 +741,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-account-enabled { grid-column: 1 / -1; }
 #settings-recurring .settings-loan-form { margin-top: 12px; }
 .settings-loan-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); white-space: normal; }
-.settings-loan-form > .hint, .settings-loan-form > .row-actions { grid-column: 1 / -1; margin: 0; }
+.settings-account-editor > .hint, .settings-loan-form > .hint, .settings-loan-form > .row-actions { grid-column: 1 / -1; margin: 0; }
 .settings-record div { display: grid; flex: 1; min-width: 0; gap: 3px; }
 .settings-record .settings-account-actions { display: flex; }
 .settings-record strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
@@ -977,7 +977,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .settings-options, .settings-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-record-grid { grid-template-columns: 1fr; }
   .settings-account-editor, .settings-loan-form { grid-template-columns: 1fr; }
-  .settings-account-actions, .settings-loan-form > .hint, .settings-loan-form > .row-actions { grid-column: 1; }
+  .settings-account-actions, .settings-account-editor > .hint, .settings-loan-form > .hint, .settings-loan-form > .row-actions { grid-column: 1; }
   .settings-nav { margin: 0 -2px; }
   .settings-disclosure > summary { padding: 10px 12px; }
   .settings-disclosure-content { padding: 12px; }

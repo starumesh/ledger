@@ -1,7 +1,8 @@
 import { owedEmis, type UnpaidEmi } from '../../domain/reminders'
 import { withDigits } from '../../domain/lastFour'
 import { parsePaise } from '../../domain/money'
-import { mapSupabaseError } from '../errors'
+import { endAfter } from '../../domain/loanMonths'
+import { AppError, mapSupabaseError } from '../errors'
 import { todayIso } from '../../lib/format'
 import { call, db, everyRow } from './client'
 import { accountPayments, type AccountPayment } from './lending'
@@ -167,6 +168,13 @@ export async function recordEmiPayment(emi: UnpaidEmi, amount: string, date: str
 
 export function listLoanPayments(): Promise<AccountPayment[]> {
   return accountPayments('loan_installment_payments')
+}
+
+/** The end date that leaves a saved loan this many months, counting the EMIs not paid yet. */
+export async function loanEndAfter(id: string, months: number): Promise<string> {
+  const unpaid = await listUnpaidEmis('9999-12-31', id)
+  if (!unpaid.length) throw new AppError('This loan has no EMI left to pay.')
+  return endAfter(unpaid.map((emi) => emi.dueDate), months)
 }
 
 /** A new EMI or rate applies to unpaid EMIs from today on. Without an end date they run until the loan is repaid. */

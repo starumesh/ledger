@@ -152,7 +152,7 @@ describe('what the other person can read', () => {
 
   it('names only the shared items, whatever is shared', async () => {
     for (const [column, item] of [['account_id', own.bank], ['card_id', own.card], ['loan_id', own.loan], ['pot_id', own.pot], ['rule_id', own.rent]]) {
-      await as(asha, `insert into family_shares (${column}, from_month, access, show_balance) values ('${item}', '2026-02-01', 'add', true)`)
+      await as(asha, `insert into family_shares (${column}, from_month, access, show_balance) values ('${item}', '2026-02-01', 'add', ${column !== 'loan_id'})`)
     }
     const seen = await view(ravi, '2026-02')
     expect(seen.map((item: any) => item.name).sort()).toEqual(['Family card', 'Home', 'Joint bank', 'Rent', 'Trip'])
@@ -201,15 +201,16 @@ describe('what the other person can read', () => {
     expect((await only(ravi, '2026-02')).billHidden).toBe(false)
   })
 
-  it('shows what is owed, left and saved only when asked to', async () => {
+  it('shows what is owed on a card and saved only when asked to, and never what is owed on a loan', async () => {
     const loan = await share(asha, 'loan_id', own.loan)
     const card = await share(asha, 'card_id', own.card)
     const pot = await share(asha, 'pot_id', own.pot)
     const month = new Date().toISOString().slice(0, 7)
     const balances = async () => Object.fromEntries((await view(ravi, month)).map((item: any) => [item.kind, item.balance]))
     expect(await balances()).toEqual({ loan: null, card: null, pot: null })
-    await as(asha, `update family_shares set show_balance = true where id in ('${loan}', '${card}', '${pot}')`)
-    expect(await balances()).toEqual({ loan: '11000.00', card: '1240.00', pot: '2000.00' })
+    await as(asha, `update family_shares set show_balance = true where id in ('${card}', '${pot}')`)
+    await expect(as(asha, `update family_shares set show_balance = true where id = '${loan}'`)).rejects.toThrow(/family_shares_loan_private/)
+    expect(await balances()).toEqual({ loan: null, card: '1240.00', pot: '2000.00' })
     expect(await one(asha, `select loan_outstanding('${own.loan}', current_date)::text as v`)).toBe('11000.00')
   })
 
@@ -324,7 +325,7 @@ describe('adding to a shared item', () => {
     const report = () => one(asha, `select month_report('2026-02-01') as v`)
     const before = await report()
     for (const [column, item] of [['loan_id', own.loan], ['rule_id', own.rent], ['pot_id', own.pot]]) {
-      await as(asha, `insert into family_shares (${column}, access, show_balance) values ('${item}', 'add', true)`)
+      await as(asha, `insert into family_shares (${column}, access, show_balance) values ('${item}', 'add', ${column !== 'loan_id'})`)
     }
     for (const item of await view(ravi, month)) await add(ravi, item.share, { amount: 250, on: `${month}-01`, note: 'Half' })
     expect(await report()).toEqual(before)

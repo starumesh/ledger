@@ -12,7 +12,7 @@ import { leaveRef } from '../components/leaving'
 type Money = (value: string) => string
 
 const ICONS: Record<ShareKind, IconName> = { account: 'bank', card: 'card', loan: 'bank', pot: 'target', bill: 'repeat' }
-const BALANCES: Record<ShareKind, string> = { account: 'balance', card: 'owed', loan: 'left to pay', pot: 'saved', bill: '' }
+const BALANCES: Record<ShareKind, string> = { account: 'balance', card: 'owed', loan: '', pot: 'saved', bill: '' }
 const INCOME_TYPES = ['Salary', 'Refund', 'Income']
 
 /** The Investments screen of Family: the goals the two share. It keeps its own month, because what is saved is known only as of today. */
@@ -150,13 +150,15 @@ function ItemCard({ item, owner, partner, monthKey, money, confirming, busy, onA
   const saved = item.kind === 'pot' && item.balance !== null ? parsePaise(item.balance) : null
   const percent = saved === null ? 0 : saved >= target ? 100 : saved <= 0n ? 0 : Number((saved * 100n) / target)
   const latest = item.balanceOn === todayIso()
+  // What is owed on a loan is private, even where it was shared before.
+  const balance = item.kind === 'loan' ? null : item.balance
   return (
     <article className="invest-card family-card">
       <header>
         <span className="kind-icon"><Icon name={item.kind === 'pot' ? item.icon : ICONS[item.kind]} size={18} /></span>
         <div><strong>{item.name}</strong><span>{owner}{item.kind === 'pot' && item.targetDate ? ` · by ${formatDate(item.targetDate)}` : ''}</span></div>
       </header>
-      {item.balance !== null && <div className="invest-value"><b>{money(item.balance)}</b><span>{item.kind === 'pot' ? `of ${money(item.target)}` : `${BALANCES[item.kind]}${latest ? '' : ` on ${formatDate(item.balanceOn)}`}`}</span></div>}
+      {balance !== null && <div className="invest-value"><b>{money(balance)}</b><span>{item.kind === 'pot' ? `of ${money(item.target)}` : `${BALANCES[item.kind]}${latest ? '' : ` on ${formatDate(item.balanceOn)}`}`}</span></div>}
       {item.kind === 'pot' && saved === null && <p>The goal is {money(item.target)}.</p>}
       {saved !== null && <div className="pot-bar" role="progressbar" aria-label={`${item.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></div>}
       {item.kind === 'pot' && item.fromPartner.length > 0 && <ul className="pot-parts">{item.fromPartner.map((payment) => (
