@@ -24,7 +24,7 @@ export type EntryStart = { draft: EntryDraft; editing: EditTarget | null; plan?:
 /** The form for adding or editing an entry. It starts from `start` once, so it needs a new key to start over. */
 export function EntrySheet({ start, data, editedLine, canChoose, currency, money, onStart, onSaved, onClose }: {
   start: EntryStart
-  data: Pick<LedgerData, 'categories' | 'accounts' | 'cards' | 'loans' | 'receivables' | 'people' | 'receivableNames' | 'investments' | 'marks'>
+  data: Pick<LedgerData, 'categories' | 'accounts' | 'cards' | 'loans' | 'receivables' | 'people' | 'receivableNames' | 'investments' | 'marks' | 'transfers'>
   editedLine: Line | undefined
   canChoose: boolean
   currency: string
@@ -52,7 +52,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   /** Everyone an entry has been saved with, for choosing from. */
   const peopleNames = [...data.people.map((person) => person.name), ...data.receivableNames, ...addedNames]
 
-  const options = entryOptions(categories).filter((option) => !plan || canBePlanned(option.name, option.flow))
+  const options = entryOptions(categories).filter((option) => (!plan || canBePlanned(option.name, option.flow)) && (data.transfers !== null || resolveType(option.name, option.flow) !== 'Transfer'))
   /** A type picked from the list brings its flow. A typed one takes the flow of the option it names, if any. */
   const chooseType = (type: string, picked?: Flow) => {
     const flow = picked ?? options.find((option) => option.name.toLowerCase() === type.trim().toLowerCase())?.flow ?? (editing ? draft.flow : '')

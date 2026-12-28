@@ -50,11 +50,11 @@ describe('an account in a month', () => {
   ]
 
   it('shows the balance today for the current month', () => {
-    expect(accountMonth(account, movements, '2026-12', today)).toEqual({ spent: 50050n, received: 0n, lent: 10000n, balance: 214950n })
+    expect(accountMonth(account, movements, '2026-12', today)).toEqual({ spent: 50050n, received: 0n, lent: 10000n, movedIn: 0n, movedOut: 0n, balance: 214950n })
   })
 
   it('shows the closing balance for a past month, ignoring anything before the account opened', () => {
-    expect(accountMonth(account, movements, '2026-11', today)).toEqual({ spent: 30000n, received: 200000n, lent: 0n, balance: 270000n })
+    expect(accountMonth(account, movements, '2026-11', today)).toEqual({ spent: 30000n, received: 200000n, lent: 0n, movedIn: 0n, movedOut: 0n, balance: 270000n })
     expect(accountMonth(account, movements, '2026-09', today).balance).toBeNull()
   })
 

@@ -37,7 +37,7 @@ beforeAll(async () => {
   // Running it twice is harmless.
   await db.exec(readFileSync('supabase/migrations/20261230090000_family_view.sql', 'utf8'))
   // That brings back two functions that the approval file changes, so it has to follow.
-  await db.exec(readFileSync('supabase/migrations/20261231090000_account_approval.sql', 'utf8'))
+  for (const file of ['20261231090000_account_approval.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // New accounts here are approved. tests/approval.test.ts covers the ones that are not.
   await db.exec('alter table account_approvals alter approved set default true;')
 }, 60000)
@@ -179,13 +179,18 @@ describe('what the other person can read', () => {
     expect((await only(ravi, '2026-02')).balance).toBeNull()
     await as(asha, `update family_shares set show_balance = true, from_month = '2026-02-01' where id = '${row}'`)
     await as(asha, `insert into statement_uploads (account_id, month, spent, received) values ('${own.bank}', '2026-02-01', 1300, 60)`)
+    await as(asha, `insert into account_transfers (from_account_id, to_account_id, amount, moved_on, notes) values ('${own.bank}', '${own.secretBank}', 10, '2026-02-20', 'SECRET move')`)
     await as(asha, `update financial_accounts set enabled = false where id = '${own.secretBank}'`)
     for (const month of ['2026-02', '2026-03']) {
       const end = month === '2026-02' ? '2026-02-28' : '2026-03-31'
       expect((await only(ravi, month)).balance).toBe(await one(asha, `select cash_position_base('${end}')::text as v`))
     }
     // Opening, less what was spent, less what only the statement shows as spent, plus what only it shows as received.
+    // The transfer explains part of what the statement shows as spent.
     expect((await only(ravi, '2026-02')).balance).toBe((1000 - 100 - 200 - 77 - 1000 - 23 + 60).toFixed(2))
+    const moved = (await only(ravi, '2026-02')).entries.find((entry: any) => entry.type === 'Transfer')
+    expect(moved).toMatchObject({ note: '', amount: '10.00', income: false, covered: true, removable: false })
+    expect(JSON.stringify(await view(ravi, '2026-02'))).not.toContain('SECRET')
   })
 
   it('does not give away a bill that reaches back before the shared months', async () => {

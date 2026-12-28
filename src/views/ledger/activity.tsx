@@ -37,13 +37,13 @@ export type Filter = 'all' | 'out' | 'in' | 'unpaid'
 
 const FILTERS: { id: Filter; label: string; test: (line: Line) => boolean }[] = [
   { id: 'all', label: 'All', test: () => true },
-  { id: 'out', label: 'Money out', test: (line) => !line.positive },
+  { id: 'out', label: 'Money out', test: (line) => !line.positive && !line.moved },
   { id: 'in', label: 'Money in', test: (line) => line.positive },
   { id: 'unpaid', label: 'Still to pay', test: (line) => stillToPay(line) > 0 },
 ]
 
 function canDelete(line: Line): boolean {
-  return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-')
+  return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-') || line.key.startsWith('transfer-')
 }
 
 function RowTools({ line, note, confirming, busy, onHealth, onEdit, onAsk, onCancel, onConfirm }: { line: Line; note?: string; confirming: boolean; busy: boolean; onHealth?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {

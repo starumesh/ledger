@@ -1,7 +1,7 @@
 import type { Account, CardRow, ExpenseRow, IncomeRow, InstallmentRow, ReceivableRow, RepaymentRow } from '../services/repository'
 import { cardPurchaseBalances, purchaseDateOf } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
-import { monthEnd, type AccountMovement } from './monthCards'
+import { monthEnd, type AccountMovement, type Transfer } from './monthCards'
 import { billedInMonth, paidPurchases, statementMovements, withCardStatements, type StatementUpload } from './statements'
 
 export const EXPORT_COLUMNS = [
@@ -20,6 +20,7 @@ export type ExportSource = {
   cardPayments: { statementId: string; accountId: string; amount: string; paymentDate: string }[]
   uploads: StatementUpload[]
   movements: AccountMovement[]
+  transfers: Transfer[]
   accounts: Pick<Account, 'id' | 'name' | 'openingOn'>[]
   cards: Pick<CardRow, 'id' | 'name'>[]
 }
@@ -119,6 +120,19 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
       'Amount settled': movement.amount,
       Status: 'recorded',
       Account: accountName(movement.accountId),
+    }))
+  }
+  for (const transfer of source.transfers) {
+    rows.push(row({
+      Date: transfer.movedOn,
+      Type: 'Transfer',
+      Money: 'Between accounts',
+      Amount: transfer.amount,
+      'Amount settled': transfer.amount,
+      'Settled on': transfer.movedOn,
+      Status: 'recorded',
+      Account: `${accountName(transfer.from)} to ${accountName(transfer.to)}`,
+      Notes: transfer.notes,
     }))
   }
   for (const entry of source.income) {

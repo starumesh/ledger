@@ -37,7 +37,7 @@ test('an account needs no opening date, and a loan is kept by its months left', 
   // The error goes once it has worked.
   await expect(problem).toBeHidden()
 
-  await openSection(page, 'Cards, people / vendors & loans')
+  await openSection(page, 'Credit cards, people / vendors & loans')
   await addLoan(page, '4.5', 'Second bank')
   const wrong = page.getByText('Enter the months left as a whole number')
   await expect(wrong).toBeVisible()
@@ -67,7 +67,7 @@ test('an account needs no opening date, and a loan is kept by its months left', 
 test('Family shows no loan balance and has no Settings', async ({ page, browser }) => {
   const other = await (await browser.newContext()).newPage()
   const [, theirs] = await Promise.all([openLedger(page), openLedger(other)])
-  await settings(page, 'Cards, people / vendors & loans')
+  await settings(page, 'Credit cards, people / vendors & loans')
   await addLoan(page, '12')
   await expect(page.getByText('Loan added.')).toBeVisible()
   await openSection(page, 'Share chosen items with one other person')

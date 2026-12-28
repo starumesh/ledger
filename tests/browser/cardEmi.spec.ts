@@ -5,14 +5,14 @@ test('a card EMI takes from the limit until its months run out', async ({ page }
   await openLedger(page)
   const settings = async () => {
     await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
-    await openSection(page, 'Cards, people / vendors & loans')
+    await openSection(page, 'Credit cards, people / vendors & loans')
   }
   await settings()
-  await page.getByRole('button', { name: 'Add card' }).click()
+  await page.getByRole('button', { name: 'Add credit card' }).click()
   await page.getByLabel('Card name').fill('Travel card')
   await page.getByLabel('Credit limit').fill('100000')
   await page.getByRole('button', { name: 'Save card' }).click()
-  await expect(page.getByText('Card added.')).toBeVisible()
+  await expect(page.getByText('Credit card added.')).toBeVisible()
 
   await page.getByRole('button', { name: 'Add loan' }).click()
   await page.getByLabel('Paid from').selectOption('Main bank')

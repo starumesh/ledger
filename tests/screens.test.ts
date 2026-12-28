@@ -142,6 +142,7 @@ let made = 0
       const received = random.chance(0.7)
       add('income_entries', { source: ruled ? 'Salary' : random.pick(['Salary', 'Dividend', 'Investment withdrawal']), expected_amount: 900, expected_date: date(months), account_id: random.pick(accounts), status: received ? 'received' : 'expected', actual_amount: received ? 950 : null, actual_date: received ? date(months) : null, investment_id: !ruled && random.chance(0.4) ? random.pick(holdings) : null, recurring_rule_id: ruled ? rules[2] : null, recurring_on: ruled ? day(months, i) : null, to_confirm: ruled })
     }
+    if (months <= 0) add('account_transfers', { from_account_id: accounts[months % 2 ? 1 : 0], to_account_id: accounts[2], amount: 750.5, moved_on: day(months, 12), notes: months % 3 ? null : 'Top-up' })
     if (random.chance(0.4)) {
       const lent = add('receivables', { person_name: random.pick(['Meera', 'Dev']), account_id: accounts[0], amount_lent: 500, date_lent: date(months), expected_repayment_date: random.chance(0.6) ? date(months + 1) : null })
       if (random.chance(0.6)) add('receivable_repayments', { receivable_id: lent, account_id: accounts[1], amount: random.pick([200, 500]), payment_date: date(months + 1) })
@@ -175,7 +176,7 @@ beforeAll(async () => {
   `)
   for (const name of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   // A file that runs again puts back older functions, so the later ones that change them run again too.
-  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
+  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   await db.exec(`insert into auth.users values ('${asha}', 'a@x.y', '{"username":"asha"}'), ('${ravi}', 'r@x.y', '{"username":"ravi"}'); update account_approvals set approved = true;`)
   await fill(asha, SEED)
   await fill(ravi, SEED + 1)
@@ -216,7 +217,7 @@ describe('one request for each screen', () => {
     expect(waiting.some((entry) => entry.date < monthStart(0))).toBe(true)
     expect(waiting.some((entry) => entry.twin)).toBe(true)
     expect(deck).toHaveLength(5)
-    expect(new Set(lines.map((line) => line.who))).toEqual(new Set(['Card ••4320', 'Card ••4321', 'HDFC ••0042', 'Cash', 'Old', 'Car loan ••7788']))
+    expect(new Set(lines.map((line) => line.who))).toEqual(new Set(['Card ••4320', 'Card ••4321', 'HDFC ••0042', 'Cash', 'Old', 'Car loan ••7788', 'HDFC ••0042 to Old']))
   }, 60000)
 
   it('shows the same reminders and savings pot balances', async () => {

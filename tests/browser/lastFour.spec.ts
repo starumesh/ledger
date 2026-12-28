@@ -10,9 +10,9 @@ test('two cards with the same name are told apart by their last 4 digits', async
   await page.getByRole('button', { name: 'Save account' }).click()
   await expect(page.getByText('Account updated.')).toBeVisible()
 
-  await openSection(page, 'Cards, people / vendors & loans')
+  await openSection(page, 'Credit cards, people / vendors & loans')
   for (const [typed, kept] of [['1111', '1111'], ['4000 0000 0000 2222', '2222']]) {
-    await page.getByRole('button', { name: 'Add card' }).click()
+    await page.getByRole('button', { name: 'Add credit card' }).click()
     await page.getByLabel('Card name').fill('Travel card')
     await page.getByLabel('Last 4 digits').fill('12')
     await page.getByRole('button', { name: 'Save card' }).click()
@@ -20,6 +20,8 @@ test('two cards with the same name are told apart by their last 4 digits', async
     await page.getByLabel('Last 4 digits').fill(typed)
     await expect(page.getByLabel('Last 4 digits')).toHaveValue(kept)
     await page.getByRole('button', { name: 'Save card' }).click()
+    // The form also shows the digits, so wait until it has closed.
+    await expect(page.getByRole('button', { name: 'Save card' })).toHaveCount(0)
     await expect(page.getByRole('cell', { name: kept, exact: true })).toBeVisible()
   }
   await page.getByRole('button', { name: 'Add loan' }).click()

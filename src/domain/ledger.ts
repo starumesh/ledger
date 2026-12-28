@@ -31,6 +31,7 @@ export const ENTRY_KINDS = [
   'Receivable',
   'Repayment received',
   'Refund',
+  'Transfer',
   ...INVESTMENT_ENTRY_KINDS,
   ...INVESTMENT_RETURN_ENTRIES,
 ]
@@ -46,6 +47,7 @@ export const LEDGER_TYPES = [
   'Receivable',
   'Repayment Received',
   'Refund',
+  'Transfer',
 ] as const
 
 export type LedgerType = (typeof LEDGER_TYPES)[number]
@@ -67,6 +69,7 @@ export type FieldKey =
   | 'loanType'
   | 'lender'
   | 'account'
+  | 'toAccount'
   | 'tenure'
   | 'rate'
   | 'person'
@@ -99,6 +102,8 @@ export type EntryDraft = {
   loanType: string
   lender: string
   account: string
+  /** The account that money is moved to. */
+  toAccount: string
   tenure: string
   rate: string
   person: string
@@ -135,6 +140,7 @@ export function emptyDraft(type = 'Expense', date = ''): EntryDraft {
     loanType: 'personal',
     lender: '',
     account: '',
+    toAccount: '',
     tenure: '',
     rate: '',
     person: '',
@@ -164,6 +170,7 @@ const KIND_ALIASES: Record<string, LedgerType> = {
   receivable: 'Receivable',
   'repayment received': 'Repayment Received',
   refund: 'Refund',
+  transfer: 'Transfer',
   ...Object.fromEntries(INVESTMENT_ENTRY_KINDS.map((name) => [name.toLowerCase(), 'Expense' as const])),
   ...Object.fromEntries(INVESTMENT_RETURN_ENTRIES.map((name) => [name.toLowerCase(), 'Investment Credit' as const])),
 }
@@ -181,6 +188,8 @@ const INCOME_TYPES = new Set<string>(['Income', 'Investment Credit', 'Refund'])
 /** The type an entry is saved as. A category from Settings can have any name, so its flow decides. */
 export function resolveType(type: string, flow: Flow = ''): LedgerType | 'custom' {
   const kind = canonicalType(type)
+  // Only the built-in type moves money between accounts. Someone's own category can have the same name.
+  if (flow && kind === 'Transfer') return flow === 'income' ? 'Income' : 'Expense'
   if (flow === 'income' && (kind === 'custom' || kind === 'Expense')) return 'Income'
   if (flow === 'expense' && (kind === 'custom' || INCOME_TYPES.has(kind))) return 'Expense'
   return kind
@@ -205,7 +214,7 @@ export function entryOptions(categories: { name: string; kind: 'income' | 'expen
   const builtIn = ENTRY_KINDS
     .map((name) => ({ name, flow: builtInFlow(name) }))
     .filter((option) => !categories.some((category) => !category.enabled && category.kind === option.flow && same(category.name, option.name)))
-  const extra = categories.filter((category) => category.enabled && !ENTRY_KINDS.some((name) => same(name, category.name) && ['', category.kind].includes(builtInFlow(name))))
+  const extra = categories.filter((category) => category.enabled && !ENTRY_KINDS.some((name) => same(name, category.name) && (name !== 'Transfer' && builtInFlow(name) === '' || builtInFlow(name) === category.kind)))
   const option = (category: { name: string; kind: 'income' | 'expense' }): EntryOption => ({ name: category.name, flow: category.kind })
   return [...extra.filter((category) => !category.isSystem).map(option), ...builtIn, ...extra.filter((category) => category.isSystem).map(option)]
 }
@@ -239,6 +248,9 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
     case 'Income':
     case 'Investment Credit':
       fields = ['amount', 'date', 'status', 'account', 'source', 'actualDate', 'notes']
+      break
+    case 'Transfer':
+      fields = ['amount', 'date', 'account', 'toAccount', 'notes']
       break
     case 'Receivable':
       fields = ['amount', 'date', 'status', 'person', 'account', 'dueDate', 'notes']
@@ -276,6 +288,11 @@ export function validateEntry(draft: EntryDraft): string[] {
   if (!/^\d+(\.\d{1,2})?$/.test(draft.amount.trim()) || Number(draft.amount) <= 0) errors.push('Enter an amount.')
   if (kind === 'Loan EMI' && !draft.loan) errors.push('Choose a loan.')
   if ((kind === 'Card Expense' || kind === 'Card Bill Payment') && !draft.card.trim()) errors.push('Choose a card.')
+  if (kind === 'Transfer') {
+    if (!draft.account) errors.push('Choose the account the money came from.')
+    if (!draft.toAccount) errors.push('Choose the account the money went to.')
+    else if (draft.account === draft.toAccount) errors.push('Choose two different accounts.')
+  }
   if (kind === 'Receivable' && !draft.person.trim()) errors.push('Enter a person or vendor.')
   if (kind === 'Repayment Received') {
     if (!draft.receivable) errors.push('Choose the receivable this repayment settles.')

@@ -11,7 +11,7 @@ import { holdingsFor, holdingDay, alreadyIncluded } from './holdings'
 import type { EditTarget } from './lines'
 
 export const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'category', 'paymentMethod', 'tenure', 'rate', 'loanType'])
-export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'person', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
+export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
 
 export function KindField({ value, flow, options, onChange }: { value: string; flow: Flow; options: EntryOption[]; onChange: (type: string, flow?: Flow) => void }) {
   const [openList, setOpenList] = useState(false)
@@ -163,7 +163,7 @@ function CardField({ draft, cards, onChange }: {
         <option value="">{cards.length ? 'Choose a card' : 'No cards yet'}</option>
         {cards.map((card) => <option key={card.id} value={card.id}>{withDigits(card)}</option>)}
       </select>
-      {!cards.length && <p className="hint">Add a card in Settings before recording a card entry.</p>}
+      {!cards.length && <p className="hint">Add a credit card in Settings before recording a card entry.</p>}
       {selected && <p className="hint">Bill and due dates use this card’s saved cycle.</p>}
     </Field>
   )
@@ -230,12 +230,13 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   if (field === 'statementRef') return <Field label="Statement reference"><input value={draft.statementRef} onChange={(event) => set({ statementRef: event.target.value })} /></Field>
   if (field === 'category') return <Field label="Category"><input value={draft.category} onChange={(event) => set({ category: event.target.value })} /></Field>
   if (field === 'paymentMethod') return <Field label="Payment method"><input value={draft.paymentMethod} onChange={(event) => set({ paymentMethod: event.target.value })} /></Field>
-  if (field === 'account') return (
-    <Field label="Account">
-      <select value={draft.account} onChange={(event) => set({ account: event.target.value })}>
+  if (field === 'account' || field === 'toAccount') return (
+    <Field label={field === 'toAccount' ? 'To' : canonicalType(draft.type) === 'Transfer' && !draft.flow ? 'From' : 'Account'}>
+      <select value={draft[field]} onChange={(event) => set({ [field]: event.target.value })}>
         <option value="">{accounts.some((account) => account.enabled) ? 'Choose an account' : 'No active accounts'}</option>
-        {accounts.filter((account) => account.enabled || account.id === draft.account).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.enabled ? '' : ' (disabled)'}</option>)}
+        {accounts.filter((account) => account.enabled || account.id === draft[field]).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.enabled ? '' : ' (disabled)'}</option>)}
       </select>
+      {field === 'toAccount' && <p className="hint">Moves money between your own accounts. It is not counted as spending or income.</p>}
       {!accounts.some((account) => account.enabled) && <p className="hint">Add or enable an account in Settings first.</p>}
     </Field>
   )

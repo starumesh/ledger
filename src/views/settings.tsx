@@ -7,7 +7,9 @@ import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } fr
 import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { savedLimit } from '../domain/cardHealth'
-import { savedDigits, typedDigits, withDigits } from '../domain/lastFour'
+import { accountType } from '../domain/accounts'
+import { savedDigits, withDigits } from '../domain/lastFour'
+import { AccountEditor, DigitsInput, SHORT_DIGITS } from './accountEditor'
 import { closesIn, closingMonth, endAfter, readMonths, shortMonth } from '../domain/loanMonths'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
@@ -44,16 +46,12 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
   const [busy, setBusy] = useState(false)
   const [categoryName, setCategoryName] = useState('')
   const [categoryKind, setCategoryKind] = useState<'expense' | 'income'>('expense')
-  const [accountName, setAccountName] = useState('')
-  const [accountDigits, setAccountDigits] = useState('')
   /** False while the last 4 digits cannot be stored yet. Their fields are then left out. */
   const [storesDigits, setStoresDigits] = useState(false)
-  const [accountKind, setAccountKind] = useState<Account['kind']>('bank')
-  const [opening, setOpening] = useState('0')
-  const [openingOn, setOpeningOn] = useState('')
+  /** The same for overdrafts, pockets and wallets. */
+  const [storesTypes, setStoresTypes] = useState(false)
   const [editingAccount, setEditingAccount] = useState('')
   const [addingAccount, setAddingAccount] = useState(false)
-  const [accountEnabled, setAccountEnabled] = useState(true)
 
   useEffect(() => {
     let active = true
@@ -126,10 +124,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
 
   /** False while what a loan is paid from cannot be stored yet. */
   const [storesSource, setStoresSource] = useState(false)
-  useEffect(() => { void api.canStoreLastFour().then(setStoresDigits); void api.canStoreLoanSource().then(setStoresSource) }, [])
-  /** What to store for an account. Cash has no number. */
-  const digitsToSave = () => !storesDigits ? undefined : accountKind === 'cash' ? null : savedDigits(accountDigits)
-  const digitsShort = () => storesDigits && digitsToSave() === undefined
+  useEffect(() => { void api.canStoreLastFour().then(setStoresDigits); void api.canStoreAccountTypes().then(setStoresTypes); void api.canStoreLoanSource().then(setStoresSource) }, [])
   useEffect(() => { api.listRecurring().then(setRules).catch((err) => setError(plainError(err))) }, [profile.id])
   useEffect(() => { if (rules && window.location.hash.endsWith('/recurring')) goToSection('settings-recurring') }, [rules !== null])
   useEffect(() => { if (family && window.location.hash.endsWith('/family')) goToSection('settings-family') }, [family !== null, rules !== null])
@@ -152,7 +147,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
           ['settings-accounts', 'Accounts'],
           ...(rules ? [['settings-recurring', 'Recurring entries']] : []),
           ...(family ? [['settings-family', 'Family']] : []),
-          ['settings-directory', 'Cards, people / vendors & loans'],
+          ['settings-directory', 'Credit cards, people / vendors & loans'],
           ['settings-export', 'Export'],
           ['settings-import', 'Import'],
           ...(toAnswer ? [] : [['settings-delete', 'Delete account']]),
@@ -253,28 +248,12 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
         <div className="settings-record-grid">
           {accounts.map((account) => <article className={`settings-record${editingAccount === account.id ? ' is-editing' : ''}${account.enabled ? '' : ' is-archived'}`} key={account.id}>
             {editingAccount === account.id ? (
-              <div className="settings-account-editor">
-                <Field label="Account name"><input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></Field>
-                <Field label="Kind"><select value={accountKind} onChange={(event) => setAccountKind(event.target.value as Account['kind'])}><option value="bank">Bank</option><option value="cash">Cash</option><option value="upi">UPI</option></select></Field>
-                {storesDigits && accountKind !== 'cash' && <Field label="Last 4 digits (optional)"><DigitsInput value={accountDigits} onChange={setAccountDigits} /></Field>}
-                <Field label="Opening balance"><input inputMode="decimal" value={opening} onChange={(event) => setOpening(event.target.value)} /></Field>
-                <Field label="Opening date (optional)"><input type="date" value={openingOn} onChange={(event) => setOpeningOn(event.target.value)} /></Field>
-                {!openingOn && <p className="hint">Left blank, it stays {formatDate(account.openingOn)}.</p>}
-                <label className="settings-option settings-account-enabled"><input type="checkbox" checked={accountEnabled} onChange={(event) => setAccountEnabled(event.target.checked)} /><span>Available for new entries</span></label>
-                <div className="settings-account-actions"><Button type="button" tone="ghost" onClick={() => setEditingAccount('')}>Cancel</Button><Button type="button" onClick={() => {
-                  const amount = parseNonNegativeAmount(opening)
-                  if (!accountName.trim() || !amount) { setError('Enter an account name and a valid opening balance.'); return }
-                  if (digitsShort()) { setError(SHORT_DIGITS); return }
-                  api.saveAccount({ id: account.id, name: accountName, kind: accountKind, openingBalance: amount, openingOn: openingOn || account.openingOn, enabled: accountEnabled, lastFour: digitsToSave() })
-                    .then(async () => { setEditingAccount(''); setAccounts(await api.listAccounts()); setInfo('Account updated.') })
-                    .catch((err) => setError(plainError(err)))
-                }}>Save account</Button></div>
-              </div>
+              <AccountEditor account={account} storesDigits={storesDigits} storesTypes={storesTypes} onCancel={() => setEditingAccount('')} onError={setError} onSaved={async () => { setError(''); setEditingAccount(''); setAccounts(await api.listAccounts()); setInfo('Account updated.') }} />
             ) : <>
-              <span className="kind-icon"><Icon name={account.kind === 'bank' ? 'bank' : account.kind === 'upi' ? 'phone' : 'receipt'} size={18} /></span>
-              <div><strong>{account.name}</strong><span>{account.kind === 'upi' ? 'UPI' : account.kind === 'bank' ? 'Bank' : 'Cash'}{account.lastFour ? ` ••${account.lastFour}` : ''} · opening balance on {formatDate(account.openingOn)}{account.enabled ? '' : ' · disabled'}</span></div>
+              <span className="kind-icon"><Icon name={accountType(account.kind).icon} size={18} /></span>
+              <div><strong>{account.name}</strong><span>{accountType(account.kind).label}{account.lastFour ? ` ••${account.lastFour}` : ''} · opening balance on {formatDate(account.openingOn)}{account.enabled ? '' : ' · disabled'}</span></div>
               <b>{money(account.openingBalance)}</b>
-              <Pencil label={`Edit ${account.name}`} onClick={() => { setEditingAccount(account.id); setAccountName(account.name); setAccountDigits(account.lastFour ?? ''); setAccountKind(account.kind); setOpening(account.openingBalance); setOpeningOn(account.openingOn); setAccountEnabled(account.enabled) }} />
+              <Pencil label={`Edit ${account.name}`} onClick={() => { setAddingAccount(false); setEditingAccount(account.id) }} />
               <Trash label={`Delete ${account.name}`} confirm={confirm === account.id} onAsk={() => setConfirm(account.id)} onConfirm={() => api.deleteAccount(account.id).then(async () => { setConfirm(''); setAccounts(await api.listAccounts()); setInfo('Account deleted.') }).catch(async (err) => {
                 if (isLinked(err)) {
                   try {
@@ -289,35 +268,14 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
           </article>)}
         </div>
         {addingAccount ? (
-          <div className="settings-account-editor settings-account-add">
-            <Field label="Account name"><input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></Field>
-            <Field label="Kind"><select value={accountKind} onChange={(event) => setAccountKind(event.target.value as Account['kind'])}><option value="bank">Bank</option><option value="cash">Cash</option><option value="upi">UPI</option></select></Field>
-            {storesDigits && accountKind !== 'cash' && <Field label="Last 4 digits (optional)"><DigitsInput value={accountDigits} onChange={setAccountDigits} /></Field>}
-            <Field label="Opening balance"><input inputMode="decimal" value={opening} onChange={(event) => setOpening(event.target.value)} /></Field>
-            <Field label="Opening date (optional)"><input type="date" value={openingOn} onChange={(event) => setOpeningOn(event.target.value)} /></Field>
-            {!openingOn && <p className="hint">Left blank, the opening balance is what the account holds today. Entries dated before then do not change it.</p>}
-            <div className="settings-account-actions">
-              <Button type="button" tone="ghost" onClick={() => setAddingAccount(false)}>Cancel</Button>
-              <Button type="button" onClick={() => {
-                const amount = parseNonNegativeAmount(opening)
-                if (!accountName.trim() || !amount) {
-                  setError('Enter an account name and a valid opening balance.')
-                  return
-                }
-                if (digitsShort()) { setError(SHORT_DIGITS); return }
-                api.saveAccount({ name: accountName, kind: accountKind, openingBalance: amount, openingOn: openingOn || todayIso(), enabled: true, lastFour: digitsToSave() })
-                  .then(async () => { setAddingAccount(false); setAccountName(''); setOpening('0'); setOpeningOn(''); setAccounts(await api.listAccounts()); setInfo('Account added.') })
-                  .catch((err) => setError(plainError(err)))
-              }}>Save account</Button>
-            </div>
-          </div>
-        ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAccountName(''); setAccountDigits(''); setAccountKind('bank'); setOpening('0'); setOpeningOn(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
+          <AccountEditor account={null} storesDigits={storesDigits} storesTypes={storesTypes} onCancel={() => setAddingAccount(false)} onError={setError} onSaved={async () => { setError(''); setAddingAccount(false); setAccounts(await api.listAccounts()); setInfo('Account added.') }} />
+        ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
         </div>
       </details>
       {rules && <RecurringPanel rules={rules} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
       {family && <FamilyPanel status={family} accounts={accounts} cards={cards} loans={loans} rules={rules ?? []} onStatus={onFamily} onError={setError} onInfo={setInfo} />}
       <details className="panel settings-card settings-disclosure" id="settings-directory">
-        <summary><SectionIcon name="card" /><span><strong>Cards, people / vendors & loans</strong><small>{count(cards.length, 'card', 'cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
+        <summary><SectionIcon name="card" /><span><strong>Credit cards, people / vendors & loans</strong><small>{count(cards.length, 'credit card', 'credit cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
         <div className="settings-disclosure-content">
       <Directory
         money={money}
@@ -402,12 +360,6 @@ export function Trash({ label, confirm, onAsk, onConfirm }: { label: string; con
   )
 }
 
-const SHORT_DIGITS = 'Enter all of the last 4 digits, or leave them blank.'
-
-function DigitsInput({ value, onChange, inline = false }: { value: string; onChange: (digits: string) => void; inline?: boolean }) {
-  return <input className={inline ? 'inline-input' : undefined} aria-label={inline ? 'Last 4 digits' : undefined} inputMode="numeric" autoComplete="off" placeholder={inline ? 'Optional' : 'e.g. 4321'} value={value} onChange={(event) => onChange(typedDigits(event.target.value))} />
-}
-
 function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, cards, loans, people, confirm, onConfirm, onError, onInfo, onCards, onLoans, onPeople }: {
   money: (value: string) => string
   storesDigits: boolean
@@ -459,7 +411,7 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
     if (storesDigits && lastFour === undefined) { onError(SHORT_DIGITS); return }
     onError('')
     api.saveCard({ id: card?.id, name: cardName, bank: cardBank, creditLimit, billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: card?.enabled ?? true, lastFour })
-      .then(async () => { if (card) setEditCard(''); else setAddingCard(false); onCards(await api.listCards()); onInfo(card ? 'Card updated.' : 'Card added.') })
+      .then(async () => { if (card) setEditCard(''); else setAddingCard(false); onCards(await api.listCards()); onInfo(card ? 'Credit card updated.' : 'Credit card added.') })
       .catch(fail)
   }
   const saveLoan = (loan?: LoanRow) => {
@@ -496,7 +448,8 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
   }
   return (
     <div className="settings-directory">
-      <h3>Cards <span>{cards.length}</span></h3>
+      <h3>Credit cards <span>{cards.length}</span></h3>
+      <p className="hint">A debit card spends from its bank account, so add that under Accounts instead.</p>
       <div className="ledger-table">
         <table>
           <thead><tr><th>Name</th>{storesDigits && <th>Last 4</th>}<th>Bank</th><th>Bill day</th><th>Due day</th><th>Limit</th><th className="actions-head"></th></tr></thead>
@@ -514,7 +467,7 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
                     {editCard === card.id
                       ? <button type="button" className="edit-icon" aria-label="Save card" onClick={() => saveCard(card)}><Icon name="check" size={18} /></button>
                       : <Pencil label="Edit card" onClick={() => { setEditCard(card.id); setCardName(card.name); setCardDigits(card.lastFour ?? ''); setCardBank(card.bank === card.name ? '' : card.bank); setCardBill(String(card.billingDay)); setCardDue(String(card.dueDay)); setCardLimit(savedLimit(card.creditLimit) === null ? '' : card.creditLimit) }} />}
-                    <Trash label="Delete card" confirm={confirm === card.id} onAsk={() => onConfirm(card.id)} onConfirm={() => api.deleteCard(card.id).then(async () => { onConfirm(''); onCards(await api.listCards()); onInfo('Card deleted.') }).catch(fail)} />
+                    <Trash label="Delete card" confirm={confirm === card.id} onAsk={() => onConfirm(card.id)} onConfirm={() => api.deleteCard(card.id).then(async () => { onConfirm(''); onCards(await api.listCards()); onInfo('Credit card deleted.') }).catch(fail)} />
                   </div>
                 </td>
               </tr>
@@ -535,7 +488,7 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
                 </td>
               </tr>
             )}
-            <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setEditCard(''); setCardName(''); setCardDigits(''); setCardBank(''); setCardBill('1'); setCardDue('1'); setCardLimit('') }}><Icon name="plus" size={18} />Add card</button></td></tr>
+            <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setEditCard(''); setCardName(''); setCardDigits(''); setCardBank(''); setCardBill('1'); setCardDue('1'); setCardLimit('') }}><Icon name="plus" size={18} />Add credit card</button></td></tr>
           </tbody>
         </table>
       </div>
