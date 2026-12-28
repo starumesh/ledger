@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AppError, plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
+import { withDigits } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
 import type { FamilyInvite } from '../domain/family'
 import { InviteList } from './familyPanel'
@@ -124,7 +125,7 @@ export function EmiPaymentSheet({ emi, name, accounts, currency, onClose, onSave
     if (date > todayIso()) throw new AppError('The payment date cannot be in the future.')
     if (!accountId) throw new AppError('Add an account in Settings before recording a payment.')
     const undo = await api.recordEmiPayment(emi, paid, date, accountId)
-    const account = active.find((item) => item.id === accountId)?.name ?? 'your account'
+    const account = withDigits(active.find((item) => item.id === accountId) ?? { name: 'your account' })
     onSaved({ text: `${name} ${parsePaise(paid) < left ? 'part paid' : 'paid'} from ${account}.`, undo })
   }
 
@@ -145,7 +146,7 @@ export function EmiPaymentSheet({ emi, name, accounts, currency, onClose, onSave
             <div className="entry-field"><Field label="Paid on"><input type="date" max={todayIso()} value={date} onChange={(event) => setDate(event.target.value)} /></Field></div>
             <div className="entry-field entry-field-account"><Field label="Paid from"><select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
               {active.length === 0 && <option value="">No active accounts</option>}
-              {active.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              {active.map((account) => <option key={account.id} value={account.id}>{withDigits(account)}</option>)}
             </select></Field></div>
           </div>
           <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save payment'}</Button></div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Banner, Button, Field } from '../components/ui'
+import { withDigits } from '../domain/lastFour'
 import type { FamilyInvite, FamilyStatus, Share, ShareKind } from '../domain/family'
 import { isInvestmentRule, type RecurringRule } from '../domain/recurring'
 import { currentMonthStart, monthLabel } from '../lib/format'
@@ -119,9 +120,9 @@ export function FamilyPanel({ status, accounts, cards, loans, rules, onStatus, o
   const change = (next: Share) => void save(shares!.map((share) => share.id === next.id ? next : share), () => family.changeShare(next))
 
   const items: Item[] = [
-    ...accounts.map((account): Item => ({ kind: 'account', id: account.id, name: account.name })),
-    ...cards.map((card): Item => ({ kind: 'card', id: card.id, name: card.name })),
-    ...loans.map((loan): Item => ({ kind: 'loan', id: loan.id, name: loan.name })),
+    ...accounts.map((account): Item => ({ kind: 'account', id: account.id, name: withDigits(account) })),
+    ...cards.map((card): Item => ({ kind: 'card', id: card.id, name: withDigits(card) })),
+    ...loans.map((loan): Item => ({ kind: 'loan', id: loan.id, name: withDigits(loan) })),
     ...pots,
     ...rules.filter((rule) => rule.kind === 'expense' && !isInvestmentRule(rule)).map((rule): Item => ({ kind: 'bill', id: rule.id, name: rule.notes || rule.name })),
   ]

@@ -1,5 +1,6 @@
 import { emptyDraft, type EntryDraft } from '../../domain/ledger'
 import { cardBillsDue, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPurchase } from '../../domain/cardPurchase'
+import { withDigits, type Numbered } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
 import { formatDate, todayIso } from '../../lib/format'
 import type { IncomeRow } from '../../services/repository'
@@ -68,7 +69,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       type: 'Card bill due',
       description: upload ? `From statement dated ${formatDate(upload.kind === 'card' ? upload.statementDate : bill.billDate)}` : `Bill dated ${formatDate(bill.billDate)}`,
       person: '',
-      who: cards.find((card) => card.id === bill.cardId)?.name ?? '',
+      who: called(cards, bill.cardId),
       amount: bill.amount,
       bill: bill.billDate,
       due: bill.dueDate,
@@ -91,7 +92,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       type: 'Account statement',
       description: '',
       person: '',
-      who: accounts.find((account) => account.id === upload.accountId)?.name ?? '',
+      who: called(accounts, upload.accountId),
       amount: formatPaise(net < 0n ? -net : net),
       bill: '',
       due: '',
@@ -108,8 +109,6 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
   for (const expense of expenses) {
     if (!expenseInMonth(expense, monthKey)) continue
     const card = expense.paymentMethod === 'credit_card'
-    const cardName = cards.find((item) => item.id === expense.cardId)?.name ?? ''
-    const accountName = accounts.find((account) => account.id === expense.accountId)?.name ?? ''
     const expenseDraft = emptyDraft(card ? 'Card expense' : expense.name, card ? purchaseDateOf(expense) : expense.billingDate)
     if (card) expenseDraft.billDate = expense.billingDate
     expenseDraft.flow = card ? '' : 'expense'
@@ -119,7 +118,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     expenseDraft.status = expense.status
     expenseDraft.paymentMethod = expense.paymentMethod
     expenseDraft.account = expense.accountId ?? ''
-    expenseDraft.card = cardName
+    expenseDraft.card = expense.cardId ?? ''
     expenseDraft.person = expense.personName ?? ''
     const expenseLink = links?.expenses.get(expense.id)
     expenseDraft.investment = expenseLink?.investmentId ?? ''
@@ -130,7 +129,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       type: card ? 'Card expense' : expense.name,
       description: expenseDraft.notes,
       person: expense.personName ?? '',
-      who: card ? cardName : accountName,
+      who: card ? called(cards, expense.cardId) : called(accounts, expense.accountId),
       amount: expense.amount,
       bill: card ? expense.billingDate : '',
       due: expense.dueDate ?? '',
@@ -156,13 +155,12 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     const incomeLink = links?.income.get(entry.id)
     incomeDraft.investment = incomeLink?.investmentId ?? ''
     incomeDraft.investmentIncluded = !incomeLink ? '' : incomeLink.included ? 'yes' : 'no'
-    const incomeAccount = accounts.find((account) => account.id === entry.accountId)?.name ?? ''
     lines.push({
       key: `income-${entry.id}`,
       type: entry.source,
       description: incomeDraft.notes,
       person: '',
-      who: incomeAccount,
+      who: called(accounts, entry.accountId),
       amount: incomeDraft.amount,
       bill: '',
       due: entry.expectedDate,
@@ -182,7 +180,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       type: 'Loan EMI',
       description: emi.lender === emi.loanName ? '' : emi.lender,
       person: '',
-      who: emi.loanName,
+      who: called(loans, emi.loanId) || emi.loanName,
       amount: emi.emiAmount,
       bill: '',
       due: emi.dueDate,
@@ -208,7 +206,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       type: 'Receivable',
       description: distinctNote(receivable.notes, receivable.personName),
       person: receivable.personName,
-      who: accounts.find((account) => account.id === receivable.accountId)?.name ?? '',
+      who: called(accounts, receivable.accountId),
       amount: receivable.amountLent,
       bill: '',
       due: receivable.expectedRepaymentDate ?? '',
@@ -221,14 +219,14 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     })
   }
   for (const loan of loans) {
-    if (lines.some((line) => line.who === loan.name && line.type === 'Loan EMI')) continue
+    if (emis.some((emi) => emi.loanId === loan.id)) continue
     if (!loan.emiStartDate.startsWith(monthKey)) continue
     lines.push({
       key: `loan-${loan.id}`,
       type: 'Loan EMI',
       description: loan.lender === loan.name ? '' : loan.lender,
       person: '',
-      who: loan.name,
+      who: withDigits(loan),
       amount: loan.emiAmount,
       bill: '',
       due: loan.emiStartDate,
@@ -241,10 +239,9 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     })
   }
   for (const payment of billPayments) {
-    const cardName = cards.find((card) => card.id === payment.cardId)?.name ?? ''
     const paymentDraft = emptyDraft('Card bill payment', payment.paymentDate)
     paymentDraft.amount = payment.amount
-    paymentDraft.card = cardName
+    paymentDraft.card = payment.cardId
     paymentDraft.account = payment.accountId
     paymentDraft.status = 'paid'
     lines.push({
@@ -252,7 +249,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       type: 'Card bill payment',
       description: '',
       person: '',
-      who: cardName,
+      who: called(cards, payment.cardId),
       amount: payment.amount,
       bill: payment.statementDate,
       due: payment.dueDate,
@@ -267,6 +264,12 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
   return lines
     .map((line) => addedBy.has(line.key) ? { ...line, description: [line.description, `Added by ${addedBy.get(line.key)}`].filter(Boolean).join(' · ') } : line)
     .sort((left, right) => right.sortAt.localeCompare(left.sortAt))
+}
+
+/** What a card, account or loan is called in the list, or nothing when it is not there. */
+function called(items: ({ id: string } & Numbered)[], id: string | null): string {
+  const item = items.find((one) => one.id === id)
+  return item ? withDigits(item) : ''
 }
 
 function distinctNote(note: string | null, kind: string): string {

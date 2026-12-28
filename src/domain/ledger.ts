@@ -89,10 +89,12 @@ export type EntryDraft = {
   notes: string
   paymentMethod: string
   dueDate: string
+  /** Id of the card. Two cards can have the same name. */
   card: string
   bank: string
   billDate: string
   statementRef: string
+  /** Id of the loan. */
   loan: string
   loanType: string
   lender: string
@@ -273,7 +275,7 @@ export function validateEntry(draft: EntryDraft): string[] {
   if (!draft.type.trim()) errors.push('Choose a kind.')
   if (!/^\d+(\.\d{1,2})?$/.test(draft.amount.trim()) || Number(draft.amount) <= 0) errors.push('Enter an amount.')
   if (kind === 'Loan EMI' && !draft.loan) errors.push('Choose a loan.')
-  if ((kind === 'Card Expense' || kind === 'Card Bill Payment') && !draft.card.trim()) errors.push('Enter a card name.')
+  if ((kind === 'Card Expense' || kind === 'Card Bill Payment') && !draft.card.trim()) errors.push('Choose a card.')
   if (kind === 'Receivable' && !draft.person.trim()) errors.push('Enter a person or vendor.')
   if (kind === 'Repayment Received') {
     if (!draft.receivable) errors.push('Choose the receivable this repayment settles.')

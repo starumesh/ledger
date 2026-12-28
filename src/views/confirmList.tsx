@@ -1,4 +1,5 @@
 import { Button, KindIcon } from '../components/ui'
+import { withDigits } from '../domain/lastFour'
 import type { Investment } from '../domain/investments'
 import { plannedDate, plannedTwin, type Planned } from '../domain/comingUp'
 import type { WaitingEntry } from '../domain/recurring'
@@ -28,7 +29,7 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
   onSkip: (entry: WaitingEntry) => void
 }) {
   if (entries.length === 0 && plans.length === 0) return null
-  const place = (entry: WaitingEntry) => cards.find((card) => card.id === entry.cardId)?.name ?? accounts.find((account) => account.id === entry.accountId)?.name ?? ''
+  const place = (entry: WaitingEntry) => withDigits(cards.find((card) => card.id === entry.cardId) ?? accounts.find((account) => account.id === entry.accountId) ?? { name: '' })
   return (
     <section className="bills confirm-list" aria-label="To confirm">
       <header>

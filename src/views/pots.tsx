@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Banner, Button } from '../components/ui'
 import { Icon } from '../components/icons'
+import { withDigits } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
 import { guideFor, type GuideId } from '../domain/guide'
 import { isUndecided, kindName, potFigures, potPace, shortAccounts, unlockWarning, type Pot, type PotFigures, type PotHolding, type PotMove } from '../domain/pots'
@@ -20,7 +21,7 @@ function PotShortfalls({ data, holdings, accounts, busy, money, onReduce }: {
   data: PotData; holdings: PotHolding[]; accounts: Account[]; busy: boolean; money: Money; onReduce: (pot: Pot, accountId: string, amount: string) => void
 }) {
   return <>{shortAccounts(data.balances, data.book).map((use) => {
-    const name = accounts.find((account) => account.id === use.accountId)?.name ?? 'An account'
+    const name = withDigits(accounts.find((account) => account.id === use.accountId) ?? { name: 'An account' })
     const pots = data.book.pots.flatMap((pot) => {
       const held = potFigures(pot, data.book, holdings).accounts.find((item) => item.accountId === use.accountId)?.amount
       return held ? [{ pot, held, take: held < use.short ? held : use.short }] : []
@@ -50,7 +51,7 @@ export function PotsPanel({ data, holdings, rules, money, onGuide, onOptions, on
 
   const { accounts } = data
   const active = accounts.filter((account) => account.enabled)
-  const accountName = (id: string) => accounts.find((account) => account.id === id)?.name ?? 'an account'
+  const accountName = (id: string) => withDigits(accounts.find((account) => account.id === id) ?? { name: 'an account' })
   const figuresOf = (pot: Pot) => potFigures(pot, data.book, holdings)
   const open = data.book.pots.filter((pot) => pot.status !== 'closed')
   const closed = data.book.pots.filter((pot) => pot.status === 'closed')

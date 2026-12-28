@@ -3,6 +3,7 @@ import { plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { leaveRef } from '../components/leaving'
+import { withDigits } from '../domain/lastFour'
 import type { CardPayment, CardPurchase } from '../domain/cardPurchase'
 import type { AccountMovement } from '../domain/monthCards'
 import { monthEnd } from '../domain/monthCards'
@@ -67,7 +68,7 @@ export async function saveCardBill(card: CardRow, bill: Pick<CardUpload, 'dueDat
   const statementDate = bill.statementDate && bill.statementDate <= bill.dueDate ? bill.statementDate : billDateFor(bill.dueDate, card)
   await api.saveStatementUpload({ ...bill, kind: 'card', cardId: card.id, statementDate })
   return {
-    text: `Card bill due ${previous ? 'updated' : 'added'} for ${card.name}.`, month,
+    text: `Card bill due ${previous ? 'updated' : 'added'} for ${withDigits(card)}.`, month,
     undo: () => undoUpload((upload) => upload.kind === 'card' && upload.cardId === card.id && upload.month === month, previous),
   }
 }
@@ -165,7 +166,7 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
   }
 
   const missing = FIELDS[kind].filter((field) => !field.optional && !figures[field.key].trim())
-  const entityName = choices[kind].find((item) => item.id === entityId)?.name ?? ''
+  const entityName = withDigits(choices[kind].find((item) => item.id === entityId) ?? { name: '' })
   const noun = { card: 'card', account: 'account', loan: 'loan' }[kind]
   const target = { card: figures.dueDate && `${figures.dueDate.slice(0, 7)}-01`, account: figures.month, loan: figures.dueDate && `${figures.dueDate.slice(0, 7)}-01` }[kind]
   const previous = uploads?.find((upload) => upload.month === target && (upload.kind === 'card' ? upload.cardId : upload.accountId) === entityId)
@@ -271,7 +272,7 @@ export function StatementSheet({ cards, loans, accounts, uploads, entered, curre
           <Field label={`Which ${noun}?`}>
             <select value={entityId} onChange={(event) => setEntityId(event.target.value)}>
               <option value="">{choices[kind].length ? `Choose a${kind === 'account' ? 'n' : ''} ${noun}` : `No ${noun}s yet. Add one in Settings.`}</option>
-              {choices[kind].map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {choices[kind].map((item) => <option key={item.id} value={item.id}>{withDigits(item)}</option>)}
             </select>
           </Field>
           <label

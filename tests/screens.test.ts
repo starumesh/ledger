@@ -104,8 +104,8 @@ let made = 0
     sql.push(`insert into ${table} (${Object.keys(full).join(', ')}) values (${Object.values(full).map(literal).join(', ')});`)
     return full.id as string
   }
-  const accounts = ['HDFC', 'Cash', 'Old'].map((name, i) => add('financial_accounts', { name, kind: 'bank', opening_balance: 5000 * (i + 1), opening_on: day(-20 + i * 9, 1 + i * 6), enabled: i < 2 }))
-  const cards = [[8, 28], [20, 5]].map(([billing, due], i) => add('credit_cards', { name: `Card ${i}`, bank: 'Bank', credit_limit: 60000, billing_day: billing, due_day: due }))
+  const accounts = ['HDFC', 'Cash', 'Old'].map((name, i) => add('financial_accounts', { name, kind: 'bank', opening_balance: 5000 * (i + 1), opening_on: day(-20 + i * 9, 1 + i * 6), enabled: i < 2, last_four: i ? null : '0042' }))
+  const cards = [[8, 28], [20, 5]].map(([billing, due], i) => add('credit_cards', { name: 'Card', last_four: `432${i}`, bank: 'Bank', credit_limit: 60000, billing_day: billing, due_day: due }))
   const holdings = ['sip', 'other'].map((kind, i) => add('investments', { kind, name: `Holding ${i}`, section: i ? 'Gold' : null, invested: 1000, current_value: i ? null : 1500, valued_on: day(-15, 1) }))
   const category = add('categories', { name: 'My SIPs', kind: 'expense' })
   add('categories', { name: 'Mutual funds', kind: 'expense' })
@@ -147,7 +147,7 @@ let made = 0
       if (random.chance(0.6)) add('receivable_repayments', { receivable_id: lent, account_id: accounts[1], amount: random.pick([200, 500]), payment_date: date(months + 1) })
     }
   }
-  sql.push(`select create_loan('Car loan', 'HDFC', '', 'car', 100000, 9, '${day(-8, 1)}', 24, 4568, '${day(-7, 5)}');`)
+  sql.push(`select create_loan('Car loan', 'HDFC', '', 'car', 100000, 9, '${day(-8, 1)}', 24, 4568, '${day(-7, 5)}'); update loans set last_four = '7788' where user_id = '${user}';`)
   await db.exec(sql.join('\n'))
   const emis = (await db.query<{ id: string; due: string }>(`select id, due_date::text as due from loan_installments where user_id = '${user}' order by due_date limit 5`)).rows
   for (const emi of emis) await db.query(`select record_installment_payment($1, 4568, $2, 'partial', $3)`, [emi.id, emi.due, accounts[0]])
@@ -174,7 +174,8 @@ beforeAll(async () => {
     grant usage on schema auth to authenticated, anon;
   `)
   for (const name of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
-  await db.exec(readFileSync('supabase/migrations/20261231180000_lighter_loading.sql', 'utf8'))
+  // A file that runs again puts back older functions, so the later ones that change them run again too.
+  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   await db.exec(`insert into auth.users values ('${asha}', 'a@x.y', '{"username":"asha"}'), ('${ravi}', 'r@x.y', '{"username":"ravi"}'); update account_approvals set approved = true;`)
   await fill(asha, SEED)
   await fill(ravi, SEED + 1)
@@ -215,12 +216,14 @@ describe('one request for each screen', () => {
     expect(waiting.some((entry) => entry.date < monthStart(0))).toBe(true)
     expect(waiting.some((entry) => entry.twin)).toBe(true)
     expect(deck).toHaveLength(5)
+    expect(new Set(lines.map((line) => line.who))).toEqual(new Set(['Card ••4320', 'Card ••4321', 'HDFC ••0042', 'Cash', 'Old', 'Car loan ••7788']))
   }, 60000)
 
   it('shows the same reminders and savings pot balances', async () => {
     const [reminders, remindersBefore] = await bothWays(loadReminders)
     expect(reminders).toEqual(remindersBefore)
     expect(reminders.length).toBeGreaterThan(1)
+    for (const reminder of reminders) expect(reminder.name).toMatch(/^(Card ••432[01] bill|Car loan ••7788 EMI)$/)
     const [pots, potsBefore] = await bothWays(loadPotData)
     expect(pots).toEqual(potsBefore)
     expect([...pots!.balances.values()].every((balance) => balance !== null)).toBe(true)

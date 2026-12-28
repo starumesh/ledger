@@ -7,6 +7,7 @@ import { Banner, MonthNavigator } from '../../components/ui'
 import { CardDeck, type DeckCard } from '../../components/cardDeck'
 import { Icon } from '../../components/icons'
 import { balanceDate } from '../../domain/monthCards'
+import { withDigits } from '../../domain/lastFour'
 import { formatPaise } from '../../domain/money'
 import { cardHealth } from '../../domain/cardHealth'
 import { withCardStatements } from '../../domain/statements'
@@ -181,7 +182,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     setUploading(false)
     if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
     const card = cards.find((item) => item.id === reminder.cardId)
-    openEntry({ draft: { ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.name ?? '', bank: card?.bank ?? '', account: accounts.find((account) => account.enabled)?.id ?? '' }, editing: null })
+    openEntry({ draft: { ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.id ?? '', bank: card?.bank ?? '', account: accounts.find((account) => account.enabled)?.id ?? '' }, editing: null })
   }
   // A reminder picked under the bell on another screen waits here until the cards and accounts are in.
   useEffect(() => {
@@ -229,10 +230,11 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     const paise = (value: bigint) => money(formatPaise(value))
     const deckShows = { card: shows('cards'), loan: shows('emi'), account: shows('accounts') }
     const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
-      const entries = () => showActivity('all', item.source.name)
-      if (item.kind === 'card') return { key: item.source.id, name: item.source.name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
-      if (item.kind === 'loan') return { key: item.source.id, name: item.source.name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
-      return { key: item.source.id, name: item.source.name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
+      const name = withDigits(item.source)
+      const entries = () => showActivity('all', name)
+      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} money={paise} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
+      if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} figures={item.month} money={paise} onEntries={entries} /> }
+      return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
     const hasDueCards = deck.some((item) => item.kind !== 'account' && item.month.due > 0n)
     const bills = lines.filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && line.recurring !== 'waiting' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
@@ -306,7 +308,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       )}
       {healthCard && shown && (
         <CardHealthSheet
-          name={healthCard.name} month={month} money={money} onClose={() => setHealthOf(null)}
+          name={withDigits(healthCard)} month={month} money={money} onClose={() => setHealthOf(null)}
           health={cardHealth({ card: healthCard, purchases: shown.billed, payments: shown.data.cardPayments, uploads: shown.data.uploads ?? [], monthKey: month.slice(0, 7), today: todayIso() })}
         />
       )}

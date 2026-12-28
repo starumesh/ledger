@@ -1,3 +1,4 @@
+import { withDigits, type Numbered } from './lastFour'
 import { cardBillsDue, type CardPayment, type CardPurchase } from './cardPurchase'
 import { formatPaise, parsePaise } from './money'
 
@@ -39,14 +40,14 @@ export function emiFor(emis: UnpaidEmi[], paidOn: string): UnpaidEmi | undefined
 }
 
 /** Unpaid card bills and EMIs that are overdue or due within the reminder days, soonest first, whichever month is on screen. */
-export function dueReminders(input: { purchases: CardPurchase[]; cardPayments: CardPayment[]; cards: { id: string; name: string }[]; emis: UnpaidEmi[]; today: string }): Reminder[] {
+export function dueReminders(input: { purchases: CardPurchase[]; cardPayments: CardPayment[]; cards: ({ id: string } & Numbered)[]; emis: UnpaidEmi[]; today: string }): Reminder[] {
   const until = addDays(input.today, REMINDER_DAYS)
   // Every date starts with an empty month key, so this is every unpaid bill.
   const bills = cardBillsDue(input.purchases, input.cardPayments, '').map((bill): Reminder => ({
     kind: 'card',
     key: `card-${bill.cardId}-${bill.dueDate}`,
     cardId: bill.cardId,
-    name: `${input.cards.find((card) => card.id === bill.cardId)?.name ?? 'Card'} bill`,
+    name: `${withDigits(input.cards.find((card) => card.id === bill.cardId) ?? { name: 'Card' })} bill`,
     dueDate: bill.dueDate,
     amount: bill.amount,
   }))

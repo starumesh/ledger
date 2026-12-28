@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
+import { withDigits } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
 import { POT_ICONS, accountUse, kindName, unlockWarning, type Pot, type PotFigures, type PotHolding } from '../domain/pots'
 import { formatDate, parsePositiveAmount, todayIso } from '../lib/format'
@@ -115,15 +116,15 @@ export function AddMoneySheet({ pot, data, accounts, money, onClose, onSaved }: 
     const value = amountOf(amount)
     if (!chosen) return setErrors([accounts.length ? 'Choose an account.' : 'Add an account in Settings first.'])
     if (!value) return setErrors(['Enter an amount greater than zero.'])
-    if (parsePaise(value) > chosen.use.free) return setErrors([`${chosen.account.name} has ${money(formatPaise(chosen.use.free))} left to add. Enter that or less.`])
+    if (parsePaise(value) > chosen.use.free) return setErrors([`${withDigits(chosen.account)} has ${money(formatPaise(chosen.use.free))} left to add. Enter that or less.`])
     void save(() => setMoneyAside(pot.id, from, value), `${money(value)} added to ${pot.name}.`, 'This money could not be added. Check your connection and try again.')
   }
 
   return (
     <PotDialog title={`Add money to ${pot.name}`} about="The money stays where it is. It only counts towards this goal." errors={errors} busy={busy} submit="Add money" onSubmit={submit} onClose={onClose}>
-      <Field label="Money in"><select value={from} onChange={(event) => setFrom(event.target.value)}>{!accounts.length && <option value="">No accounts yet</option>}{uses.map(({ account, use }) => <option key={account.id} value={account.id}>{account.name} · {money(formatPaise(use.free))} left to add</option>)}</select></Field>
+      <Field label="Money in"><select value={from} onChange={(event) => setFrom(event.target.value)}>{!accounts.length && <option value="">No accounts yet</option>}{uses.map(({ account, use }) => <option key={account.id} value={account.id}>{withDigits(account)} · {money(formatPaise(use.free))} left to add</option>)}</select></Field>
       <Field label="Amount"><input inputMode="decimal" placeholder="0.00" autoFocus value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
-      {chosen && <p className="hint">{chosen.account.name} holds {money(formatPaise(chosen.use.balance))}{chosen.use.setAside > 0n ? `, with ${money(formatPaise(chosen.use.setAside))} already in pots` : ''}.</p>}
+      {chosen && <p className="hint">{withDigits(chosen.account)} holds {money(formatPaise(chosen.use.balance))}{chosen.use.setAside > 0n ? `, with ${money(formatPaise(chosen.use.setAside))} already in pots` : ''}.</p>}
     </PotDialog>
   )
 }
