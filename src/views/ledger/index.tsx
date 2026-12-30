@@ -251,6 +251,7 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
       if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} lender={accounts.find((account) => account.id === item.source.accountId)?.name ?? item.source.lender} figures={item.month} money={paise} onEntries={entries} /> }
       return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
+    const confirming = waiting.length + ready.length > 0
     const hasDueCards = deck.some((item) => item.kind !== 'account' && item.month.due > 0n)
     const bills = lines.filter((line) => line.type !== 'Card bill due' && line.type !== 'Loan EMI' && line.recurring !== 'waiting' && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
     return (
@@ -262,10 +263,11 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
             : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
         </div>
         <ConfirmList
+          key={`confirm-${month}`}
           entries={waiting} plans={ready} expenses={data.expenses} planActions={{ onAdd: addPlan, onEdit: setComingUp, onPutOff: putOffPlan, onDelete: deletePlan }}
           accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting}
         />
-        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && waiting.length === 0)) && <OtherBills bills={bills} hasDueCards={hasDueCards} money={money} onSeeAll={() => showActivity('unpaid', '')} />}
+        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills key={month} bills={bills} hasDueCards={hasDueCards} folded={confirming} busy={statusBusy} money={money} onPaid={stepStatus} onSeeAll={() => showActivity('unpaid', '')} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
         <Activity
           lines={lines} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
