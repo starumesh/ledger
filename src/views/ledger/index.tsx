@@ -61,7 +61,7 @@ const stageOf = (shown: Shown, item: Extract<DeckItem, { kind: 'card' }>) => bil
 
 const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
 
-export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, currency, money }: { paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, currency, money }: { /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
   /** Null until the first month has loaded. */
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState('')
@@ -186,14 +186,18 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     return () => window.removeEventListener('keydown', onKey)
   }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf])
 
-  /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
-  const payReminder = (reminder: Reminder) => {
+  const closeAll = () => {
     setComingUp(null)
     setEntry(null)
     setPayingEmi(null)
     setHealthOf(null)
     setBillOf(null)
     setUploading(false)
+  }
+
+  /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
+  const payReminder = (reminder: Reminder) => {
+    closeAll()
     if (reminder.kind === 'emi') return setPayingEmi({ emi: reminder.emi, name: reminder.name })
     const card = cards.find((item) => item.id === reminder.cardId)
     openEntry({ draft: { ...emptyDraft('Card bill payment', todayIso()), amount: reminder.amount, status: 'paid', card: card?.id ?? '', bank: card?.bank ?? '', account: usualAccount(accounts)?.id ?? '' }, editing: null })
@@ -204,6 +208,13 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
     payReminder(paying)
     onPaying()
   }, [paying, shown])
+  // The same goes for Coming up, which is in the top bar because it is not about the month on screen.
+  useEffect(() => {
+    if (!planning || !shown || !plans) return
+    closeAll()
+    setComingUp('list')
+    onPlanning()
+  }, [planning, shown, plans])
 
   const editWaiting = (waiting: WaitingEntry) => {
     const line = shown?.lines.find((item) => item.key === `${waiting.table}-${waiting.id}`)
@@ -263,11 +274,10 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
             : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
         </div>
         <ConfirmList
-          key={`confirm-${month}`}
           entries={waiting} plans={ready} expenses={data.expenses} planActions={{ onAdd: addPlan, onEdit: setComingUp, onPutOff: putOffPlan, onDelete: deletePlan }}
           accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting}
         />
-        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills key={month} bills={bills} hasDueCards={hasDueCards} folded={confirming} busy={statusBusy} money={money} onPaid={stepStatus} onSeeAll={() => showActivity('unpaid', '')} />}
+        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
         <Activity
           lines={lines} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
@@ -295,7 +305,6 @@ export function Ledger({ paying, onPaying, onReminders, month, onMonth, closing,
         </div>
         <div className="page-head-actions">
           {month !== currentMonthStart() && <button type="button" className="text-btn" onClick={() => onMonth(currentMonthStart())}>This month</button>}
-          {plans && shown && <button type="button" className="coming-open" onClick={() => setComingUp('list')}><Icon name="calendar" size={18} />Coming up</button>}
           <MonthNavigator monthStart={month} onMonthChange={onMonth} />
         </div>
       </header>
