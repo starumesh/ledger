@@ -38,6 +38,7 @@ test('an expense is written down, comes due, moves to the ledger and back', asyn
   await expect(balance(page)).toHaveText('₹50,000.00')
   await expect(entry(page, 'Bike service')).toHaveCount(0)
 
+  await waiting.getByRole('button', { name: 'More for Bike service' }).click()
   await waiting.getByRole('button', { name: 'Not now, Bike service' }).click()
   await expect(waiting).toHaveCount(0)
   await page.getByRole('button', { name: 'Coming up' }).click()

@@ -7,9 +7,9 @@ import { formatPaise, parsePaise } from '../../domain/money'
 import type { Report } from '../../services/repository'
 import * as api from '../../services/repository'
 import { pendingDues, stillToPay, type Line } from './lines'
+import { ROWS_SHOWN } from '../confirmList'
+import { statusStep } from './activity'
 import { Counting } from '../../components/counting'
-
-const BILLS_SHOWN = 4
 
 /** `closed` is true when the projected closing can be shown. Otherwise there is a button to work it out. */
 export function BalanceCard({ report, manualOpening, lines, month, closed, shows, money, onCalculate, onEditOpening }: {
@@ -93,23 +93,38 @@ export function OpeningBalanceForm({ month, opening, suggested, onError, onSaved
   )
 }
 
-export function OtherBills({ bills, hasDueCards, money, onSeeAll }: { bills: Line[]; hasDueCards: boolean; money: (value: string) => string; onSeeAll: () => void }) {
+/** `folded` is how it starts, while other things need the person first. Tapping the title opens or folds it. */
+export function OtherBills({ bills, hasDueCards, folded, busy, money, onPaid, onSeeAll }: { bills: Line[]; hasDueCards: boolean; folded: boolean; busy: boolean; money: (value: string) => string; onPaid: (line: Line) => void; onSeeAll: () => void }) {
+  /** Null until the person opens or folds it. */
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = bills.length === 0 || (chosen ?? !folded)
+  const title = hasDueCards ? 'Other bills to pay' : 'Still to pay'
+  const late = bills.filter((line) => line.due && line.due < todayIso()).length
   return (
-    <section className="bills" aria-label="Other bills to pay">
+    <section className={`bills to-do${open ? '' : ' is-folded'}`} aria-label={title}>
       <header>
-        <h2>{hasDueCards ? 'Other bills to pay' : 'Still to pay'}</h2>
-        {bills.length > BILLS_SHOWN && <button type="button" className="text-btn" onClick={onSeeAll}>See all {bills.length}</button>}
+        {bills.length === 0 ? <h2>{title}</h2> : <>
+          <h2><button type="button" aria-expanded={open} onClick={() => setChosen(!open)}>{title} <span>{bills.length}</span><Icon name="next" size={16} /></button></h2>
+          {late > 0 && <span className="to-do-late">{late} overdue</span>}
+          <span className="to-do-total">{money(pendingDues(bills).toFixed(2))}</span>
+        </>}
       </header>
-      {bills.length === 0 ? <p>Nothing left to pay for this month.</p> : (
+      {bills.length === 0 ? <p>Nothing left to pay for this month.</p> : open && <>
         <ul>
-          {bills.slice(0, BILLS_SHOWN).map((line) => (
-            <li key={line.key}>
-              <KindIcon type={line.type} />
-              <div><strong>{line.type}</strong><b>{money(stillToPay(line).toFixed(2))}</b><span className={line.due && line.due < todayIso() ? 'is-late' : ''}>{line.due ? dueHint(line.due) : 'No due date'}</span></div>
-            </li>
-          ))}
+          {bills.slice(0, ROWS_SHOWN).map((line) => {
+            const name = line.description || line.type
+            return (
+              <li key={line.key}>
+                <KindIcon type={line.type} />
+                <div className="to-do-text"><strong>{name}</strong><span>{line.description && `${line.type} · `}<i className={line.due && line.due < todayIso() ? 'is-late' : ''}>{line.due ? dueHint(line.due) : 'No due date'}</i></span></div>
+                <b>{money(stillToPay(line).toFixed(2))}</b>
+                {statusStep(line)?.forward && <div className="to-do-act"><button type="button" className="to-do-main" aria-label={`Mark as paid: ${name}`} disabled={busy} onClick={() => onPaid(line)}>Mark paid</button></div>}
+              </li>
+            )
+          })}
         </ul>
-      )}
+        {bills.length > ROWS_SHOWN && <button type="button" className="text-btn" onClick={onSeeAll}>See all {bills.length}</button>}
+      </>}
     </section>
   )
 }
