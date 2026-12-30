@@ -7,7 +7,7 @@ import { formatPaise, parsePaise } from '../../domain/money'
 import type { Report } from '../../services/repository'
 import * as api from '../../services/repository'
 import { pendingDues, stillToPay, type Line } from './lines'
-import { ROWS_SHOWN } from '../confirmList'
+import { FoldTitle, ROWS_STEP, ShowMore } from '../confirmList'
 import { statusStep } from './activity'
 import { Counting } from '../../components/counting'
 
@@ -93,25 +93,22 @@ export function OpeningBalanceForm({ month, opening, suggested, onError, onSaved
   )
 }
 
-/** `folded` is how it starts, while other things need the person first. Tapping the title opens or folds it. */
-export function OtherBills({ bills, hasDueCards, folded, busy, money, onPaid, onSeeAll }: { bills: Line[]; hasDueCards: boolean; folded: boolean; busy: boolean; money: (value: string) => string; onPaid: (line: Line) => void; onSeeAll: () => void }) {
-  /** Null until the person opens or folds it. */
-  const [chosen, setChosen] = useState<boolean | null>(null)
-  const open = bills.length === 0 || (chosen ?? !folded)
+export function OtherBills({ bills, hasDueCards, busy, money, onPaid }: { bills: Line[]; hasDueCards: boolean; busy: boolean; money: (value: string) => string; onPaid: (line: Line) => void }) {
+  const [open, setOpen] = useState(true)
+  const [shown, setShown] = useState(ROWS_STEP)
   const title = hasDueCards ? 'Other bills to pay' : 'Still to pay'
   const late = bills.filter((line) => line.due && line.due < todayIso()).length
   return (
-    <section className={`bills to-do${open ? '' : ' is-folded'}`} aria-label={title}>
+    <section className={`bills to-do${open || bills.length === 0 ? '' : ' is-folded'}`} aria-label={title}>
       <header>
         {bills.length === 0 ? <h2>{title}</h2> : <>
-          <h2><button type="button" aria-expanded={open} onClick={() => setChosen(!open)}>{title} <span>{bills.length}</span><Icon name="next" size={16} /></button></h2>
+          <FoldTitle title={title} count={bills.length} open={open} onToggle={() => setOpen(!open)} />
           {late > 0 && <span className="to-do-late">{late} overdue</span>}
-          <span className="to-do-total">{money(pendingDues(bills).toFixed(2))}</span>
         </>}
       </header>
       {bills.length === 0 ? <p>Nothing left to pay for this month.</p> : open && <>
         <ul>
-          {bills.slice(0, ROWS_SHOWN).map((line) => {
+          {bills.slice(0, shown).map((line) => {
             const name = line.description || line.type
             return (
               <li key={line.key}>
@@ -123,7 +120,7 @@ export function OtherBills({ bills, hasDueCards, folded, busy, money, onPaid, on
             )
           })}
         </ul>
-        {bills.length > ROWS_SHOWN && <button type="button" className="text-btn" onClick={onSeeAll}>See all {bills.length}</button>}
+        <ShowMore total={bills.length} shown={shown} onShow={setShown} />
       </>}
     </section>
   )

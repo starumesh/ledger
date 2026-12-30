@@ -8,13 +8,13 @@ The browser is a Vite + React + TypeScript client. PostgreSQL functions in Supab
 
 | Screen | What is on it |
 | --- | --- |
-| Ledger | One month at a time: projected closing, a stack of credit cards, loans and accounts, what needs confirming, and every entry. Entries are added with +, and statements are read from a PDF or typed in. **Coming up** lists expenses expected later. |
+| Ledger | One month at a time: projected closing, a stack of credit cards, loans and accounts, what needs confirming, and every entry. Entries are added with +, and statements are read from a PDF or typed in. |
 | Investments | What is held and what it is worth, net worth over time, savings pots for goals, and a guide to common ways to save. |
 | Insights | Income, expenses and invested money for a month, quarter, year or a range of dates. |
 | Settings | Accounts, credit cards, people, loans, categories, recurring entries, sharing with Family, what each screen shows, export and import. |
 | People | Only for whoever runs the ledger: approving accounts and helping people who cannot sign in. |
 
-The bell lists card bills and EMIs that are due. With Family, two people can each share chosen items and switch between their own ledger and the shared one.
+The bell lists card bills and EMIs that are due. The icon of Ledger in the top bar opens **Coming up**, a list of expenses expected later. With Family, two people can each share chosen items and switch between their own ledger and the shared one.
 
 Features that need a newer database than the one connected are hidden, or say that they are not available, until its files have run. If something described here is missing on a live site, see section 4 of [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 

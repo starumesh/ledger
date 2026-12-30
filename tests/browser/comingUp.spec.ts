@@ -1,11 +1,27 @@
 import { expect, test } from '@playwright/test'
-import { balance, day, entry, openLedger } from './person'
+import { balance, day, entry, goTo, openLedger } from './person'
 
 test('an expense is written down, comes due, moves to the ledger and back', async ({ page }) => {
   await openLedger(page)
   await page.getByRole('button', { name: 'Coming up' }).click()
   const pane = page.getByRole('dialog', { name: 'Coming up' })
   await expect(pane.getByText('Nothing coming up yet')).toBeVisible()
+
+  // It is the icon of Ledger in the top bar, so it opens from any month and any screen.
+  await pane.getByRole('button', { name: 'Close' }).click()
+  await goTo(page, 'Insights')
+  await expect(pane).toHaveCount(0)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Coming up' }).click()
+  await expect(pane.getByText('Nothing coming up yet')).toBeVisible()
+  await expect(page).toHaveURL(/#\/ledger$/)
+
+  // The word goes to the Ledger and opens nothing.
+  await pane.getByRole('button', { name: 'Close' }).click()
+  await goTo(page, 'Insights')
+  await goTo(page, 'Ledger')
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible()
+  await expect(pane).toHaveCount(0)
+  await page.getByRole('button', { name: 'Coming up' }).click()
 
   // A note and a month are needed, and nothing else is.
   await pane.getByRole('button', { name: 'Add expense' }).click()

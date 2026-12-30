@@ -92,6 +92,10 @@ function SignedApp() {
   const [reminders, setReminders] = useState<Reminders | null>(null)
   /** The reminder whose payment is being recorded. The Ledger has the forms for it. */
   const [paying, setPaying] = useState<Reminder | null>(null)
+  /** Whether Coming up can be stored yet. Its button is left out until then. */
+  const [canPlan, setCanPlan] = useState(false)
+  /** Set by the icon of Ledger in the top bar. The Ledger has the pane, and opens it. */
+  const [planning, setPlanning] = useState(false)
   /** Null until it is known, and while sharing cannot be stored yet. */
   const [family, setFamily] = useState<FamilyStatus | null>(null)
   const [people, setPeople] = useState<PeopleWaiting | null>(null)
@@ -131,6 +135,8 @@ function SignedApp() {
       setProfile(null)
       setReminders(null)
       setPaying(null)
+      setCanPlan(false)
+      setPlanning(false)
       setFamily(null)
       setPeople(null)
       setShown('mine')
@@ -183,6 +189,13 @@ function SignedApp() {
   }
   useEffect(checkReminders, [profile?.id, view])
   useNewDay(checkReminders)
+
+  useEffect(() => {
+    if (!profile) return
+    let active = true
+    api.listPlanned().then((plans) => active && setCanPlan(plans !== null)).catch((error) => console.error('Checking Coming up failed', error))
+    return () => { active = false }
+  }, [profile?.id])
 
   const userId = useRef('')
   userId.current = profile?.id ?? ''
@@ -250,12 +263,23 @@ function SignedApp() {
             <span>Ledger</span>
           </a>
           <nav className="main-nav" aria-label="Main">
-            {VIEWS.filter((item) => !partner || item.id !== 'settings').map((item) => (
-              <a key={item.id} href={`#/${item.id}`} className={[view === item.id && 'active', item.id === 'settings' && 'phone-only'].filter(Boolean).join(' ')} aria-current={view === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(item.id) }}>
-                <Icon name={item.icon} />
-                <span>{item.label}</span>
-              </a>
-            ))}
+            {VIEWS.filter((item) => !partner || item.id !== 'settings').map((item) => {
+              const current = view === item.id
+              const link = (icon: boolean) => (
+                <a key={item.id} href={`#/${item.id}`} className={[current && 'active', item.id === 'settings' && 'phone-only'].filter(Boolean).join(' ')} aria-current={current ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(item.id) }}>
+                  {icon && <Icon name={item.icon} />}
+                  <span>{item.label}</span>
+                </a>
+              )
+              if (item.id !== 'ledger' || !canPlan) return link(true)
+              // One item with two parts: the word goes to the Ledger, and its icon opens Coming up from any month and any screen.
+              return (
+                <div key={item.id} className={`nav-pair${current ? ' active' : ''}`}>
+                  <button type="button" className="coming-open" aria-label="Coming up" title="Coming up: expenses expected later" onClick={() => { setShown('mine'); setPlanning(true); go('ledger') }}><Icon name="calendar" /></button>
+                  {link(false)}
+                </div>
+              )
+            })}
           </nav>
           <div className="topbar-tools">
             <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
@@ -273,7 +297,7 @@ function SignedApp() {
           {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
           {view === 'insights' && <FamilyInsights key={partner.username} partner={partner} period={launchPeriod(launch) ?? 'financial'} money={money} onEnded={endFamily} />}
         </> : <>
-          {view === 'ledger' && <Ledger paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
+          {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
           {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
           {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         </>}

@@ -2,15 +2,31 @@ import { useState } from 'react'
 import { Icon } from '../components/icons'
 import { KindIcon } from '../components/ui'
 import { withDigits } from '../domain/lastFour'
-import { formatPaise, parsePaise } from '../domain/money'
 import type { Investment } from '../domain/investments'
 import { plannedDate, plannedTwin, type Planned } from '../domain/comingUp'
 import type { WaitingEntry } from '../domain/recurring'
 import { dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow, ExpenseRow } from '../services/repository'
 
-/** How many entries show at first, here and in the bills to pay. */
-export const ROWS_SHOWN = 5
+/** The title of a section, which opens or folds it. */
+export function FoldTitle({ title, count, open, onToggle }: { title: string; count: number; open: boolean; onToggle: () => void }) {
+  return <h2><button type="button" aria-expanded={open} onClick={onToggle}>{title} <span>{count}</span><Icon name="next" size={16} /></button></h2>
+}
+
+/** How many entries a section shows at first, and how many each Show more adds. */
+export const ROWS_STEP = 5
+
+/** Shows a few more entries of a section at a time, and goes back to the first ones. */
+export function ShowMore({ total, shown, onShow }: { total: number; shown: number; onShow: (shown: number) => void }) {
+  if (total <= ROWS_STEP) return null
+  return (
+    <div className="to-do-pages">
+      {shown < total && <button type="button" className="text-btn" onClick={() => onShow(shown + ROWS_STEP)}>Show {Math.min(ROWS_STEP, total - shown)} more</button>}
+      {shown > ROWS_STEP && <button type="button" className="text-btn" onClick={() => onShow(ROWS_STEP)}>Show fewer</button>}
+      <span>{Math.min(shown, total)} of {total}</span>
+    </div>
+  )
+}
 
 /** What to do with an expense from Coming up. `onDelete` takes it off that list. */
 type PlanActions = { onAdd: (plan: Planned) => void; onEdit: (plan: Planned) => void; onPutOff: (plan: Planned) => void; onDelete: (plan: Planned) => void }
@@ -34,30 +50,26 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
   onEdit: (entry: WaitingEntry) => void
   onSkip: (entry: WaitingEntry) => void
 }) {
+  const [open, setOpen] = useState(true)
   const [explained, setExplained] = useState(false)
-  const [all, setAll] = useState(false)
+  const [shown, setShown] = useState(ROWS_STEP)
   /** The row whose other actions are open. */
   const [openRow, setOpenRow] = useState('')
   const count = entries.length + plans.length
   if (count === 0) return null
   const place = (entry: WaitingEntry) => withDigits(cards.find((card) => card.id === entry.cardId) ?? accounts.find((account) => account.id === entry.accountId) ?? { name: '' })
-  const sum = (amounts: string[]) => amounts.reduce((total, amount) => total + parsePaise(amount), 0n)
-  const out = sum([...plans.flatMap((plan) => plan.amount || []), ...entries.filter((entry) => entry.table === 'expense').map((entry) => entry.amount)])
-  const incoming = sum(entries.filter((entry) => entry.table === 'income').map((entry) => entry.amount))
-  const totals = [out > 0n && `${money(formatPaise(out))} out`, incoming > 0n && `${money(formatPaise(incoming))} in`].filter(Boolean).join(', ')
-  const shownPlans = all ? plans : plans.slice(0, ROWS_SHOWN)
-  const shownEntries = all ? entries : entries.slice(0, ROWS_SHOWN - shownPlans.length)
+  const shownPlans = plans.slice(0, shown)
+  const shownEntries = entries.slice(0, shown - shownPlans.length)
   const more = (id: string, name: string) => <button type="button" className="edit-icon" aria-label={`More for ${name}`} aria-expanded={openRow === id} title="More" onClick={() => setOpenRow(openRow === id ? '' : id)}><Icon name="more" size={18} /></button>
   return (
-    <section className="bills to-do" aria-label="To confirm">
+    <section className={`bills to-do${open ? '' : ' is-folded'}`} aria-label="To confirm">
       <header>
-        <h2>To confirm <span>{count}</span></h2>
-        <button type="button" className="edit-icon" aria-label="About To confirm" aria-expanded={explained} title="What is this?" onClick={() => setExplained(!explained)}><Icon name="info" size={17} /></button>
-        <span className="to-do-total">{totals}</span>
-        {entries.length > 0 && <a className="text-btn" href="#/settings/recurring">Manage recurring</a>}
+        <FoldTitle title="To confirm" count={count} open={open} onToggle={() => setOpen(!open)} />
+        {open && <button type="button" className="edit-icon" aria-label="About To confirm" aria-expanded={explained} title="What is this?" onClick={() => setExplained(!explained)}><Icon name="info" size={17} /></button>}
+        {open && entries.length > 0 && <a className="text-btn" href="#/settings/recurring">Manage recurring</a>}
       </header>
-      {explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries were added by themselves. Confirm each one once it has gone through.${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
-      <ul>
+      {open && explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries were added by themselves. Confirm each one once it has gone through.${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
+      {open && <ul>
         {shownPlans.map((plan) => {
           const twin = plannedTwin(plan, expenses)
           return (
@@ -106,8 +118,8 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
             </li>
           )
         })}
-      </ul>
-      {count > ROWS_SHOWN && <button type="button" className="text-btn" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${count - ROWS_SHOWN} more`}</button>}
+      </ul>}
+      {open && <ShowMore total={count} shown={shown} onShow={setShown} />}
     </section>
   )
 }
