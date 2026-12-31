@@ -30,7 +30,6 @@ import { LedgerSkeleton, OtherBills } from './ledger/overview'
 import { useStatusChanges } from './ledger/statusChanges'
 
 type Money = (value: string) => string
-type Who = 'both' | 'me' | 'them'
 
 /** What Family shares, said before anyone agrees to it. */
 export function FamilyRules({ name }: { name: string }) {
@@ -50,7 +49,6 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
   const [shown, setShown] = useState<{ month: string; shared: FamilyMonth; own: LedgerData } | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [who, setWho] = useState<Who>('both')
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [deleting, setDeleting] = useState(false)
@@ -167,7 +165,6 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
   }
 
   const showEntries = (name: string) => {
-    setWho('both')
     setFilter('all')
     setSearch(name)
     document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -198,14 +195,13 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
 
     const paise = (value: bigint) => money(formatPaise(value))
     const mine = buildLines(shown.month, own, withCardStatements(own.purchases, own.uploads ?? []))
-    const all = familyLines(ledger, mine, { partner: partner.name, first, monthKey })
-    const lines = who === 'both' ? all : all.filter((line) => (line.by === 'You') === (who === 'me'))
+    const lines = familyLines(ledger, mine, { partner: partner.name, first, monthKey })
     const mySpend = spentBy(ledger, true)
     const theirSpend = spentBy(ledger, false)
     const sharedWaiting = new Set(ledger.entries.filter((item) => item.mine && item.waiting && !item.private).map((item) => item.id))
-    const myWaiting = own.marks && who !== 'them' ? waitingEntries(own.expenses, own.income, own.marks, own.links, shown.month, todayIso()).filter((item) => sharedWaiting.has(item.id)) : []
-    const waiting = [...myWaiting, ...(who === 'me' ? [] : theirWaiting(ledger))].sort((left, right) => left.date.localeCompare(right.date) || left.type.localeCompare(right.type))
-    const byId = new Map(all.flatMap((line) => line.family ? [[line.family.id, line] as const] : []))
+    const myWaiting = own.marks ? waitingEntries(own.expenses, own.income, own.marks, own.links, shown.month, todayIso()).filter((item) => sharedWaiting.has(item.id)) : []
+    const waiting = [...myWaiting, ...theirWaiting(ledger)].sort((left, right) => left.date.localeCompare(right.date) || left.type.localeCompare(right.type))
+    const byId = new Map(lines.flatMap((line) => line.family ? [[line.family.id, line] as const] : []))
     const about = new Map(waiting.flatMap((item): [string, InFamily][] => {
       const line = byId.get(item.id)
       if (!line?.by || !line.tone) return []
@@ -213,7 +209,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
       return [[item.id, { tone: line.tone, by: line.by, theirs, place: line.who }]]
     }))
     const isNow = month === currentMonthStart()
-    const ready = isNow && plans ? [...who === 'them' ? [] : plans.own.filter((plan) => !plan.isPrivate), ...who === 'me' ? [] : plans.theirs].filter((plan) => readyToConfirm(plan, todayIso())) : []
+    const ready = isNow && plans ? [...plans.own.filter((plan) => !plan.isPrivate), ...plans.theirs].filter((plan) => readyToConfirm(plan, todayIso())) : []
     for (const plan of ready) about.set(plan.id, { tone: toneOf(!plan.theirs, first), by: plan.theirs ? partner.name : 'You', theirs: Boolean(plan.theirs), place: '' })
     // What waits under To confirm is not listed again.
     const bills = lines.filter((line) => line.type !== 'Card bill due' && (line.recurring !== 'waiting' || (line.by !== 'You' && !about.has(line.family?.id ?? ''))) && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
@@ -267,12 +263,6 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
 
     return (
       <>
-        <div className="chips family-who" role="group" aria-label="Whose entries">
-          {([['both', 'Both', null], ['me', 'You', toneOf(true, first)], ['them', partner.name, toneOf(false, first)]] as const).map(([id, label, tone]) => (
-            <button key={id} type="button" aria-pressed={who === id} onClick={() => setWho(id)}>{tone && <i className={`tone-dot tone-${tone}`} aria-hidden="true" />}{label}</button>
-          ))}
-          <p>The color shows who entered it.</p>
-        </div>
         <div className="overview">
           <article className="balance">
             <span className="balance-label">Spent together</span>
@@ -281,7 +271,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
             <dl className="balance-parts is-family">
               <div><dt>You</dt><dd><Counting paise={mySpend} show={paise} /></dd></div>
               <div><dt>{partner.name}</dt><dd><Counting paise={theirSpend} show={paise} /></dd></div>
-              <div><dt>Still to pay</dt><dd>{money(pendingDues(all.filter((line) => line.recurring !== 'waiting' || !line.due || line.due >= month)).toFixed(2))}</dd></div>
+              <div><dt>Still to pay</dt><dd>{money(pendingDues(lines.filter((line) => line.recurring !== 'waiting' || !line.due || line.due >= month)).toFixed(2))}</dd></div>
             </dl>
           </article>
           {deck.length > 0
@@ -299,7 +289,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
           }}
           onOther={(item) => setAsking({ item: { entry: item, mine: true }, waiting: true, usual: withDigits(cards.find((card) => card.id === item.cardId) ?? accounts.find((account) => account.id === item.accountId) ?? { name: '' }) || null })}
           onSkip={skipWaiting}
-          onEdit={(item: WaitingEntry) => { const line = all.find((other) => other.family?.id === item.id); if (line?.edit) edit(line); else onMonth(`${item.date.slice(0, 7)}-01`) }}
+          onEdit={(item: WaitingEntry) => { const line = lines.find((other) => other.family?.id === item.id); if (line?.edit) edit(line); else onMonth(`${item.date.slice(0, 7)}-01`) }}
         />
         {(bills.length > 0 || waiting.length + ready.length === 0) && <OtherBills privacy={privacy} bills={bills} hasDueCards={lines.some((line) => line.type === 'Card bill due')} busy={statusBusy} money={money} onPaid={stepStatus} onHelp={(line) => setAsking({ item: { mine: false, entry: { id: line.family!.id, table: 'expense', type: line.type, notes: line.description, amount: stillToPay(line).toFixed(2), date: line.due || line.family!.on, accountId: null, cardId: null, investmentId: null, twin: null } }, waiting: false, usual: null })} />}
         <Activity
