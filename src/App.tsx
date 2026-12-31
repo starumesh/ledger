@@ -8,7 +8,8 @@ import { Investments } from './views/investments'
 import { ReminderBell, loadReminders, useNewDay, type Reminders } from './views/reminders'
 import type { Reminder } from './domain/reminders'
 import type { FamilyStatus } from './domain/family'
-import { Family, FamilyGoals } from './views/family'
+import { FamilyGoals } from './views/family'
+import { Family } from './views/familyLedger'
 import { FamilyInsights } from './views/familyInsights'
 import { getFamilyStatus } from './services/family'
 import { People } from './views/people'
@@ -297,7 +298,7 @@ function SignedApp() {
           {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
           {view === 'insights' && <FamilyInsights key={partner.username} partner={partner} period={launchPeriod(launch) ?? 'financial'} money={money} onEnded={endFamily} />}
         </> : <>
-          {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} currency={profile.preferredCurrency} money={money} />}
+          {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} partner={family?.partner?.name} currency={profile.preferredCurrency} money={money} />}
           {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
           {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         </>}

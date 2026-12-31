@@ -115,6 +115,8 @@ export type EntryDraft = {
   investmentName: string
   /** Whether the holding's figures already have this money. Empty until answered, when the app suggests an answer. */
   investmentIncluded: '' | 'yes' | 'no'
+  /** Whether a bill stays out of Family. Undefined leaves it as it is. */
+  keepPrivate?: boolean
 }
 
 /** Stands for a holding that is created when the entry is saved. */
@@ -271,6 +273,11 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
   if (PAID_KINDS.includes(kind) && status === 'paid') fields = [...fields, 'actualDate']
   else if (status !== 'received') fields = fields.filter((field) => field !== 'actualDate')
   return fields
+}
+
+/** Whether an entry is a bill that Family shares unless it is kept private. A card shares its purchases when it is selected. */
+export function isSharedBill(type: string, flow: Flow = ''): boolean {
+  return ['Expense', 'Other Payment', 'custom'].includes(resolveType(type, flow)) && investmentEntry(type, flow) === null
 }
 
 /** Kinds whose own payment is recorded when they are marked paid. */

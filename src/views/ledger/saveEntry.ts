@@ -131,6 +131,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
     notes: draft.notes,
     investmentId,
     investmentIncluded,
+    keepPrivate: draft.keepPrivate,
     paid,
   })
   return { table: 'expense', id: expenseId }

@@ -1,56 +1,82 @@
-import { describe, expect, it } from 'vitest'
-import { addableDays, familyBills, familyEntries, familyPaid, familyPaidByType, type FamilyItem } from '../src/domain/family'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addableDays } from '../src/domain/family'
+import { helpedWith, sharedCardMonth, spentBy, spentByType, toneOf, type FamilyLedger, type SharedCard, type SharedEntry } from '../src/domain/familyLedger'
+import { emptyDraft } from '../src/domain/ledger'
+import { familyLines } from '../src/views/ledger/familyLines'
+import { stillToPay, type Line } from '../src/views/ledger/lines'
 
-const base = { name: 'Item', mine: true, open: true, balance: null, balanceOn: '2027-02-28', canAdd: false, addFrom: null, addTo: '2027-02-20', fromPartner: [] }
-const entry = { id: 'p1', type: 'Food', note: '', amount: '100.00', on: '2027-02-03', income: false, covered: false, addedBy: '', removable: false, removeId: null }
-const account = (entries: Partial<typeof entry>[], extra = {}): FamilyItem => ({ ...base, share: 'bank', kind: 'account', entries: entries.map((item) => ({ ...entry, ...item })), ...extra })
-const purchase = { id: 'e1', type: 'Shoes', note: '', amount: '300.00', purchaseDate: '2027-02-05', billingDate: '2027-02-10', dueDate: '2027-02-28', waiting: false, addedBy: '', removable: false }
-const card = (extra = {}): FamilyItem => ({ ...base, share: 'card', name: 'Visa', kind: 'card', dueDate: '2027-02-28', billHidden: false, purchases: [purchase], payments: [], statements: [], ...extra })
-const rent = (extra = {}): FamilyItem => ({ ...base, share: 'rent', name: 'Rent', kind: 'bill', type: 'Rent', dues: [{ id: 'd1', dueDate: '2027-02-05', amount: '1000.00', paid: '0.00', settled: false }], payments: [], ...extra })
-const helped = [{ id: 'f1', amount: '400.00', on: '2027-02-04', note: '' }]
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2027-02-10T10:00:00Z') }) })
+afterEach(() => vi.useRealTimers())
 
-describe('shared bills to pay', () => {
-  it('lists what is left, less what the other person paid, soonest first', () => {
-    expect(familyBills([card(), rent({ fromPartner: helped })], '2027-02').map((bill) => [bill.name, bill.dueDate, bill.amount])).toEqual([['Rent', '2027-02-05', '600.00'], ['Visa bill', '2027-02-28', '300.00']])
-    expect(familyBills([rent({ fromPartner: [{ ...helped[0], amount: '1000.00' }] })], '2027-02')).toEqual([])
-  })
+const entry = (patch: Partial<SharedEntry>): SharedEntry => ({ id: 'e1', kind: 'expense', mine: false, byMe: false, type: 'Rent', note: '', amount: '1000.00', paid: '0.00', on: '2027-02-05', bill: '2027-02-05', due: '2027-02-05', income: false, onCard: false, item: null, waiting: false, repeats: false, private: false, changeable: false, ...patch })
+const card: SharedCard = { share: 'c', mine: false, name: 'Visa', lastFour: '4321', bank: 'X', open: true, billingDay: 10, dueDay: 28, owed: null, payments: [], statements: [], purchases: [{ id: 'p', amount: '300.00', purchaseDate: '2027-02-05', billingDate: '2027-02-10', dueDate: '2027-02-28' }] }
+const ledger = (patch: Partial<FamilyLedger>): FamilyLedger => ({ balanceOn: '2027-02-10', entries: [], helped: [], spent: [], accounts: [], cards: [], loans: [], ...patch })
+const own = (key: string): Line => ({ key, type: 'Rent', description: 'Own', person: '', who: 'HDFC', amount: '1000.00', bill: '', due: '2027-02-05', status: 'overdue', sortAt: '', positive: false, edit: { table: 'expense', id: 'e1', amountPaid: '0.00' }, locked: null, draft: emptyDraft() })
+const lines = (value: Partial<FamilyLedger>, mine: Line[] = [], first = true) => familyLines(ledger(value), mine, { partner: 'Priya', first, monthKey: '2027-02' })
+const helped = [{ id: 'h', byMe: true, expense: 'e1', loan: null, type: 'Rent', note: '', amount: '400.00', on: '2027-02-06' }]
 
-  it('takes card payments and uploaded bills into account', () => {
-    expect(familyBills([card({ payments: [{ amount: '300.00', on: '2027-02-12' }] })], '2027-02')).toEqual([])
-    expect(familyBills([card({ statements: [{ id: 's', month: '2027-02-01', statementDate: '2027-02-10', dueDate: '2027-02-27', amountDue: '450.00' }] })], '2027-02')).toMatchObject([{ dueDate: '2027-02-27', amount: '450.00' }])
-  })
-
-  it('gives no amount for a bill that reaches back before the shared months', () => {
-    expect(familyBills([card({ billHidden: true })], '2027-02')).toMatchObject([{ name: 'Visa bill', amount: null }])
+describe('the colors', () => {
+  it('stay with the person, whoever is looking', () => {
+    // Asha sent the invite. On both phones her entries have the first color.
+    expect([toneOf(true, true), toneOf(false, false)]).toEqual(['one', 'one'])
+    expect([toneOf(false, true), toneOf(true, false)]).toEqual(['two', 'two'])
   })
 })
 
-describe('who paid what', () => {
-  it('counts a payment once when it is seen through two shared items', () => {
-    const items = [rent({ payments: [{ id: 'p1', amount: '100.00', on: '2027-02-03' }], fromPartner: helped }), account([{ type: 'Rent' }])]
-    expect(familyEntries(items, '2027-02')).toHaveLength(2)
-    expect(familyPaid(items, '2027-02')).toEqual({ mine: 10000n, theirs: 40000n })
+describe('the entries of both', () => {
+  it('say who entered them and whose account they are on', () => {
+    const account = { share: 'a', mine: false, name: 'SBI', lastFour: null, kind: 'bank' as const, open: true, balance: null, spent: '0.00', received: '0.00' }
+    const [byMe, theirs] = lines({ accounts: [account], entries: [entry({ id: 'x', byMe: true, item: 'a', paid: '1000.00', on: '2027-02-06', changeable: true }), entry({ item: 'a' })] })
+    expect(byMe).toMatchObject({ by: 'You', tone: 'one', who: 'Priya’s SBI', status: 'paid', edit: null, family: { changeable: true, payable: false } })
+    expect(theirs).toMatchObject({ by: 'Priya', tone: 'two', status: 'overdue', edit: null, family: { changeable: false, payable: true } })
   })
 
-  it('does not count a card bill again after its purchases, income, or money for a goal', () => {
-    const pot: FamilyItem = { ...base, share: 'pot', name: 'Trip', kind: 'pot', icon: 'plane', target: '500.00', targetDate: null, fromPartner: helped }
-    expect(familyPaid([card(), account([{ id: 'p2', covered: true, amount: '300.00' }, { id: 'p3', income: true }]), pot], '2027-02')).toEqual({ mine: 30000n, theirs: 0n })
+  it('can be changed as in the Ledger only when they are one’s own and entered by oneself', () => {
+    const mine = [own('expense-e1')]
+    expect(lines({ entries: [entry({ mine: true, byMe: true })] }, mine)[0]).toMatchObject({ key: 'expense-e1', edit: { id: 'e1' }, by: 'You', who: 'HDFC' })
+    expect(lines({ entries: [entry({ mine: true, byMe: false })] }, mine)[0]).toMatchObject({ edit: null, by: 'Priya' })
+    // A private one looks the same to its owner as to the other person.
+    expect(lines({ entries: [entry({ mine: true, byMe: true, private: true, type: 'Private' })] }, mine)[0]).toMatchObject({ edit: null, type: 'Private' })
+  })
+
+  it('wait until their owner confirms them', () => {
+    const waits = (patch: Partial<SharedEntry>) => lines({ entries: [entry({ waiting: true, repeats: true, ...patch })] })[0].recurring
+    expect([waits({}), waits({ onCard: true }), waits({ paid: '1000.00' }), waits({ waiting: false })]).toEqual(['waiting', 'waiting', 'repeats', 'repeats'])
+  })
+
+  it('are in the same order for both', () => {
+    const both = [entry({ id: 'a', mine: true, byMe: true }), entry({ id: 'b' }), entry({ id: 'e1', mine: true, byMe: true })]
+    const ids = (list: Line[]) => list.map((line) => line.family?.id)
+    expect(ids(lines({ entries: both }, [own('expense-e1')]))).toEqual(['a', 'b', 'e1'])
+  })
+
+  it('leave less to pay once the other person paid part of a bill', () => {
+    const [note, rent] = lines({ entries: [entry({})], helped })
+    expect(helpedWith(entry({}), helped)).toBe(40000n)
+    expect([rent.status, stillToPay(rent)]).toEqual(['overdue', 600])
+    expect(note).toMatchObject({ by: 'You', description: 'Paid for Priya', status: 'paid', family: { helped: true } })
+    const [, full] = lines({ entries: [entry({})], helped: [{ ...helped[0], amount: '1000.00' }] })
+    expect([full.status, stillToPay(full), full.family?.payable]).toEqual(['paid', 0, false])
+  })
+
+  it('include card bills and purchases, without counting both', () => {
+    const all = lines({ cards: [card], entries: [entry({ id: 'p', type: 'Shoes', onCard: true, item: 'c', amount: '300.00' })] })
+    expect(all.find((line) => line.type === 'Card bill due')).toMatchObject({ amount: '300.00', who: 'Priya’s Visa ••4321', tone: 'two' })
+    const purchase = all.find((line) => line.type === 'Card expense')!
+    expect([purchase.description, stillToPay(purchase)]).toEqual(['Shoes', 0])
+    expect(sharedCardMonth(card, '2027-02', '2027-02-10')).toMatchObject({ due: 30000n, dueDate: '2027-02-28' })
   })
 })
 
-it('adds up what each person paid by type over some months, largest first', () => {
-  const months = [
-    { monthKey: '2027-01', items: [account([{ id: 'a', type: 'Food', amount: '50.00', on: '2027-01-03' }])] },
-    { monthKey: '2027-02', items: [account([{ id: 'b', type: 'Food', amount: '60.00' }, { id: 'c', type: 'Fuel', amount: '100.00' }, { id: 'd', income: true }]), rent({ fromPartner: helped })] },
-  ]
-  expect(familyPaidByType(months, true)).toEqual([{ name: 'Food', amount: '110.00' }, { name: 'Fuel', amount: '100.00' }])
-  expect(familyPaidByType(months, false)).toEqual([{ name: 'Rent', amount: '400.00' }])
+it('adds up what each spent, by type', () => {
+  const months = [{ spent: [{ mine: true, type: 'Rent', amount: '700.00' }, { mine: false, type: 'Food', amount: '50.00' }] }, { spent: [{ mine: true, type: 'Food', amount: '900.00' }, { mine: true, type: 'Rent', amount: '100.00' }] }]
+  expect([spentBy(months[0], true), spentBy(months[0], false)]).toEqual([70000n, 5000n])
+  expect(spentByType(months, true)).toEqual([{ name: 'Food', amount: '900.00' }, { name: 'Rent', amount: '800.00' }])
 })
 
-it('offers only days that are shared and have come', () => {
-  expect(addableDays({ ...base, canAdd: true }, '2027-02')).toEqual({ first: '2027-02-01', last: '2027-02-20' })
-  expect(addableDays({ ...base, canAdd: true }, '2027-01')).toEqual({ first: '2027-01-01', last: '2027-01-31' })
-  expect(addableDays({ ...base, canAdd: true }, '2027-03')).toBeNull()
-  expect(addableDays({ ...base, canAdd: true, open: false }, '2027-02')).toBeNull()
-  expect(addableDays(base, '2027-02')).toBeNull()
+it('lets a goal be added to only on days that are shared and have come', () => {
+  const goal = { canAdd: true, open: true, addFrom: '2027-02-01', addTo: '2027-02-10' }
+  expect(addableDays(goal, '2027-02')).toEqual({ first: '2027-02-01', last: '2027-02-10' })
+  for (const month of ['2027-01', '2027-03']) expect(addableDays(goal, month)).toBeNull()
+  expect(addableDays({ ...goal, canAdd: false }, '2027-02')).toBeNull()
 })

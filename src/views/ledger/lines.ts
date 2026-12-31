@@ -6,6 +6,7 @@ import { withDigits, type Numbered } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
 import { billStage, billedInMonth, countsOnTop, paidPurchases, raisedByEntries } from '../../domain/statements'
 import { formatDate, todayIso } from '../../lib/format'
+import type { Tone } from '../../domain/familyLedger'
 import type { IncomeRow } from '../../services/repository'
 import type { LedgerData } from '../../services/screens'
 
@@ -25,6 +26,12 @@ export type Line = {
   status: string
   sortAt: string
   positive: boolean
+  /** What is paid of it already, when that is more than its own ledger knows. */
+  settled?: string
+  /** Who entered it, and their color. Only in Family. */
+  by?: string
+  tone?: Tone
+  family?: { id: string; type: string; /** Added by the caller to the other person's account or card. */ changeable: boolean; /** The other person's, and still to pay. */ payable: boolean; /** A note that one paid for the other. */ helped?: boolean; note: string; on: string; income: boolean }
   /** Set on money moved between accounts, which is neither in nor out. */
   moved?: boolean
   edit: EditTarget | null
@@ -68,7 +75,7 @@ export function deleteNote({ billAfter }: Line, money: (value: string) => string
 /** Card purchases are left out here. They count through the card bill line in the month the bill is due. */
 export function stillToPay(line: Line): number {
   if (line.positive || line.type === 'Receivable' || line.type === 'Card expense' || !UNPAID.has(line.status)) return 0
-  const paid = line.edit && 'amountPaid' in line.edit ? Number(line.edit.amountPaid) : 0
+  const paid = line.settled !== undefined ? Number(line.settled) : line.edit && 'amountPaid' in line.edit ? Number(line.edit.amountPaid) : 0
   return Math.max(0, Number(line.amount) - paid)
 }
 

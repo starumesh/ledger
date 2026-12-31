@@ -49,16 +49,18 @@ The People screen is for accounts in `account_admins`. Only `make_admin`, in the
 
 Someone can delete their own account in Settings. `username-login` checks the password first, with the same limits as signing in, and a temporary password does not count. Deleting the auth user takes the profile and every row with it. `tests/people.test.ts` checks every table. An admin account is refused, so that the ledger is not left with nobody to run it. Copies in Supabase's own backups last until those expire.
 
-Family view is the only way one account sees anything of another's money, and it does not widen any policy. Two people link by an invite that one sends and the other accepts, and each then chooses what to share:
+Family view is the only way one account sees anything of another's money, and it does not widen any policy. Two people link by an invite that one sends and the other accepts. Both must also agree to share one ledger. The app shows what that means before an invite is sent or accepted, and asks people who were linked earlier:
 
 - `family_links` and `family_payments` have no table grants. `family_shares` is limited to a person's own rows.
-- The other person's data is reached only through `security definer` functions (`family_view`, `add_family_entry`, `remove_family_entry`). Each call checks the caller, the link, the shared item, what they may do with it, and the shared months. Their helper functions cannot be called by a client.
-- Entries outside the shared months are not returned. Balances are returned only when shared, and what is owed on a loan never is. A transfer is returned without its note or the other account. A payment for something that is not shared is returned as "Other payment", without its note or name.
+- The other person's data is reached only through `security definer` functions (`family_ledger`, `family_goals`, `add_family_entry`, `change_family_entry`, `remove_family_entry`, `pay_family_bill`, `remove_family_payment`). Each call checks the caller, the link, that the item is shared, and what they may do with it. Their helper functions cannot be called by a client.
+- Balances are returned only when shared, and what is owed on a loan never is. A transfer is returned without its note, and without the other account unless that is shared too. A payment for something that is not shared, and money lent, is returned as "Other payment", without its note or name. A repayment is "Other money in".
 - `invite_family` gives the same answer whether the username exists, has not answered, or declined. One invite can be open at a time, with 10 a day at most, and each ends after 30 days.
 - An entry the other person adds to a shared account or card belongs to the owner and records who added it. `set_user_id` lets only these functions name another owner.
 - Either person can stop. That deletes both people's shares at once, and each keeps their own data.
+- Shared without being chosen: bills, from the month their owner agreed. Not shared: a bill marked private, an expense paid when it was added, investments, and accounts and cards that are not selected. `family_ledger` never names those.
+- Each person can change or remove only what they entered, apart from notes of what one paid for the other, which either can remove.
 
-`tests/family.test.ts` checks these limits as two users.
+`tests/family.test.ts` and `tests/familyLedger.test.ts` check these limits as two users.
 
 One other `security definer` function changes rows by itself. `card_purchase_on_outstanding` is a trigger on `expenses` that adjusts the entered bill of the card a purchase is on. It has the owner's rights because someone in Family can add a purchase to a card that is not theirs. It only touches the row of that card and its owner, and nobody can call it directly. `tests/dataSafety.test.ts` lists every such function and fails for a new one.
 
