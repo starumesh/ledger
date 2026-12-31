@@ -21,6 +21,8 @@ export type Line = {
   amount: string
   bill: string
   due: string
+  /** The day it was paid, received or put on a card, once that is known. It then shows in place of the due date. */
+  doneOn?: string
   status: string
   sortAt: string
   positive: boolean
@@ -51,6 +53,15 @@ export type Line = {
 }
 
 const UNPAID = new Set(['pending', 'partial', 'overdue', 'upcoming'])
+
+/** What Activity lists. An entry that added itself is only under To confirm until the person confirms it. */
+export const inActivity = (line: Line): boolean => line.recurring !== 'waiting'
+
+/** The date to show for a line, and what it stands for. */
+export function lineDate(line: Line): { on: string; means: 'Due' | 'Expected' | 'Paid' | 'Received' | 'On card' } | null {
+  if (line.doneOn) return { on: line.doneOn, means: line.type === 'Card expense' ? 'On card' : line.positive ? 'Received' : 'Paid' }
+  return line.due ? { on: line.due, means: line.positive || line.type === 'Receivable' ? 'Expected' : 'Due' } : null
+}
 
 /** Said before a line is deleted, when that has to do with a card bill. */
 export function deleteNote({ billAfter }: Line, money: (value: string) => string): string | undefined {
@@ -165,6 +176,8 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       amount: expense.amount,
       bill: card ? expense.billingDate : '',
       due: expense.dueDate ?? '',
+      // A card's due date is that of its bill, which says nothing about when a recurring payment went through.
+      doneOn: card ? (marks?.expenses.has(expense.id) ? purchaseDateOf(expense) : undefined) : expense.status === 'paid' ? expense.paymentDate ?? undefined : undefined,
       status: card && paid(expense) ? 'paid' : expense.status,
       sortAt: expense.updatedAt,
       positive: false,
@@ -198,6 +211,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       amount: incomeDraft.amount,
       bill: '',
       due: entry.expectedDate,
+      doneOn: entry.status === 'received' ? entry.actualDate ?? undefined : undefined,
       status: entry.status,
       sortAt: entry.updatedAt,
       positive: true,
@@ -218,6 +232,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       amount: emi.emiAmount,
       bill: '',
       due: emi.dueDate,
+      doneOn: emi.status === 'paid' ? emi.paymentDate ?? undefined : undefined,
       status: emi.status,
       sortAt: '',
       positive: false,
@@ -287,6 +302,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       amount: payment.amount,
       bill: payment.statementDate,
       due: payment.dueDate,
+      doneOn: payment.paymentDate,
       status: 'paid',
       sortAt: payment.updatedAt,
       positive: false,

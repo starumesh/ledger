@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { KindIcon } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { dueHint, formatDate, monthLabel, todayIso } from '../../lib/format'
-import { deleteNote, stillToPay, type Line } from './lines'
+import { lineDate, deleteNote, stillToPay, type Line } from './lines'
 
 const TABLE_COLUMNS = [
   { id: 'type', label: 'Type' },
@@ -11,7 +11,7 @@ const TABLE_COLUMNS = [
   { id: 'party', label: 'Account / card / loan' },
   { id: 'amount', label: 'Amount' },
   { id: 'bill', label: 'Bill date' },
-  { id: 'due', label: 'Due / expected' },
+  { id: 'due', label: 'Due / expected / paid date' },
   { id: 'status', label: 'Status' },
 ] as const
 
@@ -113,7 +113,6 @@ function StatusValue({ line, busy, onChange }: { line: Line; busy: boolean; onCh
       </select>
     )
   }
-  if (line.recurring === 'waiting') return <span className={`status status-${line.status}`} title="Added by itself this month. Confirm it once it has gone through.">To confirm</span>
   return <span className={`status status-${line.status}`} title="Status follows its linked payments or schedule.">{line.status}</span>
 }
 
@@ -213,6 +212,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
               <tbody>
                 {shown.map((line) => {
                   const late = stillToPay(line) > 0 && line.due !== '' && line.due < todayIso()
+                  const date = lineDate(line)
                   const values: Record<ColumnId, ReactNode> = {
                     type: <span className="type-cell"><KindIcon type={line.type} />{line.type}</span>,
                     description: described(line) || '—',
@@ -220,7 +220,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
                     party: line.who || '—',
                     amount: signed(line),
                     bill: line.bill ? formatDate(line.bill) : '—',
-                    due: line.due ? <span className={late ? 'is-late' : ''} title={late ? dueHint(line.due) : undefined}>{formatDate(line.due)}</span> : '—',
+                    due: date ? <span className={late ? 'is-late' : ''} title={late ? dueHint(line.due) : date.means}>{formatDate(date.on)}</span> : '—',
                     status: <LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} />,
                   }
                   return <tr key={line.key} className={line.tone && `tone-${line.tone}`}>
@@ -240,7 +240,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
                 <span>{[line.figures ? '' : line.description ? line.type : '', line.who, line.person, line.figures ? described(line) : ''].filter(Boolean).join(' · ')}</span>
               </div>
               <b className={line.positive ? 'amount-pos' : ''}>{signed(line)}</b>
-              <div className="mobile-foot"><LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} />{line.due && <span>{!line.positive ? 'Due' : line.status === 'received' ? 'Expected' : 'By'} {formatDate(line.due)}</span>}{tools(line)}</div>
+              <div className="mobile-foot"><LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} />{lineDate(line) && <span>{lineDate(line)!.means} {formatDate(lineDate(line)!.on)}</span>}{tools(line)}</div>
             </li>)}
           </ul>
         </>

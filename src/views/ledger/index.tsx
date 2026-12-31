@@ -25,7 +25,7 @@ import { currentMonthStart, monthLabel, todayIso, greeting } from '../../lib/for
 import { widgetShown } from '../../domain/widgets'
 import * as api from '../../services/repository'
 import { loadLedger, type LedgerData } from '../../services/screens'
-import { buildLines, stillToPay, type Line } from './lines'
+import { inActivity, buildLines, stillToPay, type Line } from './lines'
 import { buildDeck, CreditCardFace, LoanFace, AccountFace, type DeckItem } from './deck'
 import { Activity, type Filter } from './activity'
 import { EntrySheet, type EntryStart, type Notice } from './entrySheet'
@@ -280,7 +280,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
         <Activity
-          lines={lines} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
+          lines={lines.filter(inActivity)} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
           onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={setHealthOf}
         />
       </>

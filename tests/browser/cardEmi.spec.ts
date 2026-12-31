@@ -41,7 +41,8 @@ test('a card EMI takes from the limit until its months run out', async ({ page }
   await expect(health).not.toContainText('₹1,00,000.00')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Next month' }).click()
-  await expect(page.locator('#activity tbody tr').filter({ hasText: 'Phone' })).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'To confirm' }).getByRole('listitem').filter({ hasText: 'Phone' })).toBeVisible()
+  await expect(page.locator('#activity tbody tr').filter({ hasText: 'Phone' })).toHaveCount(0)
   // It is billed on the 1st, and that bill is due a month later.
   await page.getByRole('button', { name: 'Next month' }).click()
   await expect(card).toContainText('₹5,000.00')
