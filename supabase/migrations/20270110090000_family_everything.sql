@@ -297,11 +297,34 @@ begin
 end;
 $fn$;
 drop trigger if exists expenses_taken_visible on public.expenses;
-create trigger expenses_taken_visible before update of family_private on public.expenses
+create trigger expenses_taken_visible before update on public.expenses
 for each row when (new.family_private and not old.family_private) execute function public.keep_taken_visible();
 drop trigger if exists income_taken_visible on public.income_entries;
-create trigger income_taken_visible before update of family_private on public.income_entries
+create trigger income_taken_visible before update on public.income_entries
 for each row when (new.family_private and not old.family_private) execute function public.keep_taken_visible();
+
+-- Nor does it become one of the repeats of whoever paid, because it would then be private with them, or open them up. The name
+-- makes it run before expenses_join_private.
+create or replace function public.keep_taken_single()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  if exists (select 1 from public.family_confirms c where c.id = new.id and c.owner_id <> c.payer_id) then
+    new.recurring_rule_id := old.recurring_rule_id;
+    new.recurring_on := old.recurring_on;
+  end if;
+  return new;
+end;
+$fn$;
+drop trigger if exists expenses_a_taken_single on public.expenses;
+create trigger expenses_a_taken_single before update on public.expenses
+for each row when (new.recurring_rule_id is not null and new.recurring_rule_id is distinct from old.recurring_rule_id) execute function public.keep_taken_single();
+drop trigger if exists income_a_taken_single on public.income_entries;
+create trigger income_a_taken_single before update on public.income_entries
+for each row when (new.recurring_rule_id is not null and new.recurring_rule_id is distinct from old.recurring_rule_id) execute function public.keep_taken_single();
 
 -- ---------------------------------------------------------------- What is shared, which nobody can call directly
 
@@ -640,10 +663,15 @@ begin
       v_due := case when v_row.payment_method = 'credit_card' then v_bill else v_row.due_date end;
     end if;
     if v_row.user_id = v_me then
+      -- What it was for the other person must not be lost.
+      if exists (select 1 from public.family_confirms c where c.id = p_id and c.owner_id <> v_me) then
+        raise exception 'This is already confirmed';
+      end if;
       v_id := p_id;
       insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original)
       values (p_id, 'expense', v_me, v_me, case when exists (select 1 from public.family_expenses_seen(v_me, false) x where x.expense_id = p_id) then v_partner end, to_jsonb(v_row))
-      on conflict (id) do update set shared_with = excluded.shared_with, original = excluded.original;
+      on conflict (id) do update set shared_with = excluded.shared_with, original = excluded.original
+      where family_confirms.owner_id = excluded.owner_id and family_confirms.payer_id = excluded.payer_id;
       update public.expenses set account_id = v_account, card_id = v_card.id, billing_date = v_bill, due_date = v_due,
         payment_method = case when v_card.id is not null then 'credit_card' when payment_method = 'credit_card' then 'bank' else payment_method end,
         purchase_date = case when v_card.id is not null then v_on end, to_confirm = v_card.id is null
@@ -745,7 +773,8 @@ begin
     raise exception 'Planned expense not found';
   end if;
   -- An account or card that is not the caller's is refused by the keys of both tables.
-  perform public.save_expense(p_id, true, p_entry, p_paid_on, p_account_id);
+  -- It cannot be kept from the person it came from.
+  perform public.save_expense(p_id, true, p_entry || jsonb_build_object('family_private', false), p_paid_on, p_account_id);
   insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original) values (p_id, 'plan', v_plan.user_id, v_me, v_plan.user_id, to_jsonb(v_plan));
   delete from public.planned_expenses where id = p_plan;
   return p_id;
@@ -803,6 +832,9 @@ declare
   v_income public.income_entries%rowtype;
   v_plan public.planned_expenses%rowtype;
 begin
+  if p_done.kind <> 'emi' and v_original ->> 'user_id' is distinct from p_done.owner_id::text then
+    raise exception 'You can no longer change this';
+  end if;
   if p_done.kind = 'emi' or (v_original ->> 'recurring_rule_id' is not null
     and not exists (select 1 from public.recurring_rules r where r.id::text = v_original ->> 'recurring_rule_id')) then
     return;
@@ -883,7 +915,7 @@ create trigger expenses_give_back after delete on public.expenses for each row e
 drop trigger if exists income_give_back on public.income_entries;
 create trigger income_give_back after delete on public.income_entries for each row execute function public.give_entry_back();
 
-revoke all on function public.family_everything(uuid), public.fill_family_shares(uuid), public.share_new_item(), public.family_expenses(uuid), public.family_confirmed_with(uuid, uuid), public.family_sees_income(uuid, uuid), public.give_entry_back(), public.family_plan_rows(uuid), public.family_expenses_seen(uuid, boolean), public.forget_shared_with(), public.keep_taken_visible(), public.restore_family_confirm(public.family_confirms) from public, anon, authenticated;
+revoke all on function public.family_everything(uuid), public.fill_family_shares(uuid), public.share_new_item(), public.family_expenses(uuid), public.family_confirmed_with(uuid, uuid), public.family_sees_income(uuid, uuid), public.give_entry_back(), public.family_plan_rows(uuid), public.family_expenses_seen(uuid, boolean), public.forget_shared_with(), public.keep_taken_visible(), public.keep_taken_single(), public.restore_family_confirm(public.family_confirms) from public, anon, authenticated;
 revoke all on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid), public.take_back_entry(uuid) from public, anon;
 grant execute on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid), public.take_back_entry(uuid) to authenticated;
 

@@ -632,6 +632,27 @@ describe('paying from one’s own account', () => {
     await as(ravi, 'update expenses set family_private = true')
   })
 
+  it('cannot be hidden by making it a repeat of something private, which does not open that up either', async () => {
+    await pay(ravi, own.ravis)
+    const rule = await id(ravi, `insert into recurring_rules (kind, cadence, start_date, day_of_month, name, amount, notes, payment_method, family_private) values ('expense', 'monthly', '2026-03-05', 5, 'Internet', 999, 'Fibre', 'bank', true)`)
+    await as(ravi, `select add_recurring_entries('2026-04-30')`)
+    await as(ravi, `update expenses set recurring_rule_id = $1, recurring_on = '2026-03-05' where card_id is null and not to_confirm`, [rule])
+    expect(await as(ravi, 'select family_private from recurring_rules')).toEqual([{ family_private: true }])
+    expect(await types(asha, '2026-03')).toEqual(['Internet'])
+  })
+
+  it('keeps what it was for its owner when whoever paid makes it repeat and confirms it again', async () => {
+    const before = await whole()
+    await pay(ravi, own.ravis)
+    const entry = await one(ravi, `select id as v from expenses where name = 'Internet'`)
+    await as(ravi, `select repeat_entry('expense', $1, null, '2026-03-05')`, [entry])
+    await as(ravi, 'delete from expense_payments where expense_id = $1', [entry])
+    await as(ravi, 'update expenses set to_confirm = true where id = $1', [entry])
+    await as(ravi, 'select confirm_from_own($1, $2)', [entry, ravisCard]).catch(() => undefined)
+    await as(asha, 'select take_back_entry($1)', [entry])
+    expect(await whole()).toEqual(before)
+  })
+
   it('is refused for an account that is not approved, in its own ledger too', async () => {
     await pay(asha, own.bank)
     await db.exec(`update account_approvals set approved = false where user_id = '${asha}'`)
@@ -685,6 +706,13 @@ describe('Coming up', () => {
     expect(await types(asha, '2026-03')).toEqual(['Travel'])
     await as(ravi, 'delete from expenses where id = $1', [NEW])
     expect(await list(asha)).toEqual(before)
+  })
+
+  it('cannot be hidden from its owner when it is added', async () => {
+    await as(asha, 'select set_family_plans(true)')
+    const trip = await plan(asha, 'Goa trip')
+    await as(ravi, 'select add_family_plan($1, $2, $3, null, null)', [trip, NEW, JSON.stringify({ name: 'Travel', amount: 750, payment_method: 'bank', billing_date: '2026-03-07', due_date: '2026-03-07', family_private: true })])
+    expect(await types(asha, '2026-03')).toEqual(['Travel'])
   })
 
   it('cannot be used to reach an entry of someone else, a private item, or past a blocked account', async () => {
