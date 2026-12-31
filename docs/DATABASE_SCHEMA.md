@@ -156,7 +156,7 @@ Two people can link and share chosen items. It needs the recurring entries and s
 - `family_ledger(p_month)` returns the entries of both people in one list, with who entered each, the shared accounts, cards and loans, and what each spent. `src/domain/familyLedger.ts` and `src/views/ledger/familyLines.ts` turn it into the lines of the Ledger. No other report reads it, so neither person's own figures include the other's money.
 - `family_goals(p_month)` returns the shared savings pots. It takes them from the older `family_view`, which clients can no longer call.
 
-A bill is an expense that repeats, or that was added before it was paid, and is not an investment. Bills are shared from the month their owner agreed. `family_private` on `expenses` and `recurring_rules` keeps one out, and triggers keep all the repeats of a bill the same. A private bill paid from a shared account shows only its amount, because the account would not add up without it.
+A bill is an expense that repeats, or that was added before it was paid, and is not an investment. `expenses.paid_when_added` keeps that apart, whatever happens to its payments later. Bills are shared from the month their owner agreed. `family_private` on `expenses` and `recurring_rules` keeps one out, and triggers keep all the repeats of a bill the same. A private bill paid from a shared account shows only the amount that account paid, because the account would not add up without it.
 
 The access rules are in `SECURITY.md`.
 

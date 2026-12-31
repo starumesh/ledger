@@ -95,6 +95,14 @@ describe('what is shared', () => {
     for (const hidden of [own.secret, own.bank, own.card]) expect(JSON.stringify(paid)).not.toContain(hidden)
   })
 
+  it('does not turn into a bill when the payment made with it is undone and made again', async () => {
+    const lunch = await spend(asha, 'SECRET lunch', 50, '2026-02-05', { paid: own.secret })
+    await as(asha, 'delete from expense_payments where expense_id = $1', [lunch])
+    expect(await types(ravi)).toEqual([])
+    await as(asha, `select record_expense_payment($1, 50, '2026-02-06', $2)`, [lunch, own.secret])
+    expect(await types(ravi)).toEqual([])
+  })
+
   it('is everything on an account or card that is selected, of any month', async () => {
     await spend(asha, 'Lunch', 50, '2026-01-05', { paid: own.bank })
     await as(asha, `insert into income_entries (source, account_id, expected_amount, actual_amount, expected_date, actual_date, status) values ('Salary', '${own.bank}', 900, 900, '2026-01-02', '2026-01-02', 'received')`)
@@ -197,6 +205,29 @@ describe('a private bill', () => {
     await expect(as(ravi, `select pay_family_bill($1, 10, '2026-02-07', '')`, [gift])).rejects.toThrow('no longer shared')
   })
 
+  it('stays private when an entry typed by hand is taken as one of its repeats', async () => {
+    const gift = await spend(asha, 'SECRET gift', 90, '2026-02-05', { private: true })
+    await spend(asha, 'SECRET gift', 90, '2026-03-05')
+    await as(asha, `select repeat_entry('expense', $1, null, '2026-02-05')`, [gift])
+    await as(asha, `select add_recurring_entries('2026-03-05')`)
+    expect(await as(asha, `select distinct family_private, recurring_rule_id is not null as repeats from expenses`)).toEqual([{ family_private: true, repeats: true }])
+    expect(await as(asha, 'select family_private from recurring_rules')).toEqual([{ family_private: true }])
+    for (const month of ['2026-02', '2026-03']) expect(await types(ravi, month)).toEqual([])
+  })
+
+  it('shows only what a shared account paid of it', async () => {
+    await share(asha, 'account_id', own.bank)
+    const gift = await spend(asha, 'SECRET gift', 90, '2026-02-05', { account: own.bank, private: true })
+    await as(asha, `select record_expense_payment($1, 60, '2026-02-06', $2)`, [gift, own.secret])
+    // Meant for the shared account, but so far paid from another.
+    expect(await ledger(ravi)).toMatchObject({ entries: [], spent: [] })
+    await as(asha, `select record_expense_payment($1, 20, '2026-02-07', $2)`, [gift, own.bank])
+    const seen = await ledger(ravi)
+    expect(seen.entries).toMatchObject([{ type: 'Private', amount: '20.00', paid: '20.00' }])
+    expect(seen.spent).toEqual([{ mine: false, type: 'Private', amount: '20.00' }])
+    expect(seen.accounts).toMatchObject([{ spent: '20.00' }])
+  })
+
   it('uses the same investment names as the app', async () => {
     expect((await db.query<{ v: string[] }>('select family_investment_names() as v')).rows[0].v).toEqual(INVESTED_NAMES)
   })
@@ -268,4 +299,8 @@ it('opens up accounts and cards chosen before, but not savings pots, once both a
   expect(await as(asha, kept)).toEqual([{ pot: false, access: 'view', every: false }, { pot: true, access: 'view', every: false }])
   await as(ravi, 'select agree_family_ledger()')
   expect(await as(asha, kept)).toEqual([{ pot: false, access: 'add', every: true }, { pot: true, access: 'view', every: false }])
+  // Agreeing again changes nothing that was chosen since.
+  await as(asha, `update family_shares set access = 'view' where pot_id is null`)
+  for (const user of [ravi, asha]) await as(user, 'select agree_family_ledger()')
+  expect(await as(asha, kept)).toMatchObject([{ access: 'view' }, { access: 'view' }])
 })
