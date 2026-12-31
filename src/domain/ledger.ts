@@ -280,6 +280,18 @@ export function isSharedBill(type: string, flow: Flow = ''): boolean {
   return ['Expense', 'Other Payment', 'custom'].includes(resolveType(type, flow)) && investmentEntry(type, flow) === null
 }
 
+/** Where an entry of this type is kept, for those that can be private. EMIs and card bills belong to a loan or card. */
+export function privateTable(type: string, flow: Flow = ''): 'expenses' | 'income_entries' | 'receivables' | 'account_transfers' | null {
+  const kind = resolveType(type, flow)
+  if (kind === 'Transfer') return 'account_transfers'
+  if (kind === 'Receivable') return 'receivables'
+  if (kind === 'Income' || kind === 'Investment Credit' || kind === 'Refund') return 'income_entries'
+  return kind === 'Loan EMI' || kind === 'Card Bill Payment' || kind === 'Repayment Received' ? null : 'expenses'
+}
+
+/** Where a saved entry is kept, by what the form edits. */
+export const PRIVATE_TABLES = { expense: 'expenses', income: 'income_entries', receivable: 'receivables', transfer: 'account_transfers', 'card-payment': 'card_statement_payments' } as const
+
 /** Kinds whose own payment is recorded when they are marked paid. */
 const PAID_KINDS: string[] = ['Expense', 'Other Payment', 'custom']
 

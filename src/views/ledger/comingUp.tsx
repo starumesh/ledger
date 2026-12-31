@@ -5,9 +5,11 @@ import { Icon } from '../../components/icons'
 import { countsIn, firstShort, groupPlans, lastDayOf, monthEnds, plannedCategories, plannedDate, suggestEveryday, type Outlook, type Planned } from '../../domain/comingUp'
 import { formatPaise, parsePaise } from '../../domain/money'
 import { currentMonthStart, formatDate, monthLabel, parseNonNegativeAmount, parsePositiveAmount, shiftMonth, todayIso } from '../../lib/format'
+import type { Tone } from '../../domain/familyLedger'
 import type { Category } from '../../services/repository'
 import * as api from '../../services/repository'
 import { leaveRef } from '../../components/leaving'
+import { PrivateButton, type Privacy } from './privacy'
 
 /** Months that one tap chooses, and how many more the full list offers. */
 const NEAR_MONTHS = 6
@@ -22,9 +24,15 @@ const shortMonth = (month: string) => {
 }
 
 /** The pane beside the ledger with expenses that are expected later. Nothing in it is an entry. */
-export function ComingUp({ start, plans, categories, currency, money, covered, onChanged, onAdd, onDelete, onClose }: {
+export function ComingUp({ start, plans, theirs = [], partner, tone, privacy, categories, currency, money, covered, onChanged, onAdd, onDelete, onClose }: {
   start: ComingUpStart
   plans: Planned[]
+  /** What the other person in Family shares from their own list. It does not count in the figures. */
+  theirs?: Planned[]
+  partner?: string
+  /** The color of the other person, in Family. */
+  tone?: Tone
+  privacy?: Privacy
   categories: Category[]
   currency: string
   money: (value: string) => string
@@ -91,14 +99,14 @@ export function ComingUp({ start, plans, categories, currency, money, covered, o
         </header>
         {form
           ? <PlannedForm
-              key={editing?.id ?? 'new'} editing={editing} plans={plans} outlook={outlook} categories={categories} currency={currency} money={money}
+              key={editing?.id ?? 'new'} editing={editing} plans={plans} partner={privacy && partner} outlook={outlook} categories={categories} currency={currency} money={money}
               onCancel={() => setForm(null)}
               onSaved={async (plan) => { await onChanged(); setNewest(plan.id); setForm(null) }}
             />
           : <>
               <div className="coming-body">
                 {failed && <Banner tone="error">What each month ends with could not be worked out. <button type="button" className="text-btn" onClick={() => void loadOutlook()}>Try again</button></Banner>}
-                <PlannedList plans={plans} outlook={outlook} newest={newest} today={today} money={money} onAdd={onAdd} onEdit={setForm} onDelete={onDelete} />
+                <PlannedList plans={plans} theirs={theirs} partner={partner} tone={tone} privacy={privacy} outlook={outlook} newest={newest} today={today} money={money} onAdd={onAdd} onEdit={setForm} onDelete={onDelete} />
                 {plans.length > 0 && outlook && <Everyday outlook={outlook} currency={currency} money={money} onSaved={loadOutlook} />}
               </div>
               <footer><Button onClick={() => setForm('new')}><Icon name="plus" size={18} />Add expense</Button></footer>
@@ -108,8 +116,12 @@ export function ComingUp({ start, plans, categories, currency, money, covered, o
   )
 }
 
-function PlannedList({ plans, outlook, newest, today, money, onAdd, onEdit, onDelete }: {
+function PlannedList({ plans, theirs, partner, tone, privacy, outlook, newest, today, money, onAdd, onEdit, onDelete }: {
   plans: Planned[]
+  theirs: Planned[]
+  partner?: string
+  tone?: Tone
+  privacy?: Privacy
   outlook: Outlook | null
   newest: string
   today: string
@@ -118,14 +130,14 @@ function PlannedList({ plans, outlook, newest, today, money, onAdd, onEdit, onDe
   onEdit: (plan: Planned) => void
   onDelete: (plan: Planned) => void
 }) {
-  if (plans.length === 0) return (
+  if (plans.length + theirs.length === 0) return (
     <div className="coming-empty">
       <span className="kind-icon"><Icon name="calendar" size={18} /></span>
       <h3>Nothing coming up yet</h3>
       <p>Write down an insurance renewal, a trip or school fees. When its time comes, you decide whether it goes into your ledger.</p>
     </div>
   )
-  const { months, passed } = groupPlans(plans, today)
+  const { months, passed } = groupPlans([...plans, ...theirs], today)
   const ends = outlook && monthEnds(outlook, plans, today)
   const short = ends && firstShort(ends)
   // The first month that would run short shows even when nothing is planned for it.
@@ -135,12 +147,15 @@ function PlannedList({ plans, outlook, newest, today, money, onAdd, onEdit, onDe
     return (
       <li key={plan.id} className={plan.id === newest ? 'is-new' : ''} ref={(node) => { if (plan.id === newest) node?.scrollIntoView({ block: 'nearest' }) }}>
         <KindIcon type={plan.category} />
-        <div><strong>{plan.note}</strong><small>{[plan.category, when].filter(Boolean).join(' · ')}</small></div>
+        <div><strong>{plan.note}{plan.theirs && <> <span className={`entered-by${tone ? ` tone-${tone}` : ''}`}>{partner}</span></>}</strong><small>{[plan.category, when].filter(Boolean).join(' · ')}</small></div>
         {plan.amount ? <b>{money(plan.amount)}</b> : <b className="is-unknown">No amount yet</b>}
         <div className="coming-actions">
           <button type="button" className="text-btn" onClick={() => onAdd(plan)}>Add to ledger<span className="sr-only"> {plan.note}</span></button>
-          <button type="button" className="text-btn" onClick={() => onEdit(plan)}>Edit<span className="sr-only"> {plan.note}</span></button>
-          <button type="button" className="text-btn is-quiet" onClick={() => onDelete(plan)}>Delete<span className="sr-only"> {plan.note}</span></button>
+          {!plan.theirs && <>
+            <button type="button" className="text-btn" onClick={() => onEdit(plan)}>Edit<span className="sr-only"> {plan.note}</span></button>
+            <button type="button" className="text-btn is-quiet" onClick={() => onDelete(plan)}>Delete<span className="sr-only"> {plan.note}</span></button>
+            <PrivateButton privacy={privacy} id={`plan-${plan.id}`} name={plan.note} busy={false} />
+          </>}
         </div>
       </li>
     )
@@ -217,9 +232,11 @@ function Everyday({ outlook, currency, money, onSaved }: { outlook: Outlook; cur
   )
 }
 
-function PlannedForm({ editing, plans, outlook, categories, currency, money, onCancel, onSaved }: {
+function PlannedForm({ editing, plans, partner, outlook, categories, currency, money, onCancel, onSaved }: {
   editing: Planned | null
   plans: Planned[]
+  /** The other person in Family, once something can be kept from them. */
+  partner?: string
   outlook: Outlook | null
   categories: Category[]
   currency: string
@@ -298,6 +315,7 @@ function PlannedForm({ editing, plans, outlook, categories, currency, money, onC
           </Field>
         </div>
         <Field label="Amount (optional)"><div className="amount-input"><i aria-hidden="true">{currency === 'INR' ? '₹' : currency}</i><input inputMode="decimal" placeholder="A guess is fine" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} /></div></Field>
+        {partner && <label className="manual-opening-toggle"><input type="checkbox" checked={Boolean(draft.isPrivate)} onChange={(event) => set({ isPrivate: event.target.checked })} />Keep private from {partner}</label>}
         <p className={`coming-effect${end !== undefined && end < 0n ? ' is-short' : ''}`} role="status" hidden={end === undefined}>{end !== undefined && month && `${monthLabel(month)} would end with ${money(formatPaise(end))}.`}</p>
       </div>
       <footer><Button tone="ghost" onClick={onCancel}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button></footer>

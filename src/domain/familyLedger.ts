@@ -53,6 +53,8 @@ export type SharedLoan = Shared
 
 export type FamilyLedger = {
   balanceOn: string
+  /** The entries of the other person that paid something of the caller's. Missing until the database gives them. */
+  taken?: string[]
   entries: SharedEntry[]
   helped: Helped[]
   /** By whose money it was. */

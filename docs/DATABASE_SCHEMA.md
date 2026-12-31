@@ -138,7 +138,7 @@ A pot tracks progress towards a goal by tagging money and investments the person
 
 ## Coming up
 
-`planned_expenses` is a plain list of expenses the person expects later. A row needs only a note and a month. The day, category and amount can be empty. It is never an entry, so no report, balance, export or Family view reads it. `src/domain/comingUp.ts` has the rules:
+`planned_expenses` is a plain list of expenses the person expects later. A row needs only a note and a month. The day, category and amount can be empty. It is never an entry, so no report, balance or export reads it. Family shows the ones that are shared. `src/domain/comingUp.ts` has the rules:
 
 - A row shows under To confirm from its day, or from the 1st when only the month is known. It leaves when its month ends, and never sooner than 7 days after its date. `put_off` keeps it out of To confirm.
 - `add_planned_expense(p_plan, p_id, p_entry, p_paid_on, p_account_id)` saves the expense with `save_expense` and deletes the row in one step. Trying again with the same `p_id` adds nothing, and a second device is refused.
@@ -152,12 +152,15 @@ Two people can link and share chosen items. It needs the recurring entries and s
 - `family_links` holds invites and the one accepted link between two people.
 - `family_shares` has a row for each shared account, card, loan and savings pot. An account, card or loan is shared whole. A pot also has view or add, and its first and last shared month. `show_balance` is separate. What is owed on a loan is never shared, and a check refuses it.
 - `family_links.inviter_agreed_on` and `invitee_agreed_on` hold the month each person agreed to share one ledger. Until both are set, `family_ledger` gives out nothing.
-- `family_payments` holds what one person put towards the other's bill, EMI or pot. These are notes: they change neither ledger, and count only in Family.
+- `family_links.inviter_shares_all` and `invitee_shares_all` say who shares everything. Each account, card and loan then has a row in `family_shares` with `by_switch`, and those rows go when it is turned off.
+- `family_confirms` holds what someone paid or confirmed from their own account when it was the other person's, or was set up with another account, with what it was before, so that it can be put back. `shared_with` is who saw it then, and only they go on seeing it.
+- `family_links.inviter_shares_plans` and `invitee_shares_plans` share Coming up on its own. `family_plans()` returns what the other person shares of it.
+- `family_payments` holds what one person put towards the other's bill, EMI or pot. These are notes: they change neither ledger, and count only in Family. New ones are only for pots.
 - `family_ledger(p_month)` returns the entries of both people in one list, with who entered each, the shared accounts, cards and loans, and what each spent. `src/domain/familyLedger.ts` and `src/views/ledger/familyLines.ts` turn it into the lines of the Ledger. No other report reads it, so neither person's own figures include the other's money.
-- `confirmed_by` on `expenses` and `income_entries` is the other person, when they confirmed a repeating entry. It is cleared when that is undone or the owner changes it.
+- `confirmed_by` on `expenses` and `income_entries` is no longer set. Earlier it was the other person, when they confirmed an entry in its owner's ledger.
 - `family_goals(p_month)` returns the shared savings pots. It takes them from the older `family_view`, which clients can no longer call.
 
-A bill is an expense that repeats, or that was added before it was paid, and is not an investment. `expenses.paid_when_added` marks one that was paid as it was added. Taking back everything paid clears the mark, so what is then still to pay is a bill. Bills are shared from the month their owner agreed. `family_private` on `expenses` and `recurring_rules` keeps one out, and triggers keep all the repeats of a bill the same. A private bill paid from a shared account shows only the amount that account paid, because the account would not add up without it.
+A bill is an expense that repeats, or that was added before it was paid, and is not an investment. `expenses.paid_when_added` marks one that was paid as it was added. Taking back everything paid clears the mark, so what is then still to pay is a bill. Bills are shared from the month their owner agreed. `family_private` on `expenses`, `income_entries`, `receivables`, `account_transfers`, `card_statement_payments`, `planned_expenses`, `loans` and `recurring_rules` keeps it out, and triggers keep all its repeats the same.
 
 The access rules are in `SECURITY.md`.
 
@@ -206,4 +209,4 @@ The screen chooses a start and end date:
 
 ## Row level security
 
-RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `account_approvals` lists every account, whether it is approved, and when it first was, and every other table also requires approval. `family_links`, `family_payments`, `account_approvals`, and `account_admins` have no grants and are reached only through functions. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.
+RLS is enabled and forced on every user table. `authenticated` can select, insert, update, and delete only its own rows. `account_approvals` lists every account, whether it is approved, and when it first was, and every other table also requires approval. `family_links`, `family_payments`, `family_confirms`, `account_approvals`, and `account_admins` have no grants and are reached only through functions. `anon` has no table grants. `username_available` remains in the database but execute is revoked from `anon` and `authenticated`, so clients cannot probe usernames. Profile creation runs from the auth signup trigger and stores the internal Auth email. That address is not shown. The display name defaults to the username.

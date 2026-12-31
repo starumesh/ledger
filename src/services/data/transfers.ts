@@ -16,8 +16,8 @@ export async function listTransfers(): Promise<Transfer[] | null> {
 }
 
 /** Adds it, or changes the one with the same id. Trying again after a failure does not add it twice. */
-export async function saveTransfer(transfer: Omit<Transfer, 'updatedAt'>): Promise<void> {
-  const { error } = await db().from('account_transfers').upsert({ id: transfer.id, from_account_id: transfer.from, to_account_id: transfer.to, amount: transfer.amount, moved_on: transfer.movedOn, notes: transfer.notes.trim() || null })
+export async function saveTransfer(transfer: Omit<Transfer, 'updatedAt'> & { keepPrivate?: boolean }): Promise<void> {
+  const { error } = await db().from('account_transfers').upsert({ id: transfer.id, from_account_id: transfer.from, to_account_id: transfer.to, amount: transfer.amount, moved_on: transfer.movedOn, notes: transfer.notes.trim() || null, ...(transfer.keepPrivate === undefined ? {} : { family_private: transfer.keepPrivate }) })
   if (error) throw mapSupabaseError(error)
 }
 

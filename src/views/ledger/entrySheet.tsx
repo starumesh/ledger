@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AppError, plainError } from '../../services/errors'
-import { NEW_INVESTMENT, defaultStatus, entryOptions, investmentEntry, isSharedBill, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
+import { NEW_INVESTMENT, PRIVATE_TABLES, defaultStatus, entryOptions, investmentEntry, privateTable, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
 import { Button, Field, FormError } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
@@ -15,7 +15,7 @@ import { createHolding, holdingsFor } from './holdings'
 import { leftToPay, saveDraft } from './saveEntry'
 import { DraftField, ENTRY_FIELD_ORDER, KindField, OPTIONAL } from './entryFields'
 import { leaveRef } from '../../components/leaving'
-import { isPrivateBill } from '../../services/family'
+import { isPrivateEntry } from '../../services/family'
 
 export type Notice = { text: string; undo?: () => Promise<void> }
 
@@ -74,14 +74,19 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const repeatingLoan = repeat && repeatEvery === 'monthly' ? loanAlreadyRepeating(loans, draft) : undefined
   /** Null until it is known, and while it cannot be stored. */
   const [wasPrivate, setWasPrivate] = useState<boolean | null>(null)
-  const editedId = editing?.table === 'expense' ? editing.id : null
+  const table = privateTable(draft.type, draft.flow)
+  /** Read from the entry as it was saved, also when it is being changed into another kind, which is saved as a new entry. */
+  const savedTable = editing ? PRIVATE_TABLES[editing.table] : table
+  const savedId = editing?.id ?? newId
   useEffect(() => {
-    if (!partner) return
+    setWasPrivate(null)
+    if (!savedTable || (!partner && !editing)) return
     let active = true
-    isPrivateBill(editedId ?? newId).then((value) => active && setWasPrivate(value)).catch((err) => console.warn('Whether a bill is private could not be read:', err))
+    isPrivateEntry(savedTable, savedId).then((value) => active && setWasPrivate(value)).catch((err) => console.warn('Whether an entry is private could not be read:', err))
     return () => { active = false }
-  }, [partner, editedId, newId])
-  const canBePrivate = wasPrivate !== null && isSharedBill(draft.type, draft.flow) && draft.paymentMethod !== 'credit_card' && (!editing || editedId !== null)
+  }, [partner, savedTable, savedId])
+  const becomesAnother = editing !== null && savedTable !== null && table !== null && savedTable !== table
+  const canBePrivate = Boolean(partner) && wasPrivate !== null && table !== null
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
   const title = editing ? 'Edit entry' : plan ? 'Add to ledger' : 'Add entry'
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
@@ -96,7 +101,6 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           if (plan && !draft.date) errors.push('Choose the date.')
           if (draft.status === 'paid' && fields.includes('actualDate') && draft.actualDate > todayIso()) errors.push('The paid date cannot be in the future.')
           const repeats = repeat && repeatable
-          if (repeats && fields.includes('account') && !draft.account && accounts.filter((account) => account.enabled).length > 1) errors.push('Choose the account, so that it can repeat.')
           if (repeats && repeatUntil && repeatUntil < (draft.dueDate || draft.date)) errors.push('Choose an end date after the date of this entry.')
           setFormErrors(errors)
           if (errors.length || busy) return
@@ -109,18 +113,20 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
               await api.savePerson({ name: personName })
               setAddedNames([...addedNames, personName])
             }
-            let saved = draft
+            if (becomesAnother && partner && wasPrivate === null) throw new AppError('Whether this entry is private could not be read. Close it and try again.')
+            // The new entry would otherwise start out shared.
+            let saved = becomesAnother && wasPrivate && draft.keepPrivate === undefined ? { ...draft, keepPrivate: true } : draft
             if (draft.investment === NEW_INVESTMENT) {
               const same = sameHolding(investments ?? [], investmentKindOf(draft.type) ?? 'other', draft.investmentName)
               if (same) throw new AppError(`You already have ${same.name} in Investments. Choose it from the list instead of adding it again.`)
               const id = await createHolding(draft)
               // A retry after a failed save must use this holding, not add another.
-              saved = { ...draft, investment: id, investmentName: '' }
+              saved = { ...saved, investment: id, investmentName: '' }
               setDraft(saved)
               setNewerInvestments(await api.listInvestments())
             }
             api.takeSaveNote()
-            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId, plan?.id)
+            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId, plan)
             let note = api.takeSaveNote()
             if (repeats && entry && 'table' in entry) {
               // The entry is already saved, so a failure here must not send the person back to save it twice.
@@ -168,11 +174,11 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
             </div>}
             {repeat && <p className="hint">{repeatingLoan
               ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
-              : `A new entry is added ${everyLabel(repeatEvery).toLowerCase()} from its date for you to confirm, up to the end date if you set one.`}</p>}
+              : `A new entry is added ${everyLabel(repeatEvery).toLowerCase()} from its date for you to confirm, up to the end date if you set one.${fields.includes('account') && !draft.account ? ' You choose the account each time, because none is chosen here.' : ''}`}</p>}
           </div>}
           {canBePrivate && <div className="entry-repeat">
             <label className="manual-opening-toggle"><input type="checkbox" checked={draft.keepPrivate ?? wasPrivate} onChange={(event) => setDraft({ ...draft, keepPrivate: event.target.checked })} />Keep private from {partner}</label>
-            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{partner} does not see this bill{repeat || editedLine?.recurring ? ' or its repeats' : ''} in Family. If it is paid from an account you share, they see only the amount.</p>}
+            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{partner} does not see this entry{repeat || editedLine?.recurring ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</p>}
           </div>}
           {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
           {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}

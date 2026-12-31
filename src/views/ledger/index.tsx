@@ -16,6 +16,7 @@ import { billStage, withCardStatements } from '../../domain/statements'
 import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingUp'
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
 import { ConfirmList } from '../confirmList'
+import { PaidSheet, ownSources } from '../paidSheet'
 import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from '../reminders'
 import { CardHealthSheet } from '../cardHealth'
@@ -31,6 +32,8 @@ import { Activity, type Filter } from './activity'
 import { EntrySheet, type EntryStart, type Notice } from './entrySheet'
 import { BalanceCard, LedgerSkeleton, OpeningBalanceForm, OtherBills } from './overview'
 import { ComingUp, type ComingUpStart } from './comingUp'
+import { usePrivacy } from './privacy'
+import { listTheirPlans } from '../../services/family'
 import { useStatusChanges } from './statusChanges'
 
 /** What is on screen: one month's figures, and what is worked out from them. */
@@ -72,8 +75,12 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   const [deleting, setDeleting] = useState(false)
   // What is open on top of the screen.
   const [entry, setEntry] = useState<(EntryStart & { key: number }) | null>(null)
+  /** The repeating entry whose account or card is being asked for. */
+  const [asking, setAsking] = useState<WaitingEntry | null>(null)
   /** Null until it has loaded, and while it cannot be stored yet. */
   const [plans, setPlans] = useState<Planned[] | null>(null)
+  /** What the other person in Family shares from their list. */
+  const [theirPlans, setTheirPlans] = useState<Planned[]>([])
   /** Empty until they have loaded, and while they cannot be stored yet. */
   const [emis, setEmis] = useState<CardEmi[]>([])
   /** What the Coming up pane opened with, or null while it is closed. */
@@ -115,6 +122,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   /** The ledger still opens without the list. It then keeps what it last had. */
   const loadPlans = () => {
     const turn = ++newestPlans.current
+    if (partner) void listTheirPlans().then((data) => { if (turn === newestPlans.current) setTheirPlans(data) }).catch((err) => console.error('Loading the shared Coming up failed', err))
     return api.listPlanned().then((data) => { if (turn === newestPlans.current) setPlans(data) }).catch((err) => console.error('Loading Coming up failed', err))
   }
 
@@ -159,7 +167,9 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
 
   const accounts = shown?.data.accounts ?? []
   const cards = shown?.data.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
+
+  const privacy = usePrivacy({ partner, loaded: shown, change: async (key, run) => { await changeStatus(key, run); if (key.startsWith('plan-')) await loadPlans() } })
 
   /** Each opening gets a key of its own, so that the form never keeps anything from the time before. */
   const openEntry = (start: EntryStart) => setEntry({ ...start, key: timesOpened.current += 1 })
@@ -176,7 +186,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         setUploading(false)
         return
       }
-      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || asking || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         openEntry(NEW_ENTRY())
@@ -184,7 +194,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf])
+  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf, asking])
 
   const closeAll = () => {
     setComingUp(null)
@@ -274,13 +284,17 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
             : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
         </div>
         <ConfirmList
-          entries={waiting} plans={ready} expenses={data.expenses} planActions={{ onAdd: addPlan, onEdit: setComingUp, onPutOff: putOffPlan, onDelete: deletePlan }}
-          accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting}
+          privacy={privacy} entries={waiting} plans={ready} expenses={data.expenses} planActions={{ onAdd: addPlan, onEdit: setComingUp, onPutOff: putOffPlan, onDelete: deletePlan }}
+          accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={(item) => {
+              // One without an account is asked about, unless there is only one it can be.
+              if (!item.accountId && !item.cardId && ownSources(accounts, cards).length > 1) setAsking(item)
+              else confirmWaiting(item)
+            }} onOther={setAsking} onEdit={editWaiting} onSkip={skipWaiting}
         />
-        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} />}
+        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills privacy={privacy} bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
         <Activity
-          lines={lines.filter(inActivity)} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
+          privacy={privacy} lines={lines.filter(inActivity)} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
           onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={setHealthOf}
         />
       </>
@@ -351,8 +365,16 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       )}
       {comingUp && plans && shown && (
         <ComingUp
-          start={comingUp} plans={plans} categories={shown.data.categories} currency={currency} money={money} covered={entry !== null}
+          start={comingUp} plans={plans} theirs={theirPlans} partner={partner} privacy={privacy} categories={shown.data.categories} currency={currency} money={money} covered={entry !== null}
           onChanged={loadPlans} onAdd={addPlan} onDelete={deletePlan} onClose={() => setComingUp(null)}
+        />
+      )}
+      {asking && (
+        <PaidSheet
+          key={asking.id} item={{ entry: asking, mine: true }} waiting sources={ownSources(accounts, cards)} money={money}
+          usual={withDigits(cards.find((card) => card.id === asking.cardId) ?? accounts.find((account) => account.id === asking.accountId) ?? { name: '' }) || null}
+          onSave={async (source) => { await payFrom({ entry: asking, mine: true }, source); setAsking(null) }}
+          onClose={() => setAsking(null)}
         />
       )}
       {entry && shown && (

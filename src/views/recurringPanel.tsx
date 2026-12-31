@@ -40,6 +40,9 @@ export function SourceSelect({ value, accounts, cards, label, empty = 'Choose', 
   )
 }
 
+/** For one that is not always paid from the same place, or by the same person. */
+const LATER = 'Choose when confirming'
+
 /** Things that repeat, each with its own form to change, pause or stop it. */
 export function RuleCards({ rules, holdings = [], withHolding = false, accounts, cards, canChoose, money, onChanged, onError, onInfo }: Shared & {
   rules: RecurringRule[]
@@ -74,7 +77,6 @@ export function RuleCards({ rules, holdings = [], withHolding = false, accounts,
     if (problem) return onError(problem)
     const schedule = changedSchedule(rule, changed, todayIso())
     if (rule.endDate && schedule.next && rule.endDate < schedule.next) return onError('Choose an end date after the next payment.')
-    if (!rule.cardId && !rule.accountId) return onError(rule.kind === 'income' ? 'Choose the account it is paid into.' : 'Choose the card or account it is paid from.')
     void run(() => api.changeRecurring({ ...rule, ...schedule, amount }), 'Changes saved.')
   }
 
@@ -94,7 +96,7 @@ export function RuleCards({ rules, holdings = [], withHolding = false, accounts,
                 {withHolding && <Field label="Investment"><select value={draft.investmentId ?? ''} onChange={(event) => set({ investmentId: event.target.value || null })}><option value="">Not linked</option>{holdings.filter((holding) => holding.id === rule.investmentId || (holding.enabled && holding.kind === (investmentKindOf(rule.name) ?? holding.kind))).map((holding) => <option key={holding.id} value={holding.id}>{holding.name}</option>)}</select></Field>}
                 <Field label="Amount"><input inputMode="decimal" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
                 <ScheduleFields draft={draft.schedule} weekly={rule.cadence === 'weekly'} canChoose={canChoose} onChange={(patch) => set({ schedule: { ...draft.schedule, ...patch } })} />
-                <Field label={rule.kind === 'income' ? 'Paid into' : 'Paid from'}><SourceSelect value={sourceOf(draft)} accounts={accounts} cards={rule.kind === 'income' ? [] : cards} onChange={(source) => set(readSource(source))} /></Field>
+                <Field label={rule.kind === 'income' ? 'Paid into' : 'Paid from'}><SourceSelect value={sourceOf(draft)} empty={LATER} accounts={accounts} cards={rule.kind === 'income' ? [] : cards} onChange={(source) => set(readSource(source))} /></Field>
                 <Field label="End date (optional)"><input type="date" value={draft.endDate ?? ''} onChange={(event) => set({ endDate: event.target.value || null })} /></Field>
                 <Field label={isSubscription(rule) ? 'Name' : 'What’s this for? (optional)'}><input value={draft.notes ?? ''} onChange={(event) => set({ notes: event.target.value })} /></Field>
                 <label className="settings-option settings-account-enabled"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} /><span>Add this {everyLabel(draft.schedule.cadence).toLowerCase()}. Untick to pause it.</span></label>
@@ -103,7 +105,7 @@ export function RuleCards({ rules, holdings = [], withHolding = false, accounts,
               </form>
             ) : <>
               <span className="kind-icon"><Icon name={rule.kind === 'income' ? 'income' : kindIcon(rule.name)} size={18} /></span>
-              <div><strong>{name}</strong><span>{[!rule.enabled ? 'Paused' : hasEnded(rule, todayIso()) ? `Ended ${formatDate(rule.endDate!)}` : repeatsOn(rule), holding !== name && holding, place, rule.enabled && !hasEnded(rule, todayIso()) && rule.endDate && `until ${formatDate(rule.endDate)}`].filter(Boolean).join(' · ')}</span></div>
+              <div><strong>{name}</strong><span>{[!rule.enabled ? 'Paused' : hasEnded(rule, todayIso()) ? `Ended ${formatDate(rule.endDate!)}` : repeatsOn(rule), holding !== name && holding, place ?? 'Account chosen each time', rule.enabled && !hasEnded(rule, todayIso()) && rule.endDate && `until ${formatDate(rule.endDate)}`].filter(Boolean).join(' · ')}</span></div>
               <b>{rule.kind === 'income' ? '+' : ''}{money(rule.amount)}</b>
               <Pencil label={`Edit ${name}`} onClick={() => setDraft({ ...rule, schedule: startSchedule(rule, todayIso()) })} />
               <Trash label={`Stop ${name}`} confirm={confirm === rule.id} onAsk={() => setConfirm(rule.id)} onConfirm={() => void run(() => api.removeRecurring(rule.id), `${name} will no longer repeat. Confirmed entries were kept.`)} />
@@ -130,7 +132,6 @@ function AddPayment({ rules, accounts, cards, canChoose, onChanged, onError, onI
     if (!name && draft.type === SUBSCRIPTION) return onError('Enter the name of the subscription.')
     if (rules.some((rule) => plain(rule.name) === plain(draft.type) && !hasEnded(rule, todayIso()) && plain(rule.notes) === plain(name))) return onError(`${name || draft.type} already repeats. Edit it above, or use a different name.`)
     if (!amount) return onError('Enter an amount greater than zero.')
-    if (!draft.source) return onError('Choose the card or account it is paid from.')
     if (!draft.first) return onError('Enter the next payment date.')
     if (draft.end && draft.end < draft.first) return onError('Choose an end date after the next payment.')
     setBusy(true)
@@ -152,7 +153,7 @@ function AddPayment({ rules, accounts, cards, canChoose, onChanged, onError, onI
       <Field label="Type"><select value={draft.type} onChange={(event) => set({ type: event.target.value })}>{EXPENSE_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select></Field>
       <Field label={draft.type === SUBSCRIPTION ? 'Name' : 'Name (optional)'}><input placeholder={draft.type === 'Insurance' ? 'e.g. Term insurance' : draft.type === SUBSCRIPTION ? 'e.g. Netflix' : ''} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></Field>
       <Field label="Amount"><input inputMode="decimal" placeholder="e.g. 649" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
-      <Field label="Paid from"><SourceSelect value={draft.source} accounts={accounts} cards={cards} onChange={(source) => set({ source })} /></Field>
+      <Field label="Paid from"><SourceSelect value={draft.source} empty={LATER} accounts={accounts} cards={cards} onChange={(source) => set({ source })} /></Field>
       {canChoose && <RepeatsField value={draft.cadence} onChange={(cadence) => set({ cadence })} />}
       <Field label="Next payment"><input type="date" value={draft.first} onChange={(event) => set({ first: event.target.value })} /></Field>
       <Field label="End date (optional)"><input type="date" value={draft.end} onChange={(event) => set({ end: event.target.value })} /></Field>
