@@ -205,12 +205,37 @@ describe('a private bill', () => {
     await as(asha, `select add_recurring_entries('2026-02-05')`)
     expect(await one(asha, `select count(*)::int as v from expenses where name = 'SECRET gift'`)).toBeGreaterThan(1)
     expect(await types(ravi, '2026-03')).toEqual([])
+    // Sharing one of them again shares only that one.
     await as(asha, 'update expenses set family_private = false where id = $1', [gift])
     expect(await types(ravi)).toEqual(['SECRET gift'])
-    expect(await types(ravi, '2026-03')).toEqual(['SECRET gift'])
-    // Marking any one of them hides them all.
-    await as(asha, `update expenses set family_private = true where id = (select id from expenses where name = 'SECRET gift' order by due_date desc limit 1)`)
+    expect(await types(ravi, '2026-03')).toEqual([])
+  })
+
+  it('is only the entry that was marked, not the other months or new ones', async () => {
+    const rent = await spend(asha, 'Rent', 700, '2026-02-05')
+    const pay = await id(asha, `insert into income_entries (source, expected_amount, expected_date, status, account_id) values ('Salary', 900, '2026-02-01', 'expected', '${own.bank}')`)
+    await share(asha, 'account_id', own.bank)
+    await as(asha, `select repeat_entry('expense', $1, null, '2026-02-05')`, [rent])
+    await as(asha, `select repeat_entry('income', $1, null, '2026-02-05')`, [pay])
+    await as(asha, 'update expenses set family_private = true where id = $1', [rent])
+    await as(asha, 'update income_entries set family_private = true where id = $1', [pay])
+    await as(asha, `select add_recurring_entries('2026-03-05')`)
     expect(await types(ravi)).toEqual([])
+    for (const month of ['2026-03', '2026-04']) expect(await types(ravi, month)).toEqual(['Rent', 'Salary'])
+    await as(asha, 'update expenses set family_private = false where id = $1', [rent])
+    expect(await types(ravi)).toEqual(['Rent'])
+  })
+
+  it('stays private when its rule is edited, which adds what waits again', async () => {
+    const rent = await spend(asha, 'Rent', 700, '2026-02-05')
+    await as(asha, `select repeat_entry('expense', $1, null, '2026-02-05')`, [rent])
+    await as(asha, `select add_recurring_entries('2026-03-01')`)
+    const march = await one(asha, `select id as v from expenses where due_date = '2026-03-05'`)
+    await as(asha, 'update expenses set family_private = true where id = $1', [march])
+    const rule = await one(asha, 'select id as v from recurring_rules')
+    await as(asha, `select change_recurring($1, 800, 9, null, null, null, null, true, '2026-03-01')`, [rule])
+    expect(await as(asha, `select due_date::text as due, amount::text, family_private as hidden from expenses where due_date > '2026-03-01' order by 1`)).toEqual([{ due: '2026-03-09', amount: '800.00', hidden: true }, { due: '2026-04-09', amount: '800.00', hidden: false }])
+    expect([await types(ravi, '2026-03'), await types(ravi, '2026-04')]).toEqual([[], ['Rent']])
   })
 
   it('does not show even when it is paid from a shared account', async () => {
@@ -413,6 +438,101 @@ describe('sharing everything', () => {
     expect(await one(asha, 'select count(*)::int as v from family_shares')).toBe(0)
     await link()
     expect(await one(asha, 'select my_family_everything() as v')).toBe(false)
+  })
+})
+
+describe('accepting without sharing back', () => {
+  beforeEach(async () => {
+    await as(asha, `select invite_family('ravi')`)
+    await as(asha, 'select agree_family_ledger(true)')
+    await as(ravi, `select answer_family_invite($1, true)`, [(await one(ravi, 'select family_status() as v')).received[0].id])
+    await as(ravi, 'select agree_family_ledger(false, false)')
+    for (const column of ['inviter_agreed_on', 'invitee_agreed_on']) await db.exec(`update family_links set ${column} = '2026-02-01'`)
+    await spend(ravi, 'HIDDEN bill', 700, '2026-02-05')
+    await spend(ravi, 'HIDDEN snack', 5, '2026-02-05', { paid: own.ravis })
+    await id(ravi, `insert into savings_pots (name, target) values ('HIDDEN pot', 5000)`)
+    await spend(asha, 'Rent', 900, '2026-02-05')
+  })
+  const seen = async () => JSON.stringify([await ledger(asha), await one(asha, `select family_goals('2026-02-01') as v`), await one(asha, 'select family_plans() as v')])
+
+  it('shows what the other person shares, and gives nothing in return', async () => {
+    expect(await types(ravi)).toEqual(['Rent'])
+    expect(await types(asha)).toEqual(['Rent'])
+    expect(await seen()).not.toMatch(/HIDDEN|Ravi bank/)
+    expect([await one(ravi, 'select my_family_bills() as v'), await one(ravi, 'select my_family_everything() as v')]).toEqual([false, false])
+  })
+
+  it('shares back only bills, or everything, once that is chosen', async () => {
+    await as(ravi, 'select set_family_bills(true)')
+    expect(await types(asha)).toEqual(['HIDDEN bill', 'Rent'])
+    await as(ravi, 'select set_family_everything(true)')
+    expect(await seen()).toMatch(/HIDDEN snack.*HIDDEN pot/)
+    await as(ravi, 'select set_family_everything(false)')
+    await as(ravi, 'select set_family_bills(false)')
+    expect(await seen()).not.toMatch(/HIDDEN|Ravi bank/)
+    await expect(as(stranger, 'select set_family_bills(true)')).rejects.toThrow('no longer change')
+    expect(await one(stranger, 'select my_family_bills() as v')).toBeNull()
+  })
+})
+
+describe('sharing everything with savings pots', () => {
+  const everything = (on: boolean) => as(asha, 'select set_family_everything($1)', [on])
+  const pot = (name: string) => id(asha, `insert into savings_pots (name, target) values ('${name}', 5000)`)
+  const goals = async (user = ravi) => (await one(user, 'select family_goals(public.family_today()) as v')).map((goal: any) => [goal.name, goal.balance, goal.canAdd]).sort()
+  beforeEach(async () => {
+    await db.exec('grant execute on function public.family_today() to authenticated')
+    await link()
+  })
+
+  it('shows each pot with what it holds, also ones added later', async () => {
+    const trip = await pot('Trip')
+    await as(asha, `select set_aside('${trip}', '${own.bank}', 300)`)
+    expect(await goals()).toEqual([])
+    await everything(true)
+    await pot('Bike')
+    expect(await goals()).toEqual([['Bike', '0.00', true], ['Trip', '300.00', true]])
+    expect(await goals(stranger).catch(() => null)).toBeNull()
+  })
+
+  it('leaves a pot out once it is switched off, whatever is added after', async () => {
+    const trip = await pot('Trip')
+    await everything(true)
+    await as(asha, `delete from family_shares where pot_id = '${trip}'`)
+    await id(asha, `insert into financial_accounts (name, kind, opening_balance, opening_on) values ('New', 'bank', 1, '2025-12-01')`)
+    await pot('Bike')
+    expect((await goals()).map(([name]: string[]) => name)).toEqual(['Bike'])
+  })
+
+  it('goes back to the pots chosen one by one when it is turned off', async () => {
+    const trip = await pot('Trip')
+    await pot('SECRET')
+    await share(asha, 'pot_id', trip)
+    await everything(true)
+    expect(await goals()).toHaveLength(2)
+    await everything(false)
+    await pot('SECRET too')
+    expect((await goals()).map(([name]: string[]) => name)).toEqual(['Trip'])
+  })
+
+  it('starts when both have agreed', async () => {
+    await as(asha, 'select stop_family()')
+    await pot('Trip')
+    await as(asha, `select invite_family('ravi')`)
+    await as(asha, 'select agree_family_ledger(true)')
+    await as(ravi, `select answer_family_invite($1, true)`, [(await one(ravi, 'select family_status() as v')).received[0].id])
+    expect(await one(asha, 'select count(*)::int as v from family_shares')).toBe(0)
+    await as(ravi, 'select agree_family_ledger(false)')
+    expect((await goals()).map(([name]: string[]) => name)).toEqual(['Trip'])
+  })
+
+  it('shares no pots of someone who chose everything before it included them', async () => {
+    await everything(true)
+    // As the earlier version stored it.
+    await db.exec('update family_links set inviter_shares_pots = false, invitee_shares_pots = false')
+    await pot('SECRET')
+    await id(asha, `insert into financial_accounts (name, kind, opening_balance, opening_on) values ('New', 'bank', 1, '2025-12-01')`)
+    await db.exec(readFileSync('supabase/migrations/20270111090000_family_pots.sql', 'utf8'))
+    expect(await goals()).toEqual([])
   })
 })
 

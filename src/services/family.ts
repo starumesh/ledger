@@ -17,6 +17,7 @@ export async function getFamilyStatus(): Promise<FamilyStatus | null> {
   return data as FamilyStatus
 }
 
+/** With `everything` off, only bills are shared until more is picked. */
 export async function inviteFamily(username: string, everything: boolean): Promise<void> {
   await call(db().rpc('invite_family', { p_username: username }))
   await agreeFamily(everything)
@@ -26,9 +27,12 @@ export async function cancelInvite(id: string): Promise<void> {
   await call(db().rpc('cancel_family_invite', { p_invite: id }))
 }
 
-export async function answerInvite(id: string, accept: boolean, everything = false): Promise<void> {
+/** Accepting shares nothing back. That is chosen after. */
+export async function answerInvite(id: string, accept: boolean): Promise<void> {
+  // Fails before anything is accepted while the database would share bills back.
+  if (accept) await call(db().rpc('my_family_bills'))
   await call(db().rpc('answer_family_invite', { p_invite: id, p_accept: accept }))
-  if (accept) await agreeFamily(everything)
+  if (accept) await call(db().rpc('agree_family_ledger', { p_everything: false, p_bills: false }))
 }
 
 export async function stopFamily(): Promise<void> {
@@ -81,6 +85,24 @@ export async function sharePlans(on: boolean): Promise<void> {
   await call(db().rpc('set_family_plans', { p_on: on }))
 }
 
+/** Whether bills are shared on their own. Null while the database always shares them, or when they share with nobody. */
+export async function sharesBills(): Promise<boolean | null> {
+  const { data, error } = await db().rpc('my_family_bills')
+  if (error?.code === 'PGRST202') return null
+  if (error) throw mapSupabaseError(error)
+  return data as boolean | null
+}
+
+export async function shareBills(on: boolean): Promise<void> {
+  await call(db().rpc('set_family_bills', { p_on: on }))
+}
+
+/** Whether the person only sees what the other one shares. */
+export async function sharesNothing(): Promise<boolean> {
+  const [everything, bills, plans, shares] = await Promise.all([sharesEverything(), sharesBills(), sharesPlans(), listShares()])
+  return bills === false && !everything && !plans && shares.length === 0
+}
+
 /** What the other person has in Coming up and shares. Empty while the database cannot share it. */
 export async function listTheirPlans(): Promise<Planned[]> {
   const { data, error } = await db().rpc('family_plans')
@@ -122,7 +144,7 @@ export async function listPrivate(): Promise<Set<string> | null> {
   return new Set(found.flatMap((item) => item.keys))
 }
 
-/** Hides something from the other person, or shows it again. All repeats of an entry follow. */
+/** Hides something from the other person, or shows it again. Other repeats of an entry keep their own lock. */
 export async function setPrivate(key: string, on: boolean): Promise<void> {
   // An id is always 36 characters.
   const { error } = await db().from(PRIVATE[key.slice(0, -37) as keyof typeof PRIVATE]).update({ family_private: on }).eq('id', key.slice(-36)).select('id').single()

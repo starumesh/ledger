@@ -8,16 +8,17 @@ const expense = (id: string, extra = {}) => ({ id, name: 'Rent', notes: null, am
 const marksOf = (expenses: [string, boolean][]): RecurringMarks => ({ expenses: new Map(expenses), income: new Map() })
 
 describe('what waits to be confirmed', () => {
-  it('lists unpaid entries of the month, and older ones only in the current month', () => {
+  it('lists unpaid entries only in their own month, also once that has passed', () => {
     const rows = [expense('nov', { dueDate: '2026-11-05' }), expense('dec'), expense('jan', { dueDate: '2027-01-05' }), expense('paid', { amountPaid: '20000.00' }), expense('done')]
     const marks = marksOf([['nov', true], ['dec', true], ['jan', true], ['paid', true], ['done', false]])
-    const ids = (month: string) => waitingEntries(rows, [], marks, undefined, month, '2026-12-26').map((entry) => entry.id)
-    expect(ids('2026-12-01')).toEqual(['nov', 'dec'])
+    const ids = (month: string) => waitingEntries(rows, [], marks, undefined, month).map((entry) => entry.id)
+    expect(ids('2026-12-01')).toEqual(['dec'])
+    expect(ids('2026-11-01')).toEqual(['nov'])
     expect(ids('2027-01-01')).toEqual(['jan'])
   })
 
   it('points out an entry typed in by hand for the same money', () => {
-    const twin = (other: object, own: object = {}) => waitingEntries([expense('dec', own), expense('hand', { dueDate: '2026-12-03', ...other })], [], marksOf([['dec', true]]), undefined, '2026-12-01', '2026-12-26')[0].twin
+    const twin = (other: object, own: object = {}) => waitingEntries([expense('dec', own), expense('hand', { dueDate: '2026-12-03', ...other })], [], marksOf([['dec', true]]), undefined, '2026-12-01')[0].twin
     expect(twin({})).toEqual({ date: '2026-12-03', amount: '20000.00' })
     expect(twin({ amount: '300.00' })).toBe(null)
     expect(twin({ notes: 'Shop' }, { notes: 'Flat' })).toBe(null)

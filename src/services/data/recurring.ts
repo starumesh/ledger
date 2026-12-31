@@ -48,6 +48,7 @@ export async function listRecurring(): Promise<RecurringRule[] | null> {
     cardId: row.card_id,
     investmentId: row.investment_id,
     enabled: row.enabled,
+    startsPrivate: row.private_on ? row.family_private : undefined,
     emi: row.emi_left ? { left: String(row.emi_left), months: row.emi_months, since: localDay(row.created_at) } : null,
   }))
 }
@@ -112,6 +113,12 @@ export async function changeRecurring(rule: Pick<RecurringRule, 'id' | 'cadence'
     p_rule_id: rule.id, p_amount: rule.amount, p_day: rule.dayOfMonth, p_notes: rule.notes ?? '', p_account_id: rule.accountId, p_card_id: rule.cardId,
     p_end: rule.endDate, p_enabled: rule.enabled, p_today: todayIso(),
   }))
+}
+
+/** Whether new entries of it start private in Family. Those there are keep their own lock. */
+export async function startPrivate(id: string, on: boolean): Promise<void> {
+  const { error } = await db().from('recurring_rules').update({ family_private: on }).eq('id', id).select('id').single()
+  if (error) throw mapSupabaseError(error)
 }
 
 export async function removeRecurring(id: string): Promise<void> {

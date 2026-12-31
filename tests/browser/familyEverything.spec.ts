@@ -126,9 +126,10 @@ test('everything is shared unless it is private, and each pays from their own ac
   // Turned off, only what is chosen is shared, and bills.
   await settings(page)
   await openSection(page, 'Linked with')
-  await expect(page.getByRole('switch', { name: 'Main bank' })).toBeDisabled()
+  await expect(page.getByRole('checkbox', { name: 'Show balance: Main bank' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Main bank' })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Share everything' }).click()
-  await expect(page.getByRole('switch', { name: 'Main bank' })).toBeEnabled()
+  await expect(page.getByRole('switch', { name: 'Main bank' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Main bank' })).not.toBeChecked()
   await other.reload()
   await family(other).click()

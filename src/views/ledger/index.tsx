@@ -53,7 +53,7 @@ function workOut(month: string, data: LedgerData): Shown {
     month, data, billed,
     lines: buildLines(month, data, billed),
     deck: buildDeck(month, data, billed),
-    waiting: data.marks ? waitingEntries(data.expenses, data.income, data.marks, data.links, month, todayIso()) : [],
+    waiting: data.marks ? waitingEntries(data.expenses, data.income, data.marks, data.links, month) : [],
   }
 }
 
@@ -229,8 +229,6 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   const editWaiting = (waiting: WaitingEntry) => {
     const line = shown?.lines.find((item) => item.key === `${waiting.table}-${waiting.id}`)
     if (line) edit(line)
-    // An entry left from an earlier month is edited in that month.
-    else onMonth(`${waiting.date.slice(0, 7)}-01`)
   }
 
   const removeLine = async (line: Line) => {

@@ -7,7 +7,7 @@ import { accountType } from '../domain/accounts'
 import { withDigits } from '../domain/lastFour'
 import { withCardStatements } from '../domain/statements'
 import type { FamilyPerson } from '../domain/family'
-import { helpedWith, ownedName, theirWaiting, sharedCardMonth, spentBy, toneOf, type FamilyMonth, type SharedAccount, type SharedCard, type SharedLoan } from '../domain/familyLedger'
+import { helpedWith, ofMonth, ownedName, theirWaiting, sharedCardMonth, spentBy, toneOf, type FamilyMonth, type SharedAccount, type SharedCard, type SharedLoan } from '../domain/familyLedger'
 import { plannedDraft, readyToConfirm, type Planned } from '../domain/comingUp'
 import { emptyDraft } from '../domain/ledger'
 import { formatPaise, parsePaise } from '../domain/money'
@@ -31,15 +31,19 @@ import { useStatusChanges } from './ledger/statusChanges'
 
 type Money = (value: string) => string
 
+/** Who the person chose not to share back with, so that they are not asked again. */
+const NO_SHARE_BACK = 'ledger-no-share-back'
+
 /** What Family shares, said before anyone agrees to it. */
 export function FamilyRules({ name }: { name: string }) {
   return (
     <ul className="family-rules">
-      <li>With “Share everything” on, {name} sees all your entries from every month, your accounts, cards and loans, and your Coming up list.</li>
-      <li>With it off, {name} sees what you pick, and your bills from this month on. A bill is an expense that repeats, or one you add before it is paid.</li>
+      <li>With “Share everything” on, {name} sees all your entries from every month, your accounts, cards and loans, your Coming up list, and your savings pots with what each holds. You can switch off any pot in Settings.</li>
+      <li>{name} can note what they put towards a savings pot you share. It moves no money.</li>
+      <li>With it off, {name} sees only what is switched on in Settings, such as an account, or your bills from the month you linked. A bill is an expense that repeats, or one you add before it is paid.</li>
       <li>You can mark anything as private. {name} then does not see it.</li>
       <li>Either of you can pay or confirm what the other has waiting, but only from your own accounts and cards. It then moves to the ledger of whoever paid.</li>
-      <li>What you owe on a loan is never shown. A balance shows only if you turn that on.</li>
+      <li>What you owe on a loan is never shown. The balance of an account or card shows only if you turn that on.</li>
     </ul>
   )
 }
@@ -53,6 +57,8 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
   const [search, setSearch] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [agreeing, setAgreeing] = useState(false)
+  /** True while the person only sees what the other one shares, until they answer whether to share back. */
+  const [oneWay, setOneWay] = useState(false)
   const [everything, setEverything] = useState(true)
   /** What is being paid or confirmed, while the person says from which account. */
   const [asking, setAsking] = useState<{ item: Payable; waiting: boolean; usual: string | null } | null>(null)
@@ -127,6 +133,23 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
     return () => window.removeEventListener('keydown', onKey)
   }, [ready, entry, comingUp, asking])
 
+  const both = Boolean(shown?.shared.ledger)
+  useEffect(() => {
+    if (!both || localStorage.getItem(NO_SHARE_BACK) === partner.username) return
+    family.sharesNothing().then(setOneWay).catch((err) => console.error('Checking what is shared failed', err))
+  }, [both, partner.username])
+  const shareBack = async () => {
+    if (agreeing) return
+    setAgreeing(true)
+    try {
+      await family.shareEverything(true)
+      setOneWay(false)
+      await load()
+    } catch (err) {
+      setError(plainError(err))
+    }
+    setAgreeing(false)
+  }
   const agree = async () => {
     if (agreeing) return
     setAgreeing(true)
@@ -173,7 +196,8 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
   const content = () => {
     if (!shown) return !error && <LedgerSkeleton />
     const { shared, own } = shown
-    const { first, ledger } = shared
+    const { first } = shared
+    const ledger = shared.ledger && ofMonth(shared.ledger, shown.month)
     if (!ledger) {
       return shared.agreed ? (
         <div className="panel empty">
@@ -199,7 +223,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
     const mySpend = spentBy(ledger, true)
     const theirSpend = spentBy(ledger, false)
     const sharedWaiting = new Set(ledger.entries.filter((item) => item.mine && item.waiting && !item.private).map((item) => item.id))
-    const myWaiting = own.marks ? waitingEntries(own.expenses, own.income, own.marks, own.links, shown.month, todayIso()).filter((item) => sharedWaiting.has(item.id)) : []
+    const myWaiting = own.marks ? waitingEntries(own.expenses, own.income, own.marks, own.links, shown.month).filter((item) => sharedWaiting.has(item.id)) : []
     const waiting = [...myWaiting, ...theirWaiting(ledger)].sort((left, right) => left.date.localeCompare(right.date) || left.type.localeCompare(right.type))
     const byId = new Map(lines.flatMap((line) => line.family ? [[line.family.id, line] as const] : []))
     const about = new Map(waiting.flatMap((item): [string, InFamily][] => {
@@ -311,6 +335,16 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
         </div>
       </header>
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
+      {both && oneWay && (
+        <section className="panel family-share-back" aria-label="Share back">
+          <div><strong>Share back with {partner.name}?</strong><p>You see what {partner.name} shares. They see nothing of yours. “Everything” includes savings pots and what they hold, but not account balances or anything you mark private.</p></div>
+          <div className="row">
+            <Button disabled={agreeing} onClick={() => void shareBack()}>Share everything</Button>
+            <a className="btn ghost" href="#/settings/family">Choose items</a>
+            <button type="button" className="text-btn" onClick={() => { localStorage.setItem(NO_SHARE_BACK, partner.username); setOneWay(false) }}>Not now</button>
+          </div>
+        </section>
+      )}
       {content()}
       {ready && <button type="button" className="add-entry" aria-label="Add entry" title="Add entry (N)" onClick={newEntry}><Icon name="plus" size={26} /></button>}
       {notice && (

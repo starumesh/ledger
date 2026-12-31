@@ -32,6 +32,8 @@ export type RecurringRule = {
   cardId: string | null
   investmentId: string | null
   enabled: boolean
+  /** Whether new entries start private in Family. Missing until the database keeps it apart from the entries there are. */
+  startsPrivate?: boolean
   /** Set on a card EMI. src/domain/cardEmi.ts says what it means. */
   emi?: { left: string; months: number; since?: string } | null
 }
@@ -146,8 +148,8 @@ type Links = { expenses: Map<string, { investmentId: string }>; income: Map<stri
 
 const plain = (text: string | null | undefined) => (text ?? '').trim().toLowerCase()
 
-/** What waits to be confirmed in a month, oldest first. The current month also lists what is left from earlier ones. */
-export function waitingEntries(expenses: ExpenseLike[], income: IncomeLike[], marks: RecurringMarks, links: Links | undefined, month: string, today: string): WaitingEntry[] {
+/** What waits to be confirmed in a month, oldest first. What is not confirmed stays in its own month. */
+export function waitingEntries(expenses: ExpenseLike[], income: IncomeLike[], marks: RecurringMarks, links: Links | undefined, month: string): WaitingEntry[] {
   const all = [
     ...expenses.map((row) => ({
       id: row.id, table: 'expense' as const, type: row.name, notes: plain(row.notes) === plain(row.name) ? '' : (row.notes ?? '').trim(), amount: row.amount,
@@ -165,7 +167,7 @@ export function waitingEntries(expenses: ExpenseLike[], income: IncomeLike[], ma
   const monthKey = month.slice(0, 7)
   const typedIn = all.filter((entry) => entry.mark === undefined)
   return all
-    .filter((entry) => entry.mark && entry.open && (entry.date.startsWith(monthKey) || (monthKey === today.slice(0, 7) && entry.date < month)))
+    .filter((entry) => entry.mark && entry.open && entry.date.startsWith(monthKey))
     .sort((left, right) => left.date.localeCompare(right.date) || left.type.localeCompare(right.type))
     .map(({ mark: _mark, open: _open, ...entry }) => {
       const twin = typedIn.find((other) => other.table === entry.table && (plain(other.type) === plain(entry.type) || entry.cardId !== null) && other.date.slice(0, 7) === entry.date.slice(0, 7)

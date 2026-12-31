@@ -105,6 +105,11 @@ export function sharedCardBills(card: SharedCard, monthKey: string) {
   return cardBillsDue(purchases, payments, monthKey)
 }
 
+/** Without what still waits from earlier months, which the database adds to the current one. It stays in its own month. */
+export function ofMonth(ledger: FamilyLedger, month: string): FamilyLedger {
+  return { ...ledger, entries: ledger.entries.filter((entry) => !entry.waiting || (entry.onCard ? [entry.on] : [entry.on, entry.bill, entry.due]).some((day) => day && day >= month)) }
+}
+
 /** The other person's repeating entries that either of the two can confirm. One that is part paid is only a bill. */
 export function theirWaiting(ledger: Pick<FamilyLedger, 'entries' | 'helped'>): WaitingEntry[] {
   return ledger.entries

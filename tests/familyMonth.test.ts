@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addableDays } from '../src/domain/family'
-import { helpedWith, sharedCardMonth, spentBy, spentByType, theirWaiting, toneOf, type FamilyLedger, type SharedCard, type SharedEntry } from '../src/domain/familyLedger'
+import { helpedWith, ofMonth, sharedCardMonth, spentBy, spentByType, theirWaiting, toneOf, type FamilyLedger, type SharedCard, type SharedEntry } from '../src/domain/familyLedger'
 import { emptyDraft } from '../src/domain/ledger'
 import { familyLines } from '../src/views/ledger/familyLines'
 import { stillToPay, type Line } from '../src/views/ledger/lines'
@@ -87,6 +87,13 @@ describe('what the other person has waiting', () => {
 
   it('is listed by the day it falls due, or was put on the card', () => {
     expect(ids([entry({}), entry({ id: 'b', onCard: true }), entry({ id: 'c', kind: 'income', income: true, bill: null })])).toEqual([['a', 'expense', '2026-03-07'], ['b', 'expense', '2026-03-05'], ['c', 'income', '2026-03-07']])
+  })
+
+  it('stays in its own month, also when it is on a card whose bill comes later', () => {
+    const entries = [entry({}), entry({ id: 'card', onCard: true, due: '2026-04-07' }), entry({ id: 'late', due: '2026-04-02' }), entry({ id: 'paid', waiting: false })]
+    const left = (month: string) => ofMonth(ledger({ entries }), month).entries.map((item) => item.id)
+    expect(left('2026-03-01')).toEqual(['a', 'card', 'late', 'paid'])
+    expect(left('2026-04-01')).toEqual(['late', 'paid'])
   })
 
   it('leaves out one’s own, private ones, and what is paid', () => {

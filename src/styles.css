@@ -901,15 +901,30 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .family-invites article { padding: 12px 14px; background: var(--tint); border-radius: var(--radius-control); font-size: 14px; }
 .family-invites p { margin: 0 0 10px; color: var(--ink); }
 .family-invites .banner { margin: 0; }
-.family-invites .family-everything { margin: 0 0 10px; padding: 0; background: none; }
-.family-invite-rules { margin: 0 0 12px; }
-.family-invite-rules summary { color: var(--accent); font-weight: 600; cursor: pointer; }
-.family-invite-rules .family-rules { margin: 8px 0 0; color: var(--muted); }
+.family-invites .family-invite-from { margin-bottom: 4px; font-size: 15px; }
+.family-invite-from small { display: block; color: var(--muted); font-size: 13px; }
+.family-invites p:not(.family-invite-from) { color: var(--muted); }
+/* Beside each other where they fit, and the buttons below on a phone. */
+.family-share-back { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 16px; padding: 14px 18px; }
+.family-share-back > div:first-child { flex: 1 1 320px; }
+.family-share-back p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.family-share-back a.btn { text-decoration: none; }
+.family-share-back .row { align-items: center; margin: 0; }
+.family-how { margin: 14px 0 0; }
+.family-how summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+.family-how .family-rules { margin: 8px 0 0; color: var(--muted); }
 .family-settings > p { max-width: 720px; }
 .family-settings > form { align-items: flex-end; }
-.family-group { margin: 14px 0 0; padding: 0; border: 0; }
-.family-group legend { padding: 0; color: var(--muted); font-size: 14px; font-weight: 500; }
-.family-item { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.family-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 14px; margin: 0 0 14px; }
+.family-group { min-width: 0; margin: 0; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; }
+.family-item { display: flex; align-items: center; min-height: 44px; }
+.family-item + .family-item { border-top: 1px solid var(--line); }
+.family-name { flex: 1 1 0; min-width: 0; padding: 6px 12px 6px 0; overflow-wrap: anywhere; }
+.family-item .family-balance { flex: none; display: flex; justify-content: center; align-items: center; width: 96px; min-height: 43px; cursor: pointer; }
+.family-item .family-switch { flex: none; justify-content: flex-end; width: 52px; min-height: 43px; }
+.family-item.family-head { min-height: 38px; color: var(--muted); font-size: 13px; }
+.family-head .family-name { color: var(--ink); font-size: 14px; font-weight: 600; }
+.family-head .family-balance, .family-head .family-switch { min-height: 0; cursor: default; }
 .family-switch { display: flex; align-items: center; gap: 11px; min-height: 40px; cursor: pointer; }
 .family-switch span { overflow-wrap: anywhere; }
 .family-switch input { position: relative; width: 38px; height: 22px; flex: none; margin: 0; appearance: none; background: var(--muted); border-radius: 11px; cursor: pointer; transition: background .15s ease; }
@@ -926,16 +941,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .family-everything .family-switch span { font-weight: 600; }
 .family-everything p { margin: 0 0 0 49px; color: var(--muted); font-size: 14px; }
 .family-switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.family-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 2px 0 12px 49px; }
-.family-options .field { margin: 0; }
-.family-month > div { display: flex; gap: 6px; }
-.family-month select:first-child { min-width: 136px; }
-.family-balance { display: flex; flex: 1 0 100%; align-items: center; gap: 8px; min-height: 30px; font-size: 14.5px; }
 .family-balance input { accent-color: var(--accent); }
 .family-stop { margin-top: 18px; }
 @media (max-width: 720px) {
   .family-entries { padding: 0 16px; }
-  .family-options { display: grid; padding-left: 0; }
   .family-paid { gap: 10px 28px; padding: 16px 18px; }
   .family-paid dd { font-size: 21px; }
 }
