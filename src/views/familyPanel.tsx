@@ -33,9 +33,12 @@ export function InviteList({ invites, onAnswered }: { invites: FamilyInvite[]; o
       {error && <Banner tone="error">{error}</Banner>}
       {invites.map((invite) => (
         <article key={invite.id}>
-          <p><strong>{invite.name}</strong> (username {invite.username}) invites you to Family, one ledger for both of you. Nothing is shared until you accept. If you accept:</p>
-          <FamilyRules name={invite.name} />
+          <p><strong>{invite.name}</strong> (@{invite.username}) wants to share one ledger with you. Nothing is shared until you accept.</p>
           <EverythingChoice checked={everything} name={invite.name} onChange={setEverything} />
+          <details className="family-invite-rules">
+            <summary>What {invite.name} can see and do</summary>
+            <FamilyRules name={invite.name} />
+          </details>
           <div className="row">
             <Button disabled={busy} onClick={() => void answer(invite, true)}>Accept</Button>
             <Button tone="ghost" disabled={busy} onClick={() => void answer(invite, false)}>Decline</Button>

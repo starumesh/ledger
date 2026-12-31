@@ -75,7 +75,7 @@ export function ReminderBell({ reminders: listed, invites, people, onAnswered, m
           {waiting && <><h2>People</h2><p>{waiting}. <a className="text-btn" href="#/people" onClick={() => setOpen(false)}>Open People</a></p></>}
           {!off && <h2>Reminders</h2>}
           {off ? null : !reminders ? <p>Checking what is due…</p> : due === 0 ? <p>No card bills or EMIs are due in the next {REMINDER_DAYS} days.</p> : (
-            <ul>
+            <ul className="reminder-list">
               {reminders.map((item) => (
                 <li key={item.key}>
                   <span className="kind-icon"><Icon name={item.kind === 'card' ? 'card' : 'bank'} size={18} /></span>
