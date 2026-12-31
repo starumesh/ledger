@@ -890,8 +890,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .mobile-main .entered-by { margin-left: 4px; color: var(--ink); }
 .to-do li[class*="tone-"] { padding-left: 12px; box-shadow: inset 4px 0 var(--tone); }
 .to-do li .to-do-text .entered-by { flex: none; min-width: 0; color: var(--ink); overflow: visible; }
-.family-who { align-items: center; margin: 0 0 14px; }
-.family-who p { margin: 0 0 0 10px; color: var(--muted); font-size: 13.5px; }
 .balance-parts.is-family { grid-template-columns: repeat(3, auto); }
 .family-agree h2 { margin-top: 0; }
 .family-rules { max-width: 720px; margin: 0 0 14px; padding-left: 20px; }
@@ -988,8 +986,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .to-do li .to-do-act { grid-area: 2 / 3; display: flex; }
   .to-do li .to-do-text .entered-by { grid-area: 1 / 2; justify-self: end; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
   .to-do li[class*="tone-"] strong { margin-right: 74px; }
-  .family-who { flex-wrap: wrap; }
-  .family-who p { flex: 1 0 100%; margin: 0 4px 6px; }
   .to-do-main { min-height: 36px; }
   .to-do li .edit-icon { width: 36px; height: 36px; margin-right: -8px; }
   .to-do li .to-do-more { grid-column: 2 / -1; display: flex; justify-content: flex-end; gap: 22px; }

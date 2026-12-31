@@ -125,7 +125,8 @@ test('two people see one ledger, and who entered what', async ({ page, browser }
   await expect(entry(page, 'Internet')).toContainText('paid')
   for (const person of [page, other]) await person.getByRole('button', { name: 'This month' }).click()
 
-  await page.getByRole('group', { name: 'Whose entries' }).getByRole('button', { name: 'You' }).click()
-  await expect(entry(page, 'House rent')).toHaveCount(0)
-  await expect(entry(page, 'Own snacks')).toBeVisible()
+  // The colors speak for themselves: nothing explains them.
+  await expect(entry(page, 'House rent')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Whose entries' })).toHaveCount(0)
+  await expect(page.getByText('The color shows who entered it.')).toHaveCount(0)
 })
