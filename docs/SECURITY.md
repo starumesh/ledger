@@ -57,7 +57,7 @@ Family view is the only way one account sees anything of another's money, and it
 - `invite_family` gives the same answer whether the username exists, has not answered, or declined. One invite can be open at a time, with 10 a day at most, and each ends after 30 days.
 - An entry the other person adds to a shared account or card belongs to the owner and records who added it. `set_user_id` lets only these functions name another owner.
 - Either person can stop. That deletes both people's shares at once, and each keeps their own data.
-- Shared without being chosen: bills, from the month their owner agreed. Not shared: a bill marked private, an expense paid when it was added, investments, and accounts and cards that are not selected. `family_ledger` never names those.
+- Shared without being chosen: bills, from the month their owner agreed. Not shared: a bill marked private, an expense paid when it was added (until that payment is taken back, which the app says), investments, and accounts and cards that are not selected. `family_ledger` never names those.
 - Each person can change or remove only what they entered, apart from notes of what one paid for the other, which either can remove.
 
 `tests/family.test.ts` and `tests/familyLedger.test.ts` check these limits as two users.

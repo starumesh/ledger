@@ -59,8 +59,9 @@ drop trigger if exists rules_keep_private on public.recurring_rules;
 create trigger rules_keep_private after update of family_private on public.recurring_rules
 for each row when (new.family_private is distinct from old.family_private) execute function public.keep_bill_private();
 
--- An expense that was paid as it was added is not a bill. This is kept, so that undoing that payment and making it again does
--- not turn it into one. Both rows are then written in one transaction, which gives them the same time.
+-- An expense that was paid as it was added is not a bill. Both rows are then written in one transaction, which gives them the
+-- same time. Taking back everything that was paid leaves something still to pay, which is a bill. The app sets the mark again
+-- when the person undoes that.
 do $$
 begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'expenses' and column_name = 'paid_when_added') then
@@ -86,6 +87,21 @@ $fn$;
 drop trigger if exists expense_payments_when_added on public.expense_payments;
 create trigger expense_payments_when_added after insert on public.expense_payments
 for each row execute function public.note_paid_when_added();
+
+create or replace function public.note_nothing_paid()
+returns trigger
+language plpgsql
+set search_path = public
+as $fn$
+begin
+  update public.expenses e set paid_when_added = false
+  where e.id = old.expense_id and e.paid_when_added and not exists (select 1 from public.expense_payments p where p.expense_id = e.id);
+  return null;
+end;
+$fn$;
+drop trigger if exists expense_payments_taken_back on public.expense_payments;
+create trigger expense_payments_taken_back after delete on public.expense_payments
+for each row execute function public.note_nothing_paid();
 
 -- Same as the earlier definition, with the private mark.
 create or replace function public.save_expense(p_id uuid, p_new boolean, p_entry jsonb, p_paid_on date, p_account_id uuid)

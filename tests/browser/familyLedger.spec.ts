@@ -29,6 +29,19 @@ test('two people see one ledger, and who entered what', async ({ page, browser }
   await expect(other.getByText('Own snacks')).toHaveCount(0)
   await expect(other.getByText('Surprise')).toHaveCount(0)
 
+  // Taking back a payment that was made with the entry leaves a bill, which is shared. Undoing that hides it again.
+  await entry(page, 'Own snacks').getByRole('button', { name: /^Mark as not paid/ }).click()
+  await expect(page.getByText(/now counts as a bill/)).toBeVisible()
+  await other.reload()
+  await family(other).click()
+  await expect(entry(other, 'Own snacks')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(entry(page, 'Own snacks').getByRole('button', { name: /^Mark as not paid/ })).toBeVisible()
+  await other.reload()
+  await family(other).click()
+  await expect(rent).toBeVisible()
+  await expect(other.getByText('Own snacks')).toHaveCount(0)
+
   // Noting a payment settles it in Family only.
   await other.getByRole('button', { name: 'I paid House rent' }).click()
   await other.getByRole('dialog').getByRole('button', { name: 'Save' }).click()

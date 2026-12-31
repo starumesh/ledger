@@ -72,6 +72,22 @@ export async function isPrivateBill(id: string): Promise<boolean> {
   return Boolean(data?.family_private)
 }
 
+/** Whether an expense stays out of Family because it was paid as it was added, and not because it is private. */
+export async function isHiddenAsPaid(id: string): Promise<boolean> {
+  const { data, error } = await db().from('expenses').select('paid_when_added, family_private').eq('id', id).maybeSingle()
+  if (error) {
+    console.warn('Whether an expense was paid as it was added could not be read:', error)
+    return false
+  }
+  return Boolean(data?.paid_when_added && !data.family_private)
+}
+
+/** Puts that back, for a payment that was taken back by mistake. */
+export async function hideAsPaid(id: string): Promise<void> {
+  const { error } = await db().from('expenses').update({ paid_when_added: true }).eq('id', id)
+  if (error) throw mapSupabaseError(error)
+}
+
 export async function addFamilyEntry(share: string, entry: { income: boolean; type: string; note: string; amount: string; on: string }): Promise<void> {
   await call(db().rpc('add_family_entry', { p_share: share, p_income: entry.income, p_type: entry.type, p_note: entry.note, p_amount: entry.amount, p_on: entry.on }))
 }

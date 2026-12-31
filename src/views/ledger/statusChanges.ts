@@ -7,13 +7,17 @@ import { confirmDate, type WaitingEntry } from '../../domain/recurring'
 import { formatDate, monthLabel, todayIso } from '../../lib/format'
 import type { Account, CardRow } from '../../services/repository'
 import * as api from '../../services/repository'
+import { hideAsPaid, isHiddenAsPaid } from '../../services/family'
+import { isSharedBill } from '../../domain/ledger'
 import { statusStep } from './activity'
 import type { Notice } from './entrySheet'
 import type { Line } from './lines'
 import { ensureAccount } from './saveEntry'
 
 /** Marking entries paid, received or repaid from the list, and answering the recurring ones. Each can be undone. */
-export function useStatusChanges({ accounts, cards, notice, setNotice, setError, load }: {
+export function useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load }: {
+  /** The name of the person they share with in Family. */
+  partner?: string
   accounts: Account[]
   cards: CardRow[]
   notice: Notice | null
@@ -82,8 +86,17 @@ export function useStatusChanges({ accounts, cards, notice, setNotice, setError,
     void changeStatus(line.key, async () => {
       const before = await api.listRecordedPayments(kind, edit.id)
       if (!step.forward) {
+        const wasHidden = kind === 'expense' && Boolean(partner) && await isHiddenAsPaid(edit.id)
         await api.deleteRecordedPayments(kind, before.map((payment) => payment.id))
-        return { text: `${line.type} is no longer marked ${line.status}.`, undo: async () => { for (const payment of before) await record(payment) } }
+        const shows = wasHidden && isSharedBill(line.draft.type, line.draft.flow) ? ` It now counts as a bill, and ${partner} sees your bills in Family. To hide it, edit it and choose Keep private.` : ''
+        return {
+          text: `${line.type} is no longer marked ${line.status}.${shows}`,
+          undo: async () => {
+            // First, so that it is not left in Family if a payment fails.
+            if (wasHidden) await hideAsPaid(edit.id)
+            for (const payment of before) await record(payment)
+          },
+        }
       }
       const left = parsePaise(line.amount) - before.reduce((sum, payment) => sum + parsePaise(payment.amount), 0n)
       if (left <= 0n) return null

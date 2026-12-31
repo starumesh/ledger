@@ -87,7 +87,7 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
 
   const accounts = shown?.own.accounts ?? []
   const cards = shown?.own.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo } = useStatusChanges({ accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo } = useStatusChanges({ partner: partner.name, accounts, cards, notice, setNotice, setError, load })
 
   const openEntry = (start: EntryStart, line?: Line) => setEntry({ ...start, line, key: timesOpened.current += 1 })
   const newEntry = () => openEntry({ draft: emptyDraft('Expense', todayIso()), editing: null })

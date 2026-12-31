@@ -95,11 +95,30 @@ describe('what is shared', () => {
     for (const hidden of [own.secret, own.bank, own.card]) expect(JSON.stringify(paid)).not.toContain(hidden)
   })
 
-  it('does not turn into a bill when the payment made with it is undone and made again', async () => {
+  it('is also what was marked paid by mistake as it was added, once that is taken back', async () => {
+    const rent = await spend(asha, 'Rent', 700, '2026-02-05', { paid: own.secret })
+    expect(await types(ravi)).toEqual([])
+    await as(asha, 'delete from expense_payments where expense_id = $1', [rent])
+    expect((await ledger(ravi)).entries).toMatchObject([{ type: 'Rent', amount: '700.00', paid: '0.00' }])
+    // Like any bill, it stays once it is paid.
+    await as(asha, `select record_expense_payment($1, 700, '2026-02-06', $2)`, [rent, own.secret])
+    expect((await ledger(ravi)).entries).toMatchObject([{ type: 'Rent', paid: '700.00' }])
+    // Marked private, it goes.
+    await as(asha, 'update expenses set family_private = true where id = $1', [rent])
+    expect(await types(ravi)).toEqual([])
+  })
+
+  it('is not what was taken back by mistake, once that is undone', async () => {
     const lunch = await spend(asha, 'SECRET lunch', 50, '2026-02-05', { paid: own.secret })
     await as(asha, 'delete from expense_payments where expense_id = $1', [lunch])
+    await as(asha, 'update expenses set paid_when_added = true where id = $1', [lunch])
+    await as(asha, `select record_expense_payment($1, 50, '2026-02-05', $2)`, [lunch, own.secret])
     expect(await types(ravi)).toEqual([])
-    await as(asha, `select record_expense_payment($1, 50, '2026-02-06', $2)`, [lunch, own.secret])
+    // Nor when only a part of what was paid is taken back.
+    await as(asha, 'delete from expense_payments where expense_id = $1', [lunch])
+    await as(asha, 'update expenses set paid_when_added = true where id = $1', [lunch])
+    for (const day of ['05', '06']) await as(asha, `select record_expense_payment($1, 20, $2, $3)`, [lunch, `2026-02-${day}`, own.secret])
+    await as(asha, `delete from expense_payments where expense_id = $1 and payment_date = '2026-02-06'`, [lunch])
     expect(await types(ravi)).toEqual([])
   })
 
