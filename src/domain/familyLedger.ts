@@ -1,6 +1,5 @@
 import { cardBillsDue, type CardPayment, type CardPurchase } from './cardPurchase'
 import type { AccountKind } from './accounts'
-import { withDigits } from './lastFour'
 import { cardMonth, type CardMonth } from './monthCards'
 import { formatPaise, parsePaise } from './money'
 import type { WaitingEntry } from './recurring'
@@ -36,7 +35,7 @@ export type SharedEntry = {
 /** What one of the two noted as paid towards the other's bill or EMI. */
 export type Helped = { id: string; byMe: boolean; expense: string | null; loan: string | null; type: string; note: string; amount: string; on: string }
 
-type Shared = { share: string; mine: boolean; name: string; lastFour: string | null }
+type Shared = { share: string; mine: boolean; /** The id of the caller's own. Missing until the database gives it. */ own?: string | null; name: string }
 export type SharedAccount = Shared & { kind: AccountKind; open: boolean; /** Null when it is not shared. */ balance: string | null; spent: string; received: string }
 export type SharedCard = Shared & {
   bank: string
@@ -87,7 +86,7 @@ export function helpedWith(entry: Pick<SharedEntry, 'id' | 'kind' | 'item'>, hel
 }
 
 /** What something is called, with whose it is when that is the other person. */
-export const ownedName = (item: Shared, partner: string): string => item.mine ? withDigits(item) : `${partner}’s ${withDigits(item)}`
+export const ownedName = (item: Shared, partner: string): string => item.mine ? item.name : `${partner}’s ${item.name}`
 
 function cardParts(card: SharedCard): { purchases: CardPurchase[]; payments: CardPayment[] } {
   const purchases = card.purchases.map((purchase): CardPurchase => ({ ...purchase, cardId: card.share, paymentMethod: 'credit_card', status: '' }))
@@ -103,6 +102,11 @@ export function sharedCardMonth(card: SharedCard, monthKey: string, today: strin
 export function sharedCardBills(card: SharedCard, monthKey: string) {
   const { purchases, payments } = cardParts(card)
   return cardBillsDue(purchases, payments, monthKey)
+}
+
+/** Without what still waits from earlier months, which the database adds to the current one. It stays in its own month. */
+export function ofMonth(ledger: FamilyLedger, month: string): FamilyLedger {
+  return { ...ledger, entries: ledger.entries.filter((entry) => !entry.waiting || (entry.onCard ? [entry.on] : [entry.on, entry.bill, entry.due]).some((day) => day && day >= month)) }
 }
 
 /** The other person's repeating entries that either of the two can confirm. One that is part paid is only a bill. */

@@ -80,7 +80,7 @@ test('Family shows no loan balance and has no Settings', async ({ page, browser 
   await openSection(page, 'Linked with')
   await page.getByRole('switch', { name: 'Bike loan' }).click()
   await expect(page.getByRole('switch', { name: 'Bike loan' })).toBeChecked()
-  await expect(page.locator('.family-balance')).toHaveCount(0)
+  await expect(page.locator('.family-group').filter({ hasText: 'Bike loan' }).locator('.family-balance')).toHaveCount(0)
 
   await goTo(other, 'Ledger')
   for (const person of [page, other]) {

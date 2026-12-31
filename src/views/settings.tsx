@@ -274,7 +274,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
         ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
         </div>
       </details>
-      {rules && <RecurringPanel rules={rules} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
+      {rules && <RecurringPanel rules={rules} partner={family?.partner?.name} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
       {family && <FamilyPanel status={family} accounts={accounts} cards={cards} loans={loans} onStatus={onFamily} onError={setError} onInfo={setInfo} />}
       <details className="panel settings-card settings-disclosure" id="settings-directory">
         <summary><SectionIcon name="card" /><span><strong>Credit cards, people / vendors & loans</strong><small>{count(cards.length, 'credit card', 'credit cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>

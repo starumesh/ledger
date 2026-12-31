@@ -37,7 +37,7 @@ export function useNewDay(onNewDay: () => void) {
  * The bell in the top bar. Its number is how many payments and invites need attention, and its list opens on a tap.
  * An invite, or someone waiting for whoever runs this ledger, still shows when payment reminders are off.
  */
-export function ReminderBell({ reminders: listed, invites, people, onAnswered, money, onPay }: { reminders: Reminders | null; invites: FamilyInvite[]; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onAnswered: () => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
+export function ReminderBell({ reminders: listed, invites, people, onAnswered, money, onPay }: { reminders: Reminders | null; invites: FamilyInvite[]; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onAnswered: (accepted: boolean) => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
   const [open, setOpen] = useState(false)
   const area = useRef<HTMLDivElement>(null)
   const bell = useRef<HTMLButtonElement>(null)

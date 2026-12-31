@@ -33,6 +33,12 @@ describe('how much of a limit was used', () => {
     expect(cardLimit({ card, ...now, today: '2026-12-19' }).available?.left).toBe(9500000n)
   })
 
+  it('counts what the bank holds the limit for, though it is on no bill yet', () => {
+    const now = { purchases: [], held: [dec, { ...dec, id: 'x', cardId: 'c2' }], payments: [] }
+    expect(health(now)).toMatchObject({ used: 4500000n, owed: 0n, payment: 'none' })
+    expect(cardLimit({ card, ...now, uploads: [], monthKey: '2026-12', today: '2026-12-26' }).available?.left).toBe(5500000n)
+  })
+
   it('leaves other cards out', () => {
     expect(health({ purchases: [dec, { ...dec, id: 'x', cardId: 'c2' }] }).used).toBe(4500000n)
   })

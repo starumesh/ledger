@@ -87,6 +87,7 @@ A card's bill for a month is the amount in `statement_uploads.amount_due`, or th
 - `entered_amount` and `entered_at` are what was entered, and when. The trigger `card_purchase_on_outstanding` adds a purchase to `amount_due` when it was added after that and before the bill date. Changing or deleting that purchase changes the bill, also later. Purchases added from the bill date on do not.
 - An outstanding amount counts as owed from the day it was entered, before its bill date.
 - A payment counts only towards bills dated on or before the payment.
+- A purchase that waits to be confirmed (`to_confirm`, with a rule) is on no bill, and does not raise an entered amount until it is confirmed. `month_report` and `coming_up_outlook` ask the same functions with `p_planned`, which counts it. `projection.cardToConfirm` is that part of `cardDues`.
 
 ## Card EMIs
 
@@ -96,7 +97,7 @@ A card EMI is a rule in `recurring_rules` with a card, an end date, `emi_left` a
 
 The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule adds its entries through the end of next month, and never after its `end_date`.
 
-- An added entry has `to_confirm` set. It is an ordinary unpaid expense or expected income, so it counts once in projected closing before and after it is confirmed.
+- An added entry has `to_confirm` set. It is an ordinary unpaid expense or expected income, so it counts once in projected closing before and after it is confirmed. A card purchase joins its card bill only when it is confirmed.
 - Confirming a cash entry records its payment, and confirming income marks it received. A card purchase has no payment of its own, so confirming it only clears `to_confirm`.
 - `added_through` remembers how far a rule has got. An entry that is deleted, or skipped, is not added again.
 - An entry already typed in for the same thing in the same month becomes the rule's own instead of a second one being added. A looser match is pointed out on the screen.
@@ -150,9 +151,10 @@ A pot tracks progress towards a goal by tagging money and investments the person
 Two people can link and share chosen items. It needs the recurring entries and savings pots migrations first.
 
 - `family_links` holds invites and the one accepted link between two people.
-- `family_shares` has a row for each shared account, card, loan and savings pot. An account, card or loan is shared whole. A pot also has view or add, and its first and last shared month. `show_balance` is separate. What is owed on a loan is never shared, and a check refuses it.
+- `family_shares` has a row for each shared account, card, loan and savings pot. An account, card or loan is shared whole. So is a pot, but one shared by an earlier version of the app can still be view only or have a first and last shared month, until it is switched off and on. `show_balance` is separate. What is owed on a loan is never shared, and a check refuses it.
 - `family_links.inviter_agreed_on` and `invitee_agreed_on` hold the month each person agreed to share one ledger. Until both are set, `family_ledger` gives out nothing.
-- `family_links.inviter_shares_all` and `invitee_shares_all` say who shares everything. Each account, card and loan then has a row in `family_shares` with `by_switch`, and those rows go when it is turned off.
+- `family_links.inviter_shares_all` and `invitee_shares_all` say who shares everything. Each account, card and loan then has a row in `family_shares` with `by_switch`, and those rows go when it is turned off. `inviter_shares_pots` and `invitee_shares_pots` say whether that includes savings pots, which it does for everyone who chose it since `20270111090000_family_pots.sql`.
+- `family_links.inviter_shares_bills` and `invitee_shares_bills` say who shares their bills without sharing everything. Accepting an invite starts with it off.
 - `family_confirms` holds what someone paid or confirmed from their own account when it was the other person's, or was set up with another account, with what it was before, so that it can be put back. `shared_with` is who saw it then, and only they go on seeing it.
 - `family_links.inviter_shares_plans` and `invitee_shares_plans` share Coming up on its own. `family_plans()` returns what the other person shares of it.
 - `family_payments` holds what one person put towards the other's bill, EMI or pot. These are notes: they change neither ledger, and count only in Family. New ones are only for pots.
@@ -160,7 +162,7 @@ Two people can link and share chosen items. It needs the recurring entries and s
 - `confirmed_by` on `expenses` and `income_entries` is no longer set. Earlier it was the other person, when they confirmed an entry in its owner's ledger.
 - `family_goals(p_month)` returns the shared savings pots. It takes them from the older `family_view`, which clients can no longer call.
 
-A bill is an expense that repeats, or that was added before it was paid, and is not an investment. `expenses.paid_when_added` marks one that was paid as it was added. Taking back everything paid clears the mark, so what is then still to pay is a bill. Bills are shared from the month their owner agreed. `family_private` on `expenses`, `income_entries`, `receivables`, `account_transfers`, `card_statement_payments`, `planned_expenses`, `loans` and `recurring_rules` keeps it out, and triggers keep all its repeats the same.
+A bill is an expense that repeats, or that was added before it was paid, and is not an investment. `expenses.paid_when_added` marks one that was paid as it was added. Taking back everything paid clears the mark, so what is then still to pay is a bill. Bills are shared from the month their owner agreed. `family_private` on `expenses`, `income_entries`, `receivables`, `account_transfers`, `card_statement_payments`, `planned_expenses`, `loans` keeps it out. Each repeat of an entry has its own. On `recurring_rules` it says whether new entries start private, and `private_on` keeps the days of private ones that are cleared to be added again.
 
 The access rules are in `SECURITY.md`.
 

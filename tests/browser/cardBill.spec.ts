@@ -54,9 +54,15 @@ test('a card bill is typed on the card, edited and undone', async ({ page }) => 
   await expect(bill).toContainText('Entered by you')
   await page.getByRole('button', { name: 'Add entry', exact: true }).click()
   const add = page.getByRole('dialog', { name: 'Add entry' })
+  // What is bought on the 1st is still on this month's bill, so on that day the entry is dated the 2nd.
+  const afterBillDay = async () => {
+    const date = add.getByLabel('Date', { exact: true })
+    await date.fill((await date.inputValue()).replace(/-01$/, '-02'))
+  }
   await add.getByLabel('Entry type').fill('Card expense')
   await add.getByLabel('Amount').fill('30000')
   await add.locator('.entry-field-card select').selectOption({ index: 1 })
+  await afterBillDay()
   await add.getByRole('button', { name: 'Add entry' }).click()
   await expect(add).toBeHidden()
   await expect(due).toHaveText('₹19,000.00')
@@ -78,6 +84,7 @@ test('a card bill is typed on the card, edited and undone', async ({ page }) => 
     await add.getByLabel('Entry type').fill('Card expense')
     await add.getByLabel('Amount').fill(amount)
     await add.locator('.entry-field-card select').selectOption({ index: 1 })
+    await afterBillDay()
     await add.getByRole('button', { name: 'Add entry' }).click()
     await expect(add).toBeHidden()
   }

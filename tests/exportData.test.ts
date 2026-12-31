@@ -43,6 +43,16 @@ describe('export rows', () => {
     ])
   })
 
+  it('keeps a card purchase that waits to be confirmed off its bill', () => {
+    const buy = (id: string) => expense({ id, name: 'Card expense', accountId: null, cardId: 'c1', amount: '100.00', paymentMethod: 'credit_card', purchaseDate: '2026-12-02', billingDate: '2026-12-10', dueDate: '2026-12-28' })
+    const rows = exportRows(source({
+      expenses: [buy('waits'), buy('done')], waiting: new Set(['waits']),
+      uploads: [{ kind: 'card', id: 'u', cardId: 'c1', month: '2026-12-01', statementDate: '2026-12-10', dueDate: '2026-12-28', amountDue: '150.00', outstanding: null, updatedAt: '' }],
+      statements: [{ id: 's1', cardId: 'c1', statementDate: '2026-12-12', dueDate: '2026-12-12' }], cardPayments: [{ statementId: 's1', accountId: 'a1', amount: '150', paymentDate: '2026-12-12' }],
+    }), ALL, TODAY)
+    expect(rows.map((row) => [row.Type, row.Amount, row['Amount settled'], row.Status])).toEqual(expect.arrayContaining([['Card expense', '100.00', '0.00', 'to confirm'], ['Card expense', '100.00', '100.00', 'paid'], ['Card statement, not itemised', '50.00', '50.00', 'paid']]))
+  })
+
   it('includes both ends of the period and nothing outside it', () => {
     const dates = ['2026-11-30', '2026-12-01', '2026-12-31', '2027-01-01']
     const rows = exportRows(source({ expenses: dates.map((date) => expense({ id: date, billingDate: date })) }), exportRange('this-month', TODAY), TODAY)

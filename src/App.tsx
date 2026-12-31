@@ -207,6 +207,13 @@ function SignedApp() {
     // Someone else may have signed in while this was on its way.
     if (asked === userId.current) setFamily(next)
   }
+  /** Accepting an invite under the bell opens the ledger of both. */
+  const answered = async (accepted: boolean) => {
+    await checkFamily()
+    if (!accepted) return
+    setShown('family')
+    go('ledger')
+  }
   const checkPeople = async () => {
     const asked = userId.current
     if (!asked) return
@@ -283,7 +290,7 @@ function SignedApp() {
             })}
           </nav>
           <div className="topbar-tools">
-            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={checkFamily} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
+            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={answered} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
             <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
             {family?.partner && view !== 'settings' && view !== 'people' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => changeScreen(() => setShown(on ? 'family' : 'mine'), on)} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}

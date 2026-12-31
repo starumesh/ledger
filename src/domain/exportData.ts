@@ -12,6 +12,8 @@ export type ExportRow = Record<(typeof EXPORT_COLUMNS)[number], string>
 
 export type ExportSource = {
   expenses: ExpenseRow[]
+  /** The ids of those that wait to be confirmed. They are on no card bill yet. */
+  waiting?: Set<string>
   income: IncomeRow[]
   installments: InstallmentRow[]
   receivables: ReceivableRow[]
@@ -50,7 +52,9 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
   const cardName = (id: string | null | undefined) => source.cards.find((card) => card.id === id)?.name ?? ''
   const row = (values: Partial<ExportRow>): ExportRow => ({ ...Object.fromEntries(EXPORT_COLUMNS.map((column) => [column, ''])) as ExportRow, ...values })
   const statementOf = new Map(source.statements.map((statement) => [statement.id, statement]))
-  const purchases = withCardStatements(source.expenses, source.uploads)
+  const confirmed = source.expenses.filter((expense) => !source.waiting?.has(expense.id))
+  const purchases = withCardStatements(confirmed, source.uploads)
+  const counted = new Map(purchases.map((purchase) => [purchase.id, purchase]))
   const balances = cardPurchaseBalances(purchases, source.cardPayments.flatMap((payment) => {
     const cardId = statementOf.get(payment.statementId)?.cardId
     return cardId ? [{ cardId, amount: payment.amount, paymentDate: payment.paymentDate }] : []
@@ -58,7 +62,7 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
   const paid = paidPurchases(purchases, balances, source.uploads)
   const rows: ExportRow[] = []
 
-  for (const [index, expense] of source.expenses.entries()) {
+  for (const expense of source.expenses) {
     const card = expense.paymentMethod === 'credit_card'
     const owed = balances.get(expense.id)
     rows.push(row({
@@ -66,9 +70,9 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
       Type: card ? 'Card expense' : expense.name,
       Money: card ? 'On card' : 'Out',
       Amount: expense.amount,
-      'Amount settled': owed === undefined ? expense.amountPaid : formatPaise(parsePaise(purchases[index].amount) - owed),
+      'Amount settled': owed === undefined ? expense.amountPaid : formatPaise(parsePaise(counted.get(expense.id)!.amount) - owed),
       'Settled on': expense.paymentDate ?? '',
-      Status: card && paid(expense) ? 'paid' : expense.status,
+      Status: card && source.waiting?.has(expense.id) ? 'to confirm' : card && paid(expense) ? 'paid' : expense.status,
       Category: expense.categoryName,
       'Person / Vendor': expense.personName ?? '',
       Account: card ? '' : accountName(expense.accountId),
@@ -79,7 +83,7 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
     }))
   }
   // What an uploaded statement shows beyond the entries, so that the file adds up to the same totals as the ledger.
-  for (const purchase of purchases.slice(source.expenses.length)) {
+  for (const purchase of purchases.slice(confirmed.length)) {
     const owed = balances.get(purchase.id) ?? 0n
     rows.push(row({
       Date: purchase.billingDate,
@@ -96,7 +100,7 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
   // Entries can add up to more than the amount entered for their bill. Only that amount counts.
   for (const bill of source.uploads) {
     if (bill.kind !== 'card') continue
-    const extra = billedInMonth(source.expenses, bill.cardId, bill.month.slice(0, 7)) - parsePaise(bill.amountDue)
+    const extra = billedInMonth(confirmed, bill.cardId, bill.month.slice(0, 7)) - parsePaise(bill.amountDue)
     if (extra <= 0n) continue
     const open = purchases.some((purchase) => purchase.cardId === bill.cardId && purchase.dueDate === bill.dueDate && (balances.get(purchase.id) ?? 0n) > 0n)
     rows.push(row({

@@ -13,6 +13,8 @@ import { RepeatsField, ScheduleFields } from './scheduleFields'
 import { Pencil, SectionIcon, Trash } from './settings'
 
 type Shared = {
+  /** Who the person shares with in Family, if anyone. */
+  partner?: string
   accounts: Account[]
   cards: CardRow[]
   /** Whether entries can also repeat every 3, 6 or 12 months. */
@@ -44,7 +46,7 @@ export function SourceSelect({ value, accounts, cards, label, empty = 'Choose', 
 const LATER = 'Choose when confirming'
 
 /** Things that repeat, each with its own form to change, pause or stop it. */
-export function RuleCards({ rules, holdings = [], withHolding = false, accounts, cards, canChoose, money, onChanged, onError, onInfo }: Shared & {
+export function RuleCards({ rules, holdings = [], withHolding = false, accounts, cards, canChoose, partner, money, onChanged, onError, onInfo }: Shared & {
   rules: RecurringRule[]
   holdings?: Investment[]
   /** Lets the person choose the investment the money goes to. */
@@ -77,7 +79,12 @@ export function RuleCards({ rules, holdings = [], withHolding = false, accounts,
     if (problem) return onError(problem)
     const schedule = changedSchedule(rule, changed, todayIso())
     if (rule.endDate && schedule.next && rule.endDate < schedule.next) return onError('Choose an end date after the next payment.')
-    void run(() => api.changeRecurring({ ...rule, ...schedule, amount }), 'Changes saved.')
+    const before = rules.find((item) => item.id === rule.id)?.startsPrivate
+    void run(async () => {
+      // First, because saving the rest adds what waits again.
+      if (rule.startsPrivate !== undefined && rule.startsPrivate !== before) await api.startPrivate(rule.id, rule.startsPrivate)
+      await api.changeRecurring({ ...rule, ...schedule, amount })
+    }, 'Changes saved.')
   }
 
   return (
@@ -100,12 +107,13 @@ export function RuleCards({ rules, holdings = [], withHolding = false, accounts,
                 <Field label="End date (optional)"><input type="date" value={draft.endDate ?? ''} onChange={(event) => set({ endDate: event.target.value || null })} /></Field>
                 <Field label={isSubscription(rule) ? 'Name' : 'What’s this for? (optional)'}><input value={draft.notes ?? ''} onChange={(event) => set({ notes: event.target.value })} /></Field>
                 <label className="settings-option settings-account-enabled"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} /><span>Add this {everyLabel(draft.schedule.cadence).toLowerCase()}. Untick to pause it.</span></label>
+                {draft.startsPrivate !== undefined && (partner || rule.startsPrivate) && <label className="settings-option settings-account-enabled"><input type="checkbox" checked={draft.startsPrivate} onChange={(event) => set({ startsPrivate: event.target.checked })} /><span>Keep new ones private {partner ? `from ${partner}` : 'in Family'}. Each entry has its own lock on the Ledger screen.</span></label>}
                 <p className="hint settings-account-enabled">Nothing is added after the end date. Changes apply from today on. Entries you have confirmed stay as they are.</p>
                 <div className="settings-account-actions"><Button type="button" tone="ghost" onClick={() => setDraft(null)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button></div>
               </form>
             ) : <>
               <span className="kind-icon"><Icon name={rule.kind === 'income' ? 'income' : kindIcon(rule.name)} size={18} /></span>
-              <div><strong>{name}</strong><span>{[!rule.enabled ? 'Paused' : hasEnded(rule, todayIso()) ? `Ended ${formatDate(rule.endDate!)}` : repeatsOn(rule), holding !== name && holding, place ?? 'Account chosen each time', rule.enabled && !hasEnded(rule, todayIso()) && rule.endDate && `until ${formatDate(rule.endDate)}`].filter(Boolean).join(' · ')}</span></div>
+              <div><strong>{name}</strong><span>{[!rule.enabled ? 'Paused' : hasEnded(rule, todayIso()) ? `Ended ${formatDate(rule.endDate!)}` : repeatsOn(rule), holding !== name && holding, place ?? 'Account chosen each time', rule.enabled && !hasEnded(rule, todayIso()) && rule.endDate && `until ${formatDate(rule.endDate)}`, rule.startsPrivate && 'New ones are private'].filter(Boolean).join(' · ')}</span></div>
               <b>{rule.kind === 'income' ? '+' : ''}{money(rule.amount)}</b>
               <Pencil label={`Edit ${name}`} onClick={() => setDraft({ ...rule, schedule: startSchedule(rule, todayIso()) })} />
               <Trash label={`Stop ${name}`} confirm={confirm === rule.id} onAsk={() => setConfirm(rule.id)} onConfirm={() => void run(() => api.removeRecurring(rule.id), `${name} will no longer repeat. Confirmed entries were kept.`)} />

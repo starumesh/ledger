@@ -176,7 +176,7 @@ beforeAll(async () => {
   `)
   for (const name of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   // A file that runs again puts back older functions, so the later ones that change them run again too.
-  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
+  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql', '20270111090000_family_pots.sql', '20270112090000_private_one_entry.sql', '20270113090000_confirmed_card_bills.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   await db.exec(`insert into auth.users values ('${asha}', 'a@x.y', '{"username":"asha"}'), ('${ravi}', 'r@x.y', '{"username":"ravi"}'); update account_approvals set approved = true;`)
   await fill(asha, SEED)
   await fill(ravi, SEED + 1)
@@ -193,7 +193,7 @@ async function ledger(month: string) {
     report: data.report,
     lines: buildLines(month, data, billed),
     deck: buildDeck(month, data, billed),
-    waiting: waitingEntries(data.expenses, data.income, data.marks!, data.links, month, today),
+    waiting: waitingEntries(data.expenses, data.income, data.marks!, data.links, month),
     health: data.cards.map((card) => cardHealth({ card, purchases: billed, payments: data.cardPayments, uploads: data.uploads ?? [], monthKey: month.slice(0, 7), today })),
     // What the sheet for uploading a statement compares it with, for any month.
     sheet: months.map((key) => [
@@ -211,11 +211,13 @@ describe('one request for each screen', () => {
     for (let months = -21; months <= 4; months += 1) {
       const [next, before] = await bothWays(() => ledger(monthStart(months)))
       for (const part of Object.keys(before) as (keyof typeof before)[]) expect(next[part], `${part}, ${monthStart(months)}`).toEqual(before[part])
+      // What is not confirmed stays in its own month.
+      expect(before.waiting.filter((entry) => entry.date.slice(0, 7) !== monthStart(months).slice(0, 7))).toEqual([])
     }
-    const { lines, waiting, deck } = await ledger(monthStart(0))
+    const last = (await ledger(monthStart(-1))).waiting
+    expect(last.some((entry) => entry.twin)).toBe(true)
+    const { lines, deck } = await ledger(monthStart(0))
     expect(lines.length).toBeGreaterThan(8)
-    expect(waiting.some((entry) => entry.date < monthStart(0))).toBe(true)
-    expect(waiting.some((entry) => entry.twin)).toBe(true)
     expect(deck).toHaveLength(5)
     expect(new Set(lines.map((line) => line.who))).toEqual(new Set(['Card ••4320', 'Card ••4321', 'HDFC ••0042', 'Cash', 'Old', 'Car loan ••7788', 'HDFC ••0042 to Old']))
   }, 60000)

@@ -61,7 +61,7 @@ export function cardLimit(input: Omit<Parameters<typeof cardHealth>[0], 'card'> 
   const { card, monthKey, today } = input
   const on = balanceDate(monthKey, today)
   const onEmis = emisOn(input.emis ?? [], card.id, monthKey, on).reduce((sum, emi) => sum + leftAfter(emi, on), 0n)
-  const purchases = input.purchases.filter((expense) => expense.paymentMethod === 'credit_card' && expense.cardId === card.id && purchaseDateOf(expense) <= on)
+  const purchases = (input.held ?? input.purchases).filter((expense) => expense.paymentMethod === 'credit_card' && expense.cardId === card.id && purchaseDateOf(expense) <= on)
   const payments = input.payments.filter((payment) => payment.cardId === card.id && payment.paymentDate <= on)
   let used = [...cardPurchaseBalances(purchases, payments).values()].reduce((sum, owed) => sum + owed, onEmis)
   const stated = bankTotal(input.uploads, card.id, monthKey)
@@ -86,6 +86,8 @@ export function cardHealth(input: {
   payments: CardPayment[]
   uploads: StatementUpload[]
   emis?: CardEmi[]
+  /** The purchases that take up the limit, when that is more than what is billed. */
+  held?: CardPurchase[]
   monthKey: string
   today: string
 }): CardHealth {
@@ -98,7 +100,7 @@ export function cardHealth(input: {
 
   const billDate = upload?.statementDate ?? month.billDate
   const usedOn = billDate < today ? billDate : today
-  const balances = cardPurchaseBalances(purchases.filter((expense) => purchaseDateOf(expense) <= usedOn), payments.filter((payment) => payment.paymentDate <= usedOn))
+  const balances = cardPurchaseBalances((input.held ?? purchases).filter((expense) => expense.paymentMethod === 'credit_card' && expense.cardId === card.id && purchaseDateOf(expense) <= usedOn), payments.filter((payment) => payment.paymentDate <= usedOn))
   let onEmis = emisOn(input.emis ?? [], card.id, monthKey, usedOn).reduce((sum, emi) => sum + leftAfter(emi, usedOn), 0n)
   let used = [...balances.values()].reduce((sum, owed) => sum + owed, onEmis)
   // The bank's own total covers what was never entered here, such as purchases turned into EMIs.

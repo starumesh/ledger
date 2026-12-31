@@ -33,6 +33,8 @@ export type Report = {
     emis: string
     lateEmis: string
     cardDues: string
+    /** The part of cardDues that waits to be confirmed, which no card bill shows yet. Missing on an older database. */
+    cardToConfirm?: string
     lateCard: string
     lending: string
     repayments: string

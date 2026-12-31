@@ -82,11 +82,11 @@ export async function addEntry(page: Page, fields: { type: string; amount: strin
   await expect(sheet).toBeHidden()
 }
 
-/** Links two people in Family. `page` ends on Settings, and `other` too. */
+/** Links two people in Family. `page` ends on Settings, and `other` too. Both share everything, or only their bills. */
 export async function linkFamily(page: Page, other: Page, theirs: string, everything = false): Promise<void> {
   const settings = (who: Page) => who.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
   await settings(page)
-  await openSection(page, 'Share one ledger with one other person')
+  await openSection(page, 'Share your ledger with one other person')
   await page.getByLabel('Their username').fill(theirs)
   await page.getByRole('switch', { name: 'Share everything' }).setChecked(everything)
   await page.getByRole('button', { name: 'Send invite' }).click()
@@ -95,9 +95,13 @@ export async function linkFamily(page: Page, other: Page, theirs: string, everyt
   await other.reload()
   await settings(other)
   await openSection(other, 'You have an invite')
-  await expect(other.locator('#settings-family')).toContainText('You can mark anything as private')
-  await other.locator('#settings-family .family-invites').getByRole('switch', { name: 'Share everything' }).setChecked(everything)
+  await expect(other.locator('#settings-family .family-invites')).toContainText('Nothing of yours is shared unless')
   await other.locator('#settings-family').getByRole('button', { name: 'Accept' }).click()
   await expect(other.getByText(/You are linked with/)).toBeVisible()
+  // Accepting shares nothing back until it is chosen.
+  await expect(other.getByRole('switch', { name: 'Bills' })).not.toBeChecked()
+  const saved = other.waitForResponse(everything ? /set_family_everything/ : /set_family_bills/)
+  await other.getByRole('switch', { name: everything ? 'Share everything' : 'Bills' }).click()
+  expect((await saved).ok()).toBe(true)
   await page.reload()
 }

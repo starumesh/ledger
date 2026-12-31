@@ -38,7 +38,7 @@ export type LedgerData = {
   /** At least every entry of the month, and those still to be confirmed from before it. */
   expenses: ExpenseRow[]
   income: IncomeRow[]
-  /** Every card purchase. Those that do not touch the month can be added up, one for each bill. */
+  /** Every card purchase, except those that wait to be confirmed. Those that do not touch the month can be added up, one for each bill. */
   purchases: CardPurchase[]
   /** Every card payment, which can be added up for each day. */
   cardPayments: CardPayment[]
@@ -168,7 +168,7 @@ async function loadWholeLedger(month: string, through: string): Promise<LedgerDa
   ])
   return {
     report, expenses, income, emis, unpaidEmis, receivables, cards, loans, accounts, categories, people, opening, widgets, uploads, marks, addedBy, transfers,
-    purchases: expenses.filter((expense) => expense.paymentMethod === 'credit_card'),
+    purchases: expenses.filter((expense) => expense.paymentMethod === 'credit_card' && !marks?.expenses.get(expense.id)),
     cardPayments: paymentsByCard(statements, payments),
     billPayments: payments.flatMap((payment) => {
       const statement = statements.find((item) => item.id === payment.statementId)
@@ -188,10 +188,10 @@ export async function loadReminderData(): Promise<ReminderData> {
   const through = addDays(today, REMINDER_DAYS)
   const data = await ask('reminder_activity', { p_today: today, p_through: through })
   if (data) return { widgets: data.widgets ?? {}, cards: data.cards, purchases: toPurchases(data.card_activity), cardPayments: toCardPayments(data.card_activity), uploads: data.uploads.map(api.toStatementUpload), unpaidEmis: api.toUnpaidEmis(data.unpaid.emis, data.unpaid.loans) }
-  const [widgets, purchases, uploads, statements, payments, cards, unpaidEmis] = await Promise.all([
-    api.getWidgets(), api.listExpenses(), api.listStatementUploads(), api.listStatementRows(), api.listStatementPayments(), api.listCards(), api.listUnpaidEmis(through),
+  const [widgets, purchases, uploads, statements, payments, cards, unpaidEmis, marks] = await Promise.all([
+    api.getWidgets(), api.listExpenses(), api.listStatementUploads(), api.listStatementRows(), api.listStatementPayments(), api.listCards(), api.listUnpaidEmis(through), api.listRecurringMarks(),
   ])
-  return { widgets, cards, purchases, cardPayments: paymentsByCard(statements, payments), uploads, unpaidEmis }
+  return { widgets, cards, purchases: purchases.filter((expense) => !marks?.expenses.get(expense.id)), cardPayments: paymentsByCard(statements, payments), uploads, unpaidEmis }
 }
 
 export type AccountActivity = Pick<LedgerData, 'accounts' | 'movements' | 'uploads'>

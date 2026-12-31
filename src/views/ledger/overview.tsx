@@ -30,6 +30,7 @@ export function BalanceCard({ report, manualOpening, lines, month, closed, shows
     await onCalculate()
     setCalculating(false)
   }
+  const toConfirm = report.projection.cardToConfirm
   const amount = (value: string) => <Counting paise={parsePaise(value)} show={(paise) => money(formatPaise(paise))} />
   return (
     <article className="balance">
@@ -40,7 +41,7 @@ export function BalanceCard({ report, manualOpening, lines, month, closed, shows
           : <button type="button" className="calculate" disabled={calculating} onClick={() => void calculate()}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}
       </div>
       <p>{closed
-        ? `Expected at the end of ${monthLabel(month)}, once expected income arrives and this month’s dues are paid.`
+        ? `Expected at the end of ${monthLabel(month)}, once expected income arrives and this month’s dues are paid.${toConfirm && Number(toConfirm) > 0 ? ` It plans for ${money(toConfirm)} of card purchases that you have not confirmed, which are not in the card bills yet.` : ''}`
         : `Not calculated yet with the latest entries for ${monthLabel(month)}. Tap Calculate to see it.`}</p>
       <dl className="balance-parts">
         <div>

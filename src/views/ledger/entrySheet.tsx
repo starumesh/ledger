@@ -178,7 +178,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           </div>}
           {canBePrivate && <div className="entry-repeat">
             <label className="manual-opening-toggle"><input type="checkbox" checked={draft.keepPrivate ?? wasPrivate} onChange={(event) => setDraft({ ...draft, keepPrivate: event.target.checked })} />Keep private from {partner}</label>
-            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{partner} does not see this entry{repeat || editedLine?.recurring ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</p>}
+            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{partner} does not see this entry{repeat ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</p>}
           </div>}
           {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
           {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
