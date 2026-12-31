@@ -23,6 +23,8 @@ const viewed = async (user: string, month: string) => {
 }
 const view = async (user: string, month: string) => (await viewed(user, month))?.items
 const only = async (user: string, month: string) => { const items = await view(user, month); expect(items).toHaveLength(1); return items[0] }
+/** The month the database counts as now. family_today() is Indian time, so near midnight this differs from the UTC month. */
+const thisMonth = async () => (await db.query<{ v: string }>("select to_char(family_today(), 'YYYY-MM') as v")).rows[0].v
 const add = (user: string, share: string, extra: { income?: boolean; type?: string; amount?: number; on?: string; note?: string } = {}) =>
   as(user, 'select add_family_entry($1, $2, $3, $4, $5, $6::date)', [share, extra.income ?? false, extra.type ?? 'Groceries', extra.note ?? '', extra.amount ?? 100, extra.on ?? '2026-02-10'])
 
@@ -215,7 +217,7 @@ describe('what the other person can read', () => {
     const loan = await share(asha, 'loan_id', own.loan)
     const card = await share(asha, 'card_id', own.card)
     const pot = await share(asha, 'pot_id', own.pot)
-    const month = new Date().toISOString().slice(0, 7)
+    const month = await thisMonth()
     const balances = async () => Object.fromEntries((await view(ravi, month)).map((item: any) => [item.kind, item.balance]))
     expect(await balances()).toEqual({ loan: null, card: null, pot: null })
     await as(asha, `update family_shares set show_balance = true where id in ('${card}', '${pot}')`)
@@ -315,7 +317,7 @@ describe('adding to a shared item', () => {
   })
 
   it('only notes who paid towards a loan, bill or goal, and changes neither ledger', async () => {
-    const month = new Date().toISOString().slice(0, 7)
+    const month = await thisMonth()
     const report = () => one(asha, `select month_report('2026-02-01') as v`)
     const before = await report()
     for (const [column, item] of [['loan_id', own.loan], ['rule_id', own.rent], ['pot_id', own.pot]]) {
