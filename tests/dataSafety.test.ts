@@ -51,8 +51,8 @@ describe('what the sign-in screen promises', () => {
     const people = ['close_help_request', 'decline_account', 'help_with_password', 'is_admin', 'make_admin', 'people_screen', 'people_waiting', 'runs_ledger', 'set_account_approved']
     // Used by the family ones. Nobody can call them directly.
     const helpers = ['family_account_balance', 'family_card_owed', 'family_loan_left', 'family_partner', 'family_pot_saved', 'family_members', 'family_expenses', 'family_view']
-    // The first runs when a card purchase is saved, and changes only the bill of that card. The second runs when a payment is deleted, and changes only the marks of that expense. tests/statementUploads.test.ts and tests/familyLedger.test.ts cover them. Nobody can call them directly.
-    const bills = ['card_purchase_on_outstanding', 'note_nothing_paid']
+    // The first runs when a card purchase is saved, and changes only the bill of that card. The second runs when a payment is added, changed or deleted, and changes only the marks of that expense. tests/statementUploads.test.ts and tests/familyLedger.test.ts cover them. Nobody can call them directly.
+    const bills = ['card_purchase_on_outstanding', 'note_payment_changed']
     expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...limits, ...people, ...helpers, ...bills].sort())
     expect(await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and proname in (${[...helpers, ...bills].map((name) => `'${name}'`)}) and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
     expect(await names(`select proname as name from pg_proc where proname = 'username_available' and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])

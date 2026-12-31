@@ -105,7 +105,8 @@ end;
 $fn$;
 drop trigger if exists expenses_forget_confirmed on public.expenses;
 create trigger expenses_forget_confirmed before update on public.expenses
-for each row when (old.confirmed_by is not null and new.confirmed_by is not distinct from old.confirmed_by and new.to_confirm is distinct from old.to_confirm) execute function public.forget_confirmed_by();
+for each row when (old.confirmed_by is not null and new.confirmed_by is not distinct from old.confirmed_by
+  and (new.to_confirm, new.amount, new.payment_method, new.account_id, new.card_id) is distinct from (old.to_confirm, old.amount, old.payment_method, old.account_id, old.card_id)) execute function public.forget_confirmed_by();
 drop trigger if exists income_forget_confirmed on public.income_entries;
 create trigger income_forget_confirmed before update on public.income_entries
 for each row when (old.confirmed_by is not null and new.confirmed_by is not distinct from old.confirmed_by
@@ -113,22 +114,29 @@ for each row when (old.confirmed_by is not null and new.confirmed_by is not dist
 
 -- Runs as the owner of the database, because deleting an account deletes its payments as the sign-in service, which has no
 -- rights on expenses.
-create or replace function public.note_nothing_paid()
+create or replace function public.note_payment_changed()
 returns trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $fn$
+declare
+  v_payment public.expense_payments%rowtype;
 begin
-  update public.expenses e set paid_when_added = false, confirmed_by = null
-  where e.id = old.expense_id and e.user_id = old.user_id and (e.paid_when_added or e.confirmed_by is not null) and not exists (select 1 from public.expense_payments p where p.expense_id = e.id);
+  if tg_op = 'INSERT' then v_payment := new; else v_payment := old; end if;
+  -- Any change to what was paid ends the undo of who confirmed it. confirm_family_entry sets that after its own payment.
+  update public.expenses e set confirmed_by = null where e.id = v_payment.expense_id and e.user_id = v_payment.user_id and e.confirmed_by is not null;
+  if tg_op = 'DELETE' then
+    update public.expenses e set paid_when_added = false
+    where e.id = old.expense_id and e.user_id = old.user_id and e.paid_when_added and not exists (select 1 from public.expense_payments p where p.expense_id = e.id);
+  end if;
   return null;
 end;
 $fn$;
-revoke all on function public.note_nothing_paid() from public, anon, authenticated;
-drop trigger if exists expense_payments_taken_back on public.expense_payments;
-create trigger expense_payments_taken_back after delete on public.expense_payments
-for each row execute function public.note_nothing_paid();
+revoke all on function public.note_payment_changed() from public, anon, authenticated;
+drop trigger if exists expense_payments_changed on public.expense_payments;
+create trigger expense_payments_changed after insert or update or delete on public.expense_payments
+for each row execute function public.note_payment_changed();
 
 -- Same as the earlier definition, with the private mark.
 create or replace function public.save_expense(p_id uuid, p_new boolean, p_entry jsonb, p_paid_on date, p_account_id uuid)

@@ -348,6 +348,18 @@ describe('what one can do to the other’s', () => {
       await expect(as(ravi, 'select undo_family_confirm($1)', [bill])).rejects.toThrow('no longer change')
     })
 
+    it.each([
+      ['paid more and took the first payment back', [`update expenses set amount = 1500 where id = $1`, `select record_expense_payment($1, 501, '2026-03-06', (select account_id from expenses where id = $1))`, `delete from expense_payments where expense_id = $1 and amount = 999`]],
+      ['changed the day of the payment', [`update expense_payments set payment_date = '2026-03-04' where expense_id = $1`]],
+      ['changed the amount', [`update expenses set amount = 1500 where id = $1`]],
+    ])('and not once its owner has %s', async (_what, changes) => {
+      const bill = await repeat({ account: own.bank })
+      await as(ravi, 'select confirm_family_entry($1)', [bill])
+      for (const change of changes) await as(asha, change, [bill])
+      await expect(as(ravi, 'select undo_family_confirm($1)', [bill])).rejects.toThrow('no longer change')
+      expect(await one(asha, 'select count(*)::int as v from expense_payments where expense_id = $1', [bill])).toBe(1)
+    })
+
     it('and asks its owner when there is no account to take it from', async () => {
       const bill = await repeat()
       await expect(as(ravi, 'select confirm_family_entry($1)', [bill])).rejects.toThrow('has no account')
