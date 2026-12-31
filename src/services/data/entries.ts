@@ -108,7 +108,7 @@ export async function saveExpense(input: {
   investmentIncluded?: boolean
   /** What it came from in Coming up, which is taken off that list in the same step. Only for a new entry. */
   planId?: string
-  /** Keeps a bill out of Family. Leave out to keep what is saved. */
+  /** Keeps it out of Family. Leave out to keep what is saved. */
   keepPrivate?: boolean
   /** Pays what is left of it, in the same step. */
   paid?: { on: string; accountId: string }
@@ -236,8 +236,11 @@ export async function saveIncome(input: {
   investmentId?: string | null
   /** True when the holding's figures already include this money. */
   investmentIncluded?: boolean
+  /** Keeps it out of Family. Leave out to keep what is saved. */
+  keepPrivate?: boolean
 }): Promise<string> {
   const payload = {
+    ...(input.keepPrivate === undefined ? {} : { family_private: input.keepPrivate }),
     source: input.source.trim(),
     description: input.description.trim() || null,
     category_id: input.categoryId,

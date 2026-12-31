@@ -83,18 +83,20 @@ export async function addEntry(page: Page, fields: { type: string; amount: strin
 }
 
 /** Links two people in Family. `page` ends on Settings, and `other` too. */
-export async function linkFamily(page: Page, other: Page, theirs: string): Promise<void> {
+export async function linkFamily(page: Page, other: Page, theirs: string, everything = false): Promise<void> {
   const settings = (who: Page) => who.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
   await settings(page)
   await openSection(page, 'Share one ledger with one other person')
   await page.getByLabel('Their username').fill(theirs)
+  await page.getByRole('switch', { name: 'Share everything' }).setChecked(everything)
   await page.getByRole('button', { name: 'Send invite' }).click()
   await expect(page.getByText('Invite sent', { exact: true })).toBeVisible()
   // The invite is looked for again when the page opens.
   await other.reload()
   await settings(other)
   await openSection(other, 'You have an invite')
-  await expect(other.locator('#settings-family')).toContainText('Every bill is shared')
+  await expect(other.locator('#settings-family')).toContainText('You can mark any entry as private')
+  await other.locator('#settings-family .family-invites').getByRole('switch', { name: 'Share everything' }).setChecked(everything)
   await other.locator('#settings-family').getByRole('button', { name: 'Accept' }).click()
   await expect(other.getByText(/You are linked with/)).toBeVisible()
   await page.reload()

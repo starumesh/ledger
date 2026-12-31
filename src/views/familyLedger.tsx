@@ -4,6 +4,7 @@ import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Counting } from '../components/counting'
 import { Icon } from '../components/icons'
 import { accountType } from '../domain/accounts'
+import { withDigits } from '../domain/lastFour'
 import { withCardStatements } from '../domain/statements'
 import type { FamilyPerson } from '../domain/family'
 import { helpedWith, ownedName, theirWaiting, sharedCardMonth, spentBy, toneOf, type FamilyMonth, type SharedAccount, type SharedCard, type SharedLoan } from '../domain/familyLedger'
@@ -16,6 +17,8 @@ import * as family from '../services/family'
 import * as api from '../services/repository'
 import { loadLedger, type LedgerData } from '../services/screens'
 import { ConfirmList, type InFamily } from './confirmList'
+import { PaidSheet, ownSources } from './paidSheet'
+import { EverythingChoice } from './everythingChoice'
 import { SharedSheet, type SharedDraft } from './familySheets'
 import { Activity, type Filter } from './ledger/activity'
 import { EntrySheet, type EntryStart, type Notice } from './ledger/entrySheet'
@@ -37,10 +40,11 @@ type SharedForm =
 export function FamilyRules({ name }: { name: string }) {
   return (
     <ul className="family-rules">
-      <li>Every bill is shared, from this month on. A bill is an expense that repeats, or one you add before it is paid. You can mark any bill as private.</li>
-      <li>When you select an account or a card, all its entries are shared, from every month. {name} can add entries to it.</li>
-      <li>Entries that repeat wait under To confirm, and either of you can confirm them. That records the money in the ledger the entry belongs to.</li>
-      <li>Everything else stays private, and so does what you owe on a loan.</li>
+      <li>With “Share everything” on, {name} sees all your entries from every month, and your accounts, cards and loans. {name} can add entries to those accounts and cards.</li>
+      <li>With it off, {name} sees all entries of the accounts and cards you pick, and your bills from this month on. A bill is an expense that repeats, or one you add before it is paid.</li>
+      <li>You can mark any entry as private. {name} then does not see it.</li>
+      <li>Entries that repeat wait under To confirm, and either of you can confirm them. That records the money in the ledger of whoever paid.</li>
+      <li>What you owe on a loan is never shown. A balance shows only if you turn that on.</li>
     </ul>
   )
 }
@@ -55,6 +59,9 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
   const [search, setSearch] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [agreeing, setAgreeing] = useState(false)
+  const [everything, setEverything] = useState(true)
+  /** The entry that is being confirmed, while the person says who paid. */
+  const [asking, setAsking] = useState<{ entry: WaitingEntry; mine: boolean; place: string } | null>(null)
   const [canChoose, setCanChoose] = useState(false)
   const [entry, setEntry] = useState<(EntryStart & { key: number; line?: Line }) | null>(null)
   const [form, setForm] = useState<SharedForm | null>(null)
@@ -88,7 +95,7 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
 
   const accounts = shown?.own.accounts ?? []
   const cards = shown?.own.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, confirmTheirs, skipWaiting, undo } = useStatusChanges({ partner: partner.name, accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, confirmTheirs, confirmAs, skipWaiting, undo } = useStatusChanges({ partner: partner.name, accounts, cards, notice, setNotice, setError, load })
 
   const openEntry = (start: EntryStart, line?: Line) => setEntry({ ...start, line, key: timesOpened.current += 1 })
   const newEntry = () => openEntry({ draft: emptyDraft('Expense', todayIso()), editing: null })
@@ -97,18 +104,18 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       if (event.key === 'Escape') return document.getElementById('party-menu') ? undefined : setEntry(null)
-      if (!ready || entry || form || event.metaKey || event.ctrlKey || event.altKey || (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable))) return
+      if (!ready || entry || form || asking || event.metaKey || event.ctrlKey || event.altKey || (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable))) return
       if (event.key.toLowerCase() === 'n') { event.preventDefault(); newEntry() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ready, entry, form])
+  }, [ready, entry, form, asking])
 
   const agree = async () => {
     if (agreeing) return
     setAgreeing(true)
     try {
-      await family.agreeFamily()
+      await family.agreeFamily(everything)
       await load()
     } catch (err) {
       setError(plainError(err))
@@ -165,6 +172,7 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
           <h2>One ledger for both of you</h2>
           <p>Family now shows your entries and {partner.name}’s in one list. Before it does, please read what is shared.</p>
           <FamilyRules name={partner.name} />
+          <EverythingChoice checked={everything} name={partner.name} onChange={setEverything} />
           <p>Accounts and cards you already share are then shared whole. You can change this in <a className="text-btn" href="#/settings/family">Settings</a>.</p>
           <div className="row"><Button disabled={agreeing} onClick={() => void agree()}>Agree and share</Button></div>
         </div>
@@ -185,7 +193,7 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
       const line = byId.get(item.id)
       if (!line?.by || !line.tone) return []
       const theirs = !myWaiting.includes(item)
-      return [[item.id, { tone: line.tone, by: line.by, theirs, place: line.who, onHelp: theirs && line.family?.payable ? () => setForm({ kind: 'pay', line }) : undefined }]]
+      return [[item.id, { tone: line.tone, by: line.by, theirs, place: line.who }]]
     }))
     // What waits under To confirm is not listed again.
     const bills = lines.filter((line) => line.type !== 'Card bill due' && (line.recurring !== 'waiting' || (line.by !== 'You' && !about.has(line.family?.id ?? ''))) && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
@@ -253,7 +261,7 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
             <dl className="balance-parts is-family">
               <div><dt>You</dt><dd><Counting paise={mySpend} show={paise} /></dd></div>
               <div><dt>{partner.name}</dt><dd><Counting paise={theirSpend} show={paise} /></dd></div>
-              <div><dt>Still to pay</dt><dd>{money(pendingDues(all).toFixed(2))}</dd></div>
+              <div><dt>Still to pay</dt><dd>{money(pendingDues(all.filter((line) => line.recurring !== 'waiting' || !line.due || line.due >= month)).toFixed(2))}</dd></div>
             </dl>
           </article>
           {deck.length > 0
@@ -262,7 +270,14 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
         </div>
         <ConfirmList
           entries={waiting} plans={[]} expenses={[]} planActions={NO_PLANS} accounts={accounts} cards={cards} investments={[]} busy={statusBusy} money={money} family={about}
-          onConfirm={(item) => about.get(item.id)?.theirs ? confirmTheirs(item) : confirmWaiting(item)} onSkip={skipWaiting}
+          onConfirm={(item) => {
+            const { theirs = false, place = '' } = about.get(item.id) ?? {}
+            const known = theirs ? Boolean(byId.get(item.id)?.who) : item.accountId !== null || accounts.filter((account) => account.enabled).length < 2
+            // Who paid is asked for every bill. Income belongs to its owner, so only a missing account is asked for.
+            if (item.table === 'expense' || !known) setAsking({ entry: item, mine: !theirs, place })
+            else if (theirs) confirmTheirs(item)
+            else confirmWaiting(item)
+          }} onSkip={skipWaiting}
           onEdit={(item: WaitingEntry) => { const line = all.find((other) => other.family?.id === item.id); if (line?.edit) edit(line); else onMonth(`${item.date.slice(0, 7)}-01`) }}
         />
         {(bills.length > 0 || waiting.length === 0) && <OtherBills bills={bills} hasDueCards={lines.some((line) => line.type === 'Card bill due')} busy={statusBusy} money={money} onPaid={stepStatus} onHelp={(line) => setForm({ kind: 'pay', line })} />}
@@ -309,6 +324,15 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
         </div>
       )}
       {sheet()}
+      {asking && shown?.shared.ledger && (
+        <PaidSheet
+          key={asking.entry.id} entry={asking.entry} mine={asking.mine} sources={ownSources(accounts, cards)} money={money}
+          usual={asking.place || (asking.mine ? withDigits(cards.find((card) => card.id === asking.entry.cardId) ?? accounts.find((account) => account.id === asking.entry.accountId) ?? { name: '' }) || null : asking.entry.table === 'expense' ? 'The account it is set up with' : null)}
+          partner={{ name: partner.name, sources: [...shown.shared.ledger.accounts.map((item) => ({ item, isCard: false })), ...shown.shared.ledger.cards.map((item) => ({ item, isCard: true }))].filter(({ item }) => !item.mine && item.open).map(({ item, isCard }) => ({ id: item.share, name: withDigits(item), isCard })) }}
+          onSave={async (paid) => { await confirmAs(asking.entry, asking.mine, paid); setAsking(null) }}
+          onClose={() => setAsking(null)}
+        />
+      )}
       {entry && shown && (
         <EntrySheet
           key={entry.key} start={entry} data={shown.own} editedLine={entry.line} canChoose={canChoose} currency={currency} money={money} partner={partner.name}

@@ -42,7 +42,7 @@ beforeAll(async () => {
   // Running it twice is harmless.
   await db.exec(readFileSync('supabase/migrations/20261230090000_family_view.sql', 'utf8'))
   // That brings back two functions that the approval file changes, so it has to follow.
-  for (const file of ['20261231090000_account_approval.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  for (const file of ['20261231090000_account_approval.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // New accounts here are approved. tests/approval.test.ts covers the ones that are not.
   await db.exec('alter table account_approvals alter approved set default true;')
 }, 60000)
@@ -360,5 +360,5 @@ it('has no way in for someone who is not signed in, and keeps its helpers to its
     select proname as name, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as user
     from pg_proc where pronamespace = 'public'::regnamespace and proname ~ 'family'`)).rows
   expect(functions.filter((item) => item.anon)).toEqual([])
-  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'agree_family_ledger', 'answer_family_invite', 'cancel_family_invite', 'change_family_entry', 'confirm_family_entry', 'family_goals', 'family_ledger', 'family_status', 'invite_family', 'pay_family_bill', 'remove_family_entry', 'remove_family_payment', 'stop_family', 'undo_family_confirm'])
+  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'agree_family_ledger', 'answer_family_invite', 'cancel_family_invite', 'change_family_entry', 'confirm_family_entry', 'family_goals', 'family_ledger', 'family_status', 'invite_family', 'my_family_everything', 'pay_family_bill', 'remove_family_entry', 'remove_family_payment', 'set_family_everything', 'stop_family', 'undo_family_confirm'])
 })

@@ -61,8 +61,9 @@ export function listReceivableRepayments(): Promise<AccountPayment[]> {
   return accountPayments('receivable_repayments')
 }
 
-export async function saveReceivable(input: { id?: string; personName: string; accountId: string; amount: string; dateLent: string; expectedDate: string; notes: string }): Promise<void> {
+export async function saveReceivable(input: { id?: string; personName: string; accountId: string; amount: string; dateLent: string; expectedDate: string; notes: string; keepPrivate?: boolean }): Promise<void> {
   const payload = {
+    ...(input.keepPrivate === undefined ? {} : { family_private: input.keepPrivate }),
     person_name: input.personName.trim(),
     account_id: input.accountId,
     amount_lent: input.amount,

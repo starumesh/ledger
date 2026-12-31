@@ -9,17 +9,19 @@ import type { Account, CardRow, LoanRow } from '../services/repository'
 import * as api from '../services/repository'
 import { SectionIcon } from './settings'
 import { FamilyRules } from './familyLedger'
+import { EverythingChoice } from './everythingChoice'
 
 /** Invites waiting for an answer, under the bell and in Settings. */
 export function InviteList({ invites, onAnswered }: { invites: FamilyInvite[]; onAnswered: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [everything, setEverything] = useState(true)
   const answer = async (invite: FamilyInvite, accept: boolean) => {
     if (busy) return
     setBusy(true)
     setError('')
     try {
-      await family.answerInvite(invite.id, accept)
+      await family.answerInvite(invite.id, accept, everything)
     } catch (err) {
       setError(plainError(err))
     }
@@ -33,6 +35,7 @@ export function InviteList({ invites, onAnswered }: { invites: FamilyInvite[]; o
         <article key={invite.id}>
           <p><strong>{invite.name}</strong> (username {invite.username}) invites you to Family, one ledger for both of you. Nothing is shared until you accept. If you accept:</p>
           <FamilyRules name={invite.name} />
+          <EverythingChoice checked={everything} name={invite.name} onChange={setEverything} />
           <div className="row">
             <Button disabled={busy} onClick={() => void answer(invite, true)}>Accept</Button>
             <Button tone="ghost" disabled={busy} onClick={() => void answer(invite, false)}>Decline</Button>
@@ -69,13 +72,18 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
   const [stopping, setStopping] = useState(false)
   const [shares, setShares] = useState<Share[] | null>(null)
   const [pots, setPots] = useState<Item[]>([])
+  /** What an invite is sent with. */
+  const [inviteWithAll, setInviteWithAll] = useState(true)
+  /** Null while it is loading, or while the database cannot share everything. */
+  const [everything, setEverything] = useState<boolean | null>(null)
 
   useEffect(() => {
     setShares(null)
     if (!partner) return
     let active = true
-    Promise.all([family.listShares(), api.listPots()]).then(([nextShares, book]) => {
+    Promise.all([family.listShares(), api.listPots(), family.sharesEverything()]).then(([nextShares, book, all]) => {
       if (!active) return
+      setEverything(all)
       setShares(nextShares)
       setPots((book?.pots ?? []).filter((pot) => pot.status !== 'closed').map((pot) => ({ kind: 'pot', id: pot.id, name: pot.name })))
     }).catch((err) => active && onError(plainError(err)))
@@ -118,6 +126,20 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
     const added = { kind: item.kind, itemId: item.id, access: isPot ? 'view' as const : 'add' as const, from: isPot ? currentMonthStart() : null, to: null, showBalance: false }
     void save([...shares!, { ...added, id: item.id }], () => family.addShare(added))
   }
+  const switchAll = async (on: boolean) => {
+    if (busy) return
+    setBusy(true)
+    onError('')
+    setEverything(on)
+    try {
+      await family.shareEverything(on)
+    } catch (err) {
+      onError(plainError(err))
+      await family.sharesEverything().then(setEverything).catch(() => undefined)
+    }
+    await family.listShares().then(setShares).catch(() => undefined)
+    setBusy(false)
+  }
   const change = (next: Share) => void save(shares!.map((share) => share.id === next.id ? next : share), () => family.changeShare(next))
 
   const items: Item[] = [
@@ -127,7 +149,7 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
     ...pots,
   ]
   const chosen = (shares ?? []).filter((share) => share.kind !== 'bill').length
-  const summary = partner ? `Linked with ${partner.name}${chosen ? ` · you share bills and ${chosen} ${chosen === 1 ? 'item' : 'items'}` : ''}` : received.length ? 'You have an invite' : sent ? 'Invite sent' : 'Share one ledger with one other person'
+  const summary = partner ? `Linked with ${partner.name}${everything ? ' · you share everything' : chosen ? ` · you share bills and ${chosen} ${chosen === 1 ? 'item' : 'items'}` : ''}` : received.length ? 'You have an invite' : sent ? 'Invite sent' : 'Share one ledger with one other person'
 
   return (
     <details className="panel settings-card settings-disclosure" id="settings-family">
@@ -143,14 +165,16 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
               <Button tone="ghost" disabled={busy} onClick={() => void run(() => family.cancelInvite(sent.id), 'Invite cancelled.')}>Cancel invite</Button>
             </div>
           ) : (
-            <form className="row" onSubmit={(event) => { event.preventDefault(); void run(() => family.inviteFamily(username), 'If this person uses Ledger, they’ll see your invite.').then(() => setUsername('')) }}>
+            <form className="row" onSubmit={(event) => { event.preventDefault(); void run(() => family.inviteFamily(username, inviteWithAll), 'If this person uses Ledger, they’ll see your invite.').then(() => setUsername('')) }}>
               <Field label="Their username"><input value={username} autoCapitalize="none" autoComplete="off" spellCheck={false} onChange={(event) => setUsername(event.target.value)} required /></Field>
               <Button type="submit" disabled={busy || !username.trim()}>Send invite</Button>
+              <EverythingChoice checked={inviteWithAll} name="The other person" onChange={setInviteWithAll} />
             </form>
           )}
         </>}
         {partner && <>
-          <p>You are linked with <strong>{partner.name}</strong> (username {partner.username}). They see your bills and what you switch on here. Nothing tells them that anything else exists. To see what they see, turn on the Family switch at the top of the Ledger, Investments or Insights screen.</p>
+          <p>You are linked with <strong>{partner.name}</strong> (username {partner.username}). {everything ? 'They see everything except what you mark as private.' : 'They see your bills and what you switch on here. Nothing tells them that anything else exists.'} To see what they see, turn on the Family switch at the top of the Ledger, Investments or Insights screen.</p>
+          {everything !== null && shares && <EverythingChoice checked={everything} disabled={busy} name={partner.name} onChange={(on) => void switchAll(on)} />}
           {!shares ? <p>Loading what you share…</p> : items.length === 0 ? <p>Add an account, card, loan or savings pot first. Then you can share it here.</p> : GROUPS.map((group) => {
             const inGroup = items.filter((item) => item.kind === group.kind)
             return inGroup.length > 0 && (
@@ -160,7 +184,7 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
                   const share = shares.find((other) => other.kind === item.kind && other.itemId === item.id)
                   return (
                     <div key={item.id} className="family-item">
-                      <label className="family-switch"><input type="checkbox" role="switch" checked={Boolean(share)} onChange={() => toggle(item, share)} /><span>{item.name}</span></label>
+                      <label className="family-switch"><input type="checkbox" role="switch" checked={Boolean(share)} disabled={Boolean(everything) && item.kind !== 'pot'} onChange={() => toggle(item, share)} /><span>{item.name}</span></label>
                       {share && (item.kind === 'pot'
                         ? <ShareOptions share={share} name={item.name} balance={group.balance} onChange={change} />
                         : group.balance && <div className="family-options"><BalanceOption share={share} label={group.balance} onChange={change} /></div>)}
@@ -170,7 +194,7 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
               </fieldset>
             )
           })}
-          {shares && <p className="hint">Changes save as you make them. For each entry they see its type, note, amount and dates. Selecting an account or a card shares all its entries from every month, and lets {partner.name} add to it. Selecting a loan shares its EMI, never what you owe. To keep a bill to yourself, edit it and tick “Keep private”.</p>}
+          {shares && <p className="hint">Changes save as you make them. For each entry they see its type, note, amount and dates. Selecting an account or a card shares all its entries from every month, and lets {partner.name} add to it. Selecting a loan shares its EMI, never what you owe. To keep an entry to yourself, edit it and tick “Keep private”.</p>}
           <div className="family-stop">
             {stopping ? <>
               <p>Stop sharing with {partner.name}? You both stop seeing each other’s items straight away. Your own ledger stays as it is, including anything {partner.name} added to it.</p>

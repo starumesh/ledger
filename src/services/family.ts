@@ -16,18 +16,18 @@ export async function getFamilyStatus(): Promise<FamilyStatus | null> {
   return data as FamilyStatus
 }
 
-export async function inviteFamily(username: string): Promise<void> {
+export async function inviteFamily(username: string, everything: boolean): Promise<void> {
   await call(db().rpc('invite_family', { p_username: username }))
-  await agreeFamily()
+  await agreeFamily(everything)
 }
 
 export async function cancelInvite(id: string): Promise<void> {
   await call(db().rpc('cancel_family_invite', { p_invite: id }))
 }
 
-export async function answerInvite(id: string, accept: boolean): Promise<void> {
+export async function answerInvite(id: string, accept: boolean, everything = false): Promise<void> {
   await call(db().rpc('answer_family_invite', { p_invite: id, p_accept: accept }))
-  if (accept) await agreeFamily()
+  if (accept) await agreeFamily(everything)
 }
 
 export async function stopFamily(): Promise<void> {
@@ -35,8 +35,32 @@ export async function stopFamily(): Promise<void> {
 }
 
 /** Says that the person has read how Family shares. An invite says it before it is sent or accepted. */
-export async function agreeFamily(): Promise<void> {
-  await call(db().rpc('agree_family_ledger'))
+export async function agreeFamily(everything: boolean): Promise<void> {
+  const { error } = await db().rpc('agree_family_ledger', { p_everything: everything })
+  // Until the database can share everything, only what is chosen is shared.
+  if (error?.code === 'PGRST202') return void await call(db().rpc('agree_family_ledger'))
+  if (error) throw mapSupabaseError(error)
+}
+
+/** Whether the person shares everything. Null while the database cannot do that, or when they share with nobody. */
+export async function sharesEverything(): Promise<boolean | null> {
+  const { data, error } = await db().rpc('my_family_everything')
+  if (error?.code === 'PGRST202') return null
+  if (error) throw mapSupabaseError(error)
+  return data as boolean | null
+}
+
+export async function shareEverything(on: boolean): Promise<void> {
+  await call(db().rpc('set_family_everything', { p_on: on }))
+}
+
+/** Confirms a repeating entry as paid by one of the two, from an account or card of theirs, in the ledger of whoever paid. */
+export async function confirmPaidBy(id: string, byMe: boolean, source: string): Promise<void> {
+  await call(db().rpc('confirm_paid_by', { p_id: id, p_by_me: byMe, p_item: source }))
+}
+
+export async function undoConfirmPaid(id: string): Promise<void> {
+  await call(db().rpc('undo_confirm_paid', { p_id: id }))
 }
 
 /** The ledger of both for a month. Null once they no longer share. */
@@ -74,9 +98,12 @@ export async function removeFamilyPayment(id: string): Promise<void> {
   await call(db().rpc('remove_family_payment', { p_id: id }))
 }
 
-/** Whether a bill is kept private from the other person. */
-export async function isPrivateBill(id: string): Promise<boolean> {
-  const { data, error } = await db().from('expenses').select('family_private').eq('id', id).maybeSingle()
+/** Where the entries that can be private are kept. */
+export type PrivateTable = 'expenses' | 'income_entries' | 'receivables' | 'account_transfers'
+
+/** Whether an entry is kept private from the other person. False for one that is not saved yet. */
+export async function isPrivateEntry(table: PrivateTable, id: string): Promise<boolean> {
+  const { data, error } = await db().from(table).select('family_private').eq('id', id).maybeSingle()
   if (error) throw mapSupabaseError(error)
   return Boolean(data?.family_private)
 }

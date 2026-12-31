@@ -7,7 +7,8 @@ import { confirmDate, type WaitingEntry } from '../../domain/recurring'
 import { formatDate, monthLabel, todayIso } from '../../lib/format'
 import type { Account, CardRow } from '../../services/repository'
 import * as api from '../../services/repository'
-import { confirmFamilyEntry, hideAsPaid, undoFamilyConfirm, whyHidden } from '../../services/family'
+import type { Paid } from '../paidSheet'
+import { confirmFamilyEntry, confirmPaidBy, hideAsPaid, sharesEverything, undoConfirmPaid, undoFamilyConfirm, whyHidden } from '../../services/family'
 import { isSharedBill } from '../../domain/ledger'
 import { statusStep } from './activity'
 import type { Notice } from './entrySheet'
@@ -87,8 +88,10 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
       const before = await api.listRecordedPayments(kind, edit.id)
       if (!step.forward) {
         const hidden = kind === 'expense' ? await whyHidden(edit.id) : null
+        // With everything shared, it was not hidden.
+        const wasHidden = Boolean(partner && hidden?.asPaid && !hidden.isPrivate && !(await sharesEverything()))
         await api.deleteRecordedPayments(kind, before.map((payment) => payment.id))
-        const shows = partner && hidden?.asPaid && !hidden.isPrivate && isSharedBill(line.draft.type, line.draft.flow) ? ` It now counts as a bill, and ${partner} sees your bills in Family. To hide it, edit it and choose Keep private.` : ''
+        const shows = wasHidden && isSharedBill(line.draft.type, line.draft.flow) ? ` It now counts as a bill, and ${partner} sees your bills in Family. To hide it, edit it and choose Keep private.` : ''
         return {
           text: `${line.type} is no longer marked ${line.status}.${shows}`,
           undo: async () => {
@@ -140,6 +143,27 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
     })
   }
 
+  /** Confirms an entry as the person says it was paid. It throws, so that the form that asked can say why it failed. */
+  const confirmAs = async (entry: WaitingEntry, mine: boolean, { byMe, source }: Paid) => {
+    if (!source) return mine ? confirmWaiting(entry) : confirmTheirs(entry)
+    const name = entry.notes || entry.type
+    if (entry.table === 'income' && mine) {
+      await api.settleIncome(entry.id, source.id, { amount: entry.amount, date: confirmDate(entry, todayIso()) })
+      setNotice({ text: `${name} confirmed, received in ${source.name}.`, undo: () => api.settleIncome(entry.id, entry.accountId, null) })
+    } else if (mine && byMe && !source.isCard && !entry.accountId && !entry.cardId) {
+      await api.payExpense(entry.id, entry.amount, confirmDate(entry, todayIso()), source.id)
+      const added = (await api.listRecordedPayments('expense', entry.id)).map((payment) => payment.id)
+      setNotice({ text: `${name} confirmed, paid from ${source.name}.`, undo: () => api.deleteRecordedPayments('expense', added) })
+    } else {
+      await confirmPaidBy(entry.id, byMe, source.id)
+      setNotice({
+        text: `${name} confirmed, ${entry.table === 'income' ? 'received in' : 'paid from'} ${source.name}${byMe === mine ? '' : byMe ? '. It is now in your ledger' : `. It is now in ${partner}’s ledger`}.`,
+        undo: () => entry.table === 'income' ? undoFamilyConfirm(entry.id) : undoConfirmPaid(entry.id),
+      })
+    }
+    await load()
+  }
+
   const skipWaiting = (entry: WaitingEntry) => {
     void changeStatus(entry.id, async () => {
       const undo = await api.skipEntry(entry.table, entry.id)
@@ -160,5 +184,5 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
 
   const undo = (last: Notice) => void changeStatus('undo', async () => { await last.undo?.(); return null })
 
-  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, confirmTheirs, skipWaiting, putOffPlan, deletePlan, undo }
+  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, confirmTheirs, confirmAs, skipWaiting, putOffPlan, deletePlan, undo }
 }

@@ -30,7 +30,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
   if (editing && (kind === 'Transfer') !== (editing.table === 'transfer')) throw new AppError('A transfer and another kind of entry cannot be turned into each other. Delete this one and add a new one.')
   if (kind === 'Transfer') {
     if (date > todayIso()) throw new AppError('The date of a transfer cannot be in the future.')
-    await api.saveTransfer({ id: editing?.id ?? newId, from: draft.account, to: draft.toAccount, amount, movedOn: date, notes: draft.notes })
+    await api.saveTransfer({ id: editing?.id ?? newId, from: draft.account, to: draft.toAccount, amount, movedOn: date, notes: draft.notes, keepPrivate: draft.keepPrivate })
     return null
   }
   if (kind === 'Income' || kind === 'Investment Credit' || kind === 'Refund') {
@@ -51,6 +51,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
       actualDate: received ? (draft.actualDate || date) : null,
       investmentId,
       investmentIncluded,
+      keepPrivate: draft.keepPrivate,
     })
     return { table: 'income', id }
   }
@@ -59,7 +60,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
     const accountId = await ensureAccount(accounts, draft.account)
     const receivableEdit = editing?.table === 'receivable' ? people.find((person) => person.id === editing.id) : undefined
     if (receivableEdit && Number(amount) < Number(receivableEdit.amountRepaid)) throw new AppError('Amount lent cannot be less than repayments already received.')
-    await api.saveReceivable({ id: editing?.table === 'receivable' ? editing.id : undefined, personName: draft.person, accountId, amount, dateLent: date, expectedDate: draft.dueDate, notes: draft.notes })
+    await api.saveReceivable({ id: editing?.table === 'receivable' ? editing.id : undefined, personName: draft.person, accountId, amount, dateLent: date, expectedDate: draft.dueDate, notes: draft.notes, keepPrivate: draft.keepPrivate })
     return null
   }
   if (kind === 'Repayment Received') {
@@ -108,6 +109,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
       billingDate: draft.billDate || date,
       dueDate: draft.dueDate,
       notes: draft.notes,
+      keepPrivate: draft.keepPrivate,
     })
     return { table: 'expense', id }
   }

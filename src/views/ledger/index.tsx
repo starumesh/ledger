@@ -16,6 +16,7 @@ import { billStage, withCardStatements } from '../../domain/statements'
 import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingUp'
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
 import { ConfirmList } from '../confirmList'
+import { PaidSheet, ownSources } from '../paidSheet'
 import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from '../reminders'
 import { CardHealthSheet } from '../cardHealth'
@@ -72,6 +73,8 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   const [deleting, setDeleting] = useState(false)
   // What is open on top of the screen.
   const [entry, setEntry] = useState<(EntryStart & { key: number }) | null>(null)
+  /** The repeating entry whose account or card is being asked for. */
+  const [asking, setAsking] = useState<WaitingEntry | null>(null)
   /** Null until it has loaded, and while it cannot be stored yet. */
   const [plans, setPlans] = useState<Planned[] | null>(null)
   /** Empty until they have loaded, and while they cannot be stored yet. */
@@ -159,7 +162,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
 
   const accounts = shown?.data.accounts ?? []
   const cards = shown?.data.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, confirmAs, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
 
   /** Each opening gets a key of its own, so that the form never keeps anything from the time before. */
   const openEntry = (start: EntryStart) => setEntry({ ...start, key: timesOpened.current += 1 })
@@ -176,7 +179,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         setUploading(false)
         return
       }
-      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || asking || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         openEntry(NEW_ENTRY())
@@ -184,7 +187,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf])
+  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf, asking])
 
   const closeAll = () => {
     setComingUp(null)
@@ -275,7 +278,11 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         </div>
         <ConfirmList
           entries={waiting} plans={ready} expenses={data.expenses} planActions={{ onAdd: addPlan, onEdit: setComingUp, onPutOff: putOffPlan, onDelete: deletePlan }}
-          accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={confirmWaiting} onEdit={editWaiting} onSkip={skipWaiting}
+          accounts={accounts} cards={cards} investments={data.investments ?? []} busy={statusBusy} money={money} onConfirm={(item) => {
+              // One without an account is asked about, unless there is only one it can be.
+              if (!item.accountId && !item.cardId && ownSources(accounts, cards).length > 1) setAsking(item)
+              else confirmWaiting(item)
+            }} onOther={setAsking} onEdit={editWaiting} onSkip={skipWaiting}
         />
         {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
@@ -353,6 +360,14 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         <ComingUp
           start={comingUp} plans={plans} categories={shown.data.categories} currency={currency} money={money} covered={entry !== null}
           onChanged={loadPlans} onAdd={addPlan} onDelete={deletePlan} onClose={() => setComingUp(null)}
+        />
+      )}
+      {asking && (
+        <PaidSheet
+          key={asking.id} entry={asking} mine sources={ownSources(accounts, cards)} money={money}
+          usual={withDigits(cards.find((card) => card.id === asking.cardId) ?? accounts.find((account) => account.id === asking.accountId) ?? { name: '' }) || null}
+          onSave={async (paid) => { await confirmAs(asking, true, paid); setAsking(null) }}
+          onClose={() => setAsking(null)}
         />
       )}
       {entry && shown && (

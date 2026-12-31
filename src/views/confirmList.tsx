@@ -32,14 +32,14 @@ export function ShowMore({ total, shown, onShow }: { total: number; shown: numbe
 /** What to do with an expense from Coming up. `onDelete` takes it off that list. */
 type PlanActions = { onAdd: (plan: Planned) => void; onEdit: (plan: Planned) => void; onPutOff: (plan: Planned) => void; onDelete: (plan: Planned) => void }
 
-/** What Family says about an entry: whose it is, where it goes, and what can be done with one of the other person's. */
-export type InFamily = { tone: Tone; by: string; theirs: boolean; place: string; onHelp?: () => void }
+/** What Family says about an entry: whose it is and where it goes. */
+export type InFamily = { tone: Tone; by: string; theirs: boolean; place: string }
 
 /**
  * Recurring entries that added themselves and wait for the person to say that they went through, and expenses from
  * Coming up whose time has come. Those are not entries until the person adds them.
  */
-export function ConfirmList({ entries, plans, expenses, planActions, accounts, cards, investments, busy, money, family, onConfirm, onEdit, onSkip }: {
+export function ConfirmList({ entries, plans, expenses, planActions, accounts, cards, investments, busy, money, family, onConfirm, onOther, onEdit, onSkip }: {
   entries: WaitingEntry[]
   plans: Planned[]
   /** The entries to look for the same expense in. */
@@ -53,6 +53,8 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
   /** By the id of the entry. Only in Family. */
   family?: Map<string, InFamily>
   onConfirm: (entry: WaitingEntry) => void
+  /** Confirms it from another account or card. Leave out where onConfirm asks for that. */
+  onOther?: (entry: WaitingEntry) => void
   onEdit: (entry: WaitingEntry) => void
   onSkip: (entry: WaitingEntry) => void
 }) {
@@ -74,7 +76,7 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
         {open && <button type="button" className="edit-icon" aria-label="About To confirm" aria-expanded={explained} title="What is this?" onClick={() => setExplained(!explained)}><Icon name="info" size={17} /></button>}
         {open && entries.some((entry) => !family?.get(entry.id)?.theirs) && <a className="text-btn" href="#/settings/recurring">Manage recurring</a>}
       </header>
-      {open && explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries wait here. Confirm each one once it has gone through, and it moves to Activity.${family ? ' Either of you can confirm. It is recorded in the ledger it belongs to.' : ''}${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
+      {open && explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries wait here. Confirm each one once it has gone through, and it moves to Activity.${family ? ' Either of you can confirm. It is recorded in the ledger of whoever paid.' : ''}${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
       {open && <ul>
         {shownPlans.map((plan) => {
           const twin = plannedTwin(plan, expenses)
@@ -115,14 +117,13 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
               </div>
               <b className={entry.table === 'income' ? 'amount-pos' : ''}>{entry.table === 'income' ? '+' : ''}{money(entry.amount)}</b>
               {openRow === entry.id && <div className="to-do-more">
-                {shared?.theirs ? <button type="button" className="text-btn" aria-label={`I paid ${name}`} disabled={busy} onClick={shared.onHelp}>I paid this</button> : <>
-                  {!entry.twin && skip('Skip')}
-                  <button type="button" className="text-btn" aria-label={`Edit ${name}`} disabled={busy} onClick={() => onEdit(entry)}>Edit</button>
-                </>}
+                {onOther && <button type="button" className="text-btn" aria-label={`Confirm ${name} from another account`} disabled={busy} onClick={() => onOther(entry)}>{entry.table === 'income' ? 'Other account' : 'Paid another way'}</button>}
+                {!entry.twin && skip('Skip')}
+                <button type="button" className="text-btn" aria-label={`Edit ${name}`} disabled={busy} onClick={() => onEdit(entry)}>Edit</button>
               </div>}
               <div className="to-do-act">
                 <button type="button" className="to-do-main" disabled={busy} onClick={() => onConfirm(entry)}>Confirm<span className="sr-only"> {name}</span></button>
-                {(!shared?.theirs || shared.onHelp) && more(entry.id, name)}
+                {!shared?.theirs && more(entry.id, name)}
               </div>
               {entry.twin && <p className="to-do-twin">You already have a similar entry of {money(entry.twin.amount)} on {formatDate(entry.twin.date)}. If it is the same one, {skip('skip this')}.</p>}
             </li>
