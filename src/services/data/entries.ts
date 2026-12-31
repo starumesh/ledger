@@ -108,6 +108,8 @@ export async function saveExpense(input: {
   investmentIncluded?: boolean
   /** What it came from in Coming up, which is taken off that list in the same step. Only for a new entry. */
   planId?: string
+  /** Keeps a bill out of Family. Leave out to keep what is saved. */
+  keepPrivate?: boolean
   /** Pays what is left of it, in the same step. */
   paid?: { on: string; accountId: string }
 }): Promise<string> {
@@ -123,6 +125,7 @@ export async function saveExpense(input: {
     due_date: input.dueDate || null,
     notes: input.notes.trim() || null,
     ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId, investment_included: Boolean(input.investmentId && input.investmentIncluded) }),
+    ...(input.keepPrivate === undefined ? {} : { family_private: input.keepPrivate }),
   }
   const step = {
     p_id: input.id ?? input.newId ?? crypto.randomUUID(), p_entry: { ...payload, ...(input.purchaseDate ? { purchase_date: input.purchaseDate } : {}) },

@@ -40,7 +40,7 @@ describe('what the sign-in screen promises', () => {
     // These run only when an account is made or changed, except the last, which nobody signed in or out may call.
     const accounts = ['handle_new_user', 'sync_profile_email', 'username_available']
     // Family sharing. These check who is asking and what is shared. tests/family.test.ts tries to get past them.
-    const family = ['add_family_entry', 'answer_family_invite', 'cancel_family_invite', 'family_status', 'family_view', 'invite_family', 'remove_family_entry', 'stop_family']
+    const family = ['add_family_entry', 'answer_family_invite', 'cancel_family_invite', 'family_status', 'family_goals', 'invite_family', 'remove_family_entry', 'stop_family', 'agree_family_ledger', 'change_family_entry', 'family_ledger', 'pay_family_bill', 'remove_family_payment']
     // Approval of new accounts. The first runs only when an account is made or renamed, and the second tells a person about their own account. tests/approval.test.ts covers both.
     const approval = ['list_account_for_approval', 'account_approved']
     // Emails and help with signing in. The app can call only ask_for_help and my_account_email. tests/accountHelp.test.ts covers them all.
@@ -50,7 +50,7 @@ describe('what the sign-in screen promises', () => {
     // The People screen. Each one the app can call refuses everyone who does not run the ledger. tests/people.test.ts covers them all.
     const people = ['close_help_request', 'decline_account', 'help_with_password', 'is_admin', 'make_admin', 'people_screen', 'people_waiting', 'runs_ledger', 'set_account_approved']
     // Used by the family ones. Nobody can call them directly.
-    const helpers = ['family_account_balance', 'family_card_owed', 'family_loan_left', 'family_partner', 'family_pot_saved']
+    const helpers = ['family_account_balance', 'family_card_owed', 'family_loan_left', 'family_partner', 'family_pot_saved', 'family_members', 'family_expenses', 'family_view']
     // Runs when a card purchase is saved, and changes only the bill of that card. tests/statementUploads.test.ts covers it. Nobody can call it directly.
     const bills = ['card_purchase_on_outstanding']
     expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...limits, ...people, ...helpers, ...bills].sort())

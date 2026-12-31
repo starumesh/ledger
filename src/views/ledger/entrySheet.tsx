@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AppError, plainError } from '../../services/errors'
-import { NEW_INVESTMENT, defaultStatus, entryOptions, investmentEntry, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
+import { NEW_INVESTMENT, defaultStatus, entryOptions, investmentEntry, isSharedBill, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
 import { Button, Field, FormError } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
@@ -15,6 +15,7 @@ import { createHolding, holdingsFor } from './holdings'
 import { leftToPay, saveDraft } from './saveEntry'
 import { DraftField, ENTRY_FIELD_ORDER, KindField, OPTIONAL } from './entryFields'
 import { leaveRef } from '../../components/leaving'
+import { isPrivateBill } from '../../services/family'
 
 export type Notice = { text: string; undo?: () => Promise<void> }
 
@@ -22,13 +23,15 @@ export type Notice = { text: string; undo?: () => Promise<void> }
 export type EntryStart = { draft: EntryDraft; editing: EditTarget | null; plan?: Planned }
 
 /** The form for adding or editing an entry. It starts from `start` once, so it needs a new key to start over. */
-export function EntrySheet({ start, data, editedLine, canChoose, currency, money, onStart, onSaved, onClose }: {
+export function EntrySheet({ start, data, editedLine, canChoose, currency, money, partner, onStart, onSaved, onClose }: {
   start: EntryStart
   data: Pick<LedgerData, 'categories' | 'accounts' | 'cards' | 'loans' | 'receivables' | 'people' | 'receivableNames' | 'investments' | 'marks' | 'transfers'>
   editedLine: Line | undefined
   canChoose: boolean
   currency: string
   money: (value: string) => string
+  /** The name of the person they share with in Family, if any. */
+  partner?: string
   /** A save has begun. */
   onStart: () => void
   onSaved: (notice: Notice | null) => void
@@ -69,6 +72,16 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => (field !== 'investment' || investments !== null) && (field !== 'actualDate' || draft.status !== 'paid' || leftToPay(draft, editing) > 0n))
   const repeatable = !plan && marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
   const repeatingLoan = repeat && repeatEvery === 'monthly' ? loanAlreadyRepeating(loans, draft) : undefined
+  /** Null until it is known, and while it cannot be stored. */
+  const [wasPrivate, setWasPrivate] = useState<boolean | null>(null)
+  const editedId = editing?.table === 'expense' ? editing.id : null
+  useEffect(() => {
+    if (!partner) return
+    let active = true
+    isPrivateBill(editedId ?? newId).then((value) => active && setWasPrivate(value)).catch((err) => console.warn('Whether a bill is private could not be read:', err))
+    return () => { active = false }
+  }, [partner, editedId, newId])
+  const canBePrivate = wasPrivate !== null && isSharedBill(draft.type, draft.flow) && draft.paymentMethod !== 'credit_card' && (!editing || editedId !== null)
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
   const title = editing ? 'Edit entry' : plan ? 'Add to ledger' : 'Add entry'
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
@@ -156,6 +169,10 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
             {repeat && <p className="hint">{repeatingLoan
               ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
               : `A new entry is added ${everyLabel(repeatEvery).toLowerCase()} from its date for you to confirm, up to the end date if you set one.`}</p>}
+          </div>}
+          {canBePrivate && <div className="entry-repeat">
+            <label className="manual-opening-toggle"><input type="checkbox" checked={draft.keepPrivate ?? wasPrivate} onChange={(event) => setDraft({ ...draft, keepPrivate: event.target.checked })} />Keep private from {partner}</label>
+            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{partner} does not see this bill{repeat || editedLine?.recurring ? ' or its repeats' : ''} in Family. If it is paid from an account you share, they see only the amount.</p>}
           </div>}
           {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
           {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}

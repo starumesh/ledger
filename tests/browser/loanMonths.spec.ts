@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { day, goTo, openLedger, openSection } from './person'
+import { day, goTo, linkFamily, openLedger, openSection } from './person'
 
 /** What the app says for a loan with this many months left, counting this one. */
 const closes = (months: number) => {
@@ -76,24 +76,17 @@ test('Family shows no loan balance and has no Settings', async ({ page, browser 
   await settings(page, 'Credit cards, people / vendors & loans')
   await addLoan(page, '12')
   await expect(page.getByText('Loan added.')).toBeVisible()
-  await openSection(page, 'Share chosen items with one other person')
-  await page.getByLabel('Their username').fill(theirs)
-  await page.getByRole('button', { name: 'Send invite' }).click()
-  await expect(page.getByText('Invite sent', { exact: true })).toBeVisible()
-  await settings(other, 'You have an invite')
-  await other.locator('#settings-family').getByRole('button', { name: 'Accept' }).click()
-  await expect(other.getByText(/You are linked with/)).toBeVisible()
-  await page.reload()
+  await linkFamily(page, other, theirs)
   await openSection(page, 'Linked with')
   await page.getByRole('switch', { name: 'Bike loan' }).click()
-  await expect(page.getByLabel('What they can do with Bike loan')).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Bike loan' })).toBeChecked()
   await expect(page.locator('.family-balance')).toHaveCount(0)
 
   await goTo(other, 'Ledger')
   for (const person of [page, other]) {
     if (person === page) await goTo(page, 'Ledger')
     await person.getByRole('switch', { name: 'Family' }).click()
-    const card = person.locator('.family-card').filter({ hasText: 'Bike loan' })
+    const card = person.locator('.deck-card').filter({ hasText: 'Bike loan' })
     await expect(card).toBeVisible()
     await expect(person.getByText('60,000')).toHaveCount(0)
     await expect(person.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0)

@@ -61,7 +61,7 @@ const stageOf = (shown: Shown, item: Extract<DeckItem, { kind: 'card' }>) => bil
 
 const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
 
-export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, currency, money }: { /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, partner, currency, money }: { /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; /** The name of the person they share with in Family. */ partner?: string; currency: string; money: (value: string) => string }) {
   /** Null until the first month has loaded. */
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState('')
@@ -358,7 +358,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       {entry && shown && (
         <EntrySheet
           key={entry.key} start={entry} data={shown.data} editedLine={entry.editing ? shown.lines.find((line) => line.edit === entry.editing) : undefined}
-          canChoose={canChoose} currency={currency} money={money}
+          canChoose={canChoose} currency={currency} money={money} partner={partner}
           onStart={() => setError('')}
           onSaved={(saved) => { setNotice(saved); setEntry(null); void load() }}
           onClose={() => {

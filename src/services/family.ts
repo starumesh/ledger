@@ -1,4 +1,5 @@
-import type { FamilyItem, FamilyStatus, Share, ShareKind } from '../domain/family'
+import type { FamilyGoal, FamilyStatus, Share, ShareKind } from '../domain/family'
+import type { FamilyLedger, FamilyMonth } from '../domain/familyLedger'
 import { mapSupabaseError } from './errors'
 import { call, db, everyRow } from './repository'
 
@@ -17,6 +18,7 @@ export async function getFamilyStatus(): Promise<FamilyStatus | null> {
 
 export async function inviteFamily(username: string): Promise<void> {
   await call(db().rpc('invite_family', { p_username: username }))
+  await agreeFamily()
 }
 
 export async function cancelInvite(id: string): Promise<void> {
@@ -25,15 +27,49 @@ export async function cancelInvite(id: string): Promise<void> {
 
 export async function answerInvite(id: string, accept: boolean): Promise<void> {
   await call(db().rpc('answer_family_invite', { p_invite: id, p_accept: accept }))
+  if (accept) await agreeFamily()
 }
 
 export async function stopFamily(): Promise<void> {
   await call(db().rpc('stop_family'))
 }
 
-/** What both people share for a month. Null once they no longer share. */
-export async function loadFamilyMonth(month: string): Promise<FamilyItem[] | null> {
-  return (await call<{ items: FamilyItem[] } | null>(db().rpc('family_view', { p_month: month })))?.items ?? null
+/** Says that the person has read how Family shares. An invite says it before it is sent or accepted. */
+export async function agreeFamily(): Promise<void> {
+  await call(db().rpc('agree_family_ledger'))
+}
+
+/** The ledger of both for a month. Null once they no longer share. */
+export async function loadFamilyLedger(month: string): Promise<FamilyMonth | null> {
+  const data = await call<(Omit<FamilyMonth, 'ledger'> & Partial<FamilyLedger>) | null>(db().rpc('family_ledger', { p_month: month }))
+  if (!data) return null
+  const { first, agreed, partnerAgreed, ...ledger } = data
+  return { first, agreed, partnerAgreed, ledger: ledger.entries ? ledger as FamilyLedger : null }
+}
+
+/** The savings pots both people share, as of a month. Null once they no longer share. */
+export async function loadFamilyGoals(month: string): Promise<FamilyGoal[] | null> {
+  return call<FamilyGoal[] | null>(db().rpc('family_goals', { p_month: month }))
+}
+
+export async function changeFamilyEntry(id: string, entry: { type: string; note: string; amount: string; on: string }): Promise<void> {
+  await call(db().rpc('change_family_entry', { p_id: id, p_type: entry.type, p_note: entry.note, p_amount: entry.amount, p_on: entry.on }))
+}
+
+/** Notes that the person paid the other's bill or EMI. */
+export async function payFamilyBill(id: string, payment: { amount: string; on: string; note: string }): Promise<void> {
+  await call(db().rpc('pay_family_bill', { p_id: id, p_amount: payment.amount, p_on: payment.on, p_note: payment.note }))
+}
+
+export async function removeFamilyPayment(id: string): Promise<void> {
+  await call(db().rpc('remove_family_payment', { p_id: id }))
+}
+
+/** Whether a bill is kept private from the other person. */
+export async function isPrivateBill(id: string): Promise<boolean> {
+  const { data, error } = await db().from('expenses').select('family_private').eq('id', id).maybeSingle()
+  if (error) throw mapSupabaseError(error)
+  return Boolean(data?.family_private)
 }
 
 export async function addFamilyEntry(share: string, entry: { income: boolean; type: string; note: string; amount: string; on: string }): Promise<void> {

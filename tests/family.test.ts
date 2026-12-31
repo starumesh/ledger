@@ -16,7 +16,12 @@ async function as<T = Record<string, unknown>>(user: string, sql: string, params
 const one = async (user: string, sql: string, params: unknown[] = []) => (await as<{ v: any }>(user, sql, params))[0]?.v
 const id = (user: string, sql: string) => one(user, `${sql} returning id as v`) as Promise<string>
 const status = (user: string) => one(user, 'select family_status() as v')
-const view = async (user: string, month: string) => (await one(user, `select family_view($1::date) as v`, [`${month}-01`]))?.items
+/** What family_view works out for someone. Only the database itself can ask for it. Clients get its savings pots from family_goals. */
+const viewed = async (user: string, month: string) => {
+  await db.exec(`select set_config('request.jwt.claim.sub', '${user}', false)`)
+  return (await db.query<{ v: any }>('select family_view($1::date) as v', [`${month}-01`])).rows[0].v
+}
+const view = async (user: string, month: string) => (await viewed(user, month))?.items
 const only = async (user: string, month: string) => { const items = await view(user, month); expect(items).toHaveLength(1); return items[0] }
 const add = (user: string, share: string, extra: { income?: boolean; type?: string; amount?: number; on?: string; note?: string } = {}) =>
   as(user, 'select add_family_entry($1, $2, $3, $4, $5, $6::date)', [share, extra.income ?? false, extra.type ?? 'Groceries', extra.note ?? '', extra.amount ?? 100, extra.on ?? '2026-02-10'])
@@ -37,7 +42,7 @@ beforeAll(async () => {
   // Running it twice is harmless.
   await db.exec(readFileSync('supabase/migrations/20261230090000_family_view.sql', 'utf8'))
   // That brings back two functions that the approval file changes, so it has to follow.
-  for (const file of ['20261231090000_account_approval.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  for (const file of ['20261231090000_account_approval.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // New accounts here are approved. tests/approval.test.ts covers the ones that are not.
   await db.exec('alter table account_approvals alter approved set default true;')
 }, 60000)
@@ -91,7 +96,7 @@ describe('inviting', () => {
     await as(asha, `select invite_family('  RAVI ')`)
     await share(asha, 'account_id', own.bank)
     expect((await status(ravi)).received).toMatchObject([{ name: 'Asha', username: 'asha' }])
-    for (const user of [asha, ravi, stranger]) expect(await one(user, `select family_view('2026-02-01') as v`)).toBeNull()
+    for (const user of [asha, ravi, stranger]) expect(await viewed(user, '2026-02')).toBeNull()
     expect((await status(asha)).partner).toBeNull()
     await as(ravi, `select answer_family_invite($1, true)`, [(await status(ravi)).received[0].id])
     expect((await status(asha)).partner).toEqual({ name: 'Ravi', username: 'ravi' })
@@ -147,7 +152,7 @@ describe('what the other person can read', () => {
       expect(await one(ravi, `select count(*)::int as v from ${table}`), table).toBe(0)
     }
     expect(await one(ravi, 'select count(*)::int as v from profiles')).toBe(1)
-    expect(await one(stranger, `select family_view('2026-02-01') as v`)).toBeNull()
+    expect(await viewed(stranger, '2026-02')).toBeNull()
   })
 
   it('names only the shared items, whatever is shared', async () => {
@@ -261,7 +266,7 @@ describe('sharing settings', () => {
     const before = await one(asha, 'select count(*)::int as v from expenses')
     await as(leaver, 'select stop_family()')
     for (const user of [asha, ravi]) {
-      expect(await one(user, `select family_view('2026-02-01') as v`)).toBeNull()
+      expect(await viewed(user, '2026-02')).toBeNull()
       expect((await status(user)).partner).toBeNull()
     }
     await expect(add(ravi, row)).rejects.toThrow('no longer add')
@@ -355,5 +360,5 @@ it('has no way in for someone who is not signed in, and keeps its helpers to its
     select proname as name, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as user
     from pg_proc where pronamespace = 'public'::regnamespace and proname ~ 'family'`)).rows
   expect(functions.filter((item) => item.anon)).toEqual([])
-  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'answer_family_invite', 'cancel_family_invite', 'family_status', 'family_view', 'invite_family', 'remove_family_entry', 'stop_family'])
+  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'agree_family_ledger', 'answer_family_invite', 'cancel_family_invite', 'change_family_entry', 'family_goals', 'family_ledger', 'family_status', 'invite_family', 'pay_family_bill', 'remove_family_entry', 'remove_family_payment', 'stop_family'])
 })

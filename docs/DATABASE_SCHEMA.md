@@ -150,10 +150,13 @@ A pot tracks progress towards a goal by tagging money and investments the person
 Two people can link and share chosen items. It needs the recurring entries and savings pots migrations first.
 
 - `family_links` holds invites and the one accepted link between two people.
-- `family_shares` has a row for each shared item: view or add, the first and last shared month, and whether its balance shows. What is owed on a loan is never shared, and a check refuses it.
-- `family_payments` holds what the other person put towards a shared loan, bill or pot. These are notes: they change neither ledger, and count only on the Family screen.
-- `family_view(p_month)` returns the shared items of both people for a month. `src/domain/family.ts` works out bills left and who paid what from it. No other report reads it, so neither person's own figures include the other's money.
-- An entry added to a shared account or card is an ordinary ledger entry of the owner, with `added_by` and `added_by_name`.
+- `family_shares` has a row for each shared account, card, loan and savings pot. An account, card or loan is shared whole. A pot also has view or add, and its first and last shared month. `show_balance` is separate. What is owed on a loan is never shared, and a check refuses it.
+- `family_links.inviter_agreed_on` and `invitee_agreed_on` hold the month each person agreed to share one ledger. Until both are set, `family_ledger` gives out nothing.
+- `family_payments` holds what one person put towards the other's bill, EMI or pot. These are notes: they change neither ledger, and count only in Family.
+- `family_ledger(p_month)` returns the entries of both people in one list, with who entered each, the shared accounts, cards and loans, and what each spent. `src/domain/familyLedger.ts` and `src/views/ledger/familyLines.ts` turn it into the lines of the Ledger. No other report reads it, so neither person's own figures include the other's money.
+- `family_goals(p_month)` returns the shared savings pots. It takes them from the older `family_view`, which clients can no longer call.
+
+A bill is an expense that repeats, or that was added before it was paid, and is not an investment. Bills are shared from the month their owner agreed. `family_private` on `expenses` and `recurring_rules` keeps one out, and triggers keep all the repeats of a bill the same. A private bill paid from a shared account shows only its amount, because the account would not add up without it.
 
 The access rules are in `SECURITY.md`.
 

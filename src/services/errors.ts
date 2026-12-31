@@ -71,6 +71,8 @@ export const RAISED: Record<string, string> = {
   'Too many invites today': 'You have sent a lot of invites today. Try again tomorrow.',
   'You are already sharing with someone': 'You can share with one person at a time. Stop sharing in Settings first.',
   'You can no longer add to this': 'You can no longer add to this. What is shared with you has changed.',
+  'You can no longer change this': 'You can no longer change this. It may no longer be shared with you.',
+  'This bill is no longer shared': 'This bill is no longer shared, so nothing was noted.',
   'You can no longer remove this': 'You can no longer remove this. What is shared with you may have changed.',
   'You cannot invite yourself': 'That is your own username. Enter the other person’s.',
   'Use prepay or foreclose for that payment': 'Record this as a prepayment or as closing the loan.',

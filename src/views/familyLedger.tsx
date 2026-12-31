@@ -1,0 +1,320 @@
+import { useEffect, useRef, useState } from 'react'
+import { Banner, Button, MonthNavigator } from '../components/ui'
+import { CardDeck, type DeckCard } from '../components/cardDeck'
+import { Counting } from '../components/counting'
+import { Icon } from '../components/icons'
+import { accountType } from '../domain/accounts'
+import { withCardStatements } from '../domain/statements'
+import type { FamilyPerson } from '../domain/family'
+import { helpedWith, ownedName, sharedCardMonth, spentBy, toneOf, type FamilyMonth, type SharedAccount, type SharedCard, type SharedLoan } from '../domain/familyLedger'
+import { emptyDraft } from '../domain/ledger'
+import { formatPaise, parsePaise } from '../domain/money'
+import { waitingEntries, type WaitingEntry } from '../domain/recurring'
+import { currentMonthStart, dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
+import { plainError } from '../services/errors'
+import * as family from '../services/family'
+import * as api from '../services/repository'
+import { loadLedger, type LedgerData } from '../services/screens'
+import { ConfirmList } from './confirmList'
+import { SharedSheet, type SharedDraft } from './familySheets'
+import { Activity, type Filter } from './ledger/activity'
+import { EntrySheet, type EntryStart, type Notice } from './ledger/entrySheet'
+import { familyLines } from './ledger/familyLines'
+import { buildLines, pendingDues, stillToPay, type Line } from './ledger/lines'
+import { LedgerSkeleton, OtherBills } from './ledger/overview'
+import { useStatusChanges } from './ledger/statusChanges'
+
+type Money = (value: string) => string
+type Who = 'both' | 'me' | 'them'
+
+/** What is open on top of the screen for the other person's side. */
+type SharedForm =
+  | { kind: 'add'; item: SharedAccount | SharedCard; canReceive: boolean }
+  | { kind: 'change'; line: Line }
+  | { kind: 'pay'; line: Line }
+
+/** What Family shares, said before anyone agrees to it. */
+export function FamilyRules({ name }: { name: string }) {
+  return (
+    <ul className="family-rules">
+      <li>Every bill is shared, from this month on. A bill is an expense that repeats, or one you add before it is paid. You can mark any bill as private.</li>
+      <li>When you select an account or a card, all its entries are shared, from every month. {name} can add entries to it.</li>
+      <li>Everything else stays private, and so does what you owe on a loan.</li>
+    </ul>
+  )
+}
+
+/** The Ledger screen of Family: the entries of both people in one list, with a color for who entered each. */
+export function Family({ partner, month, onMonth, currency, money, onEnded }: { partner: FamilyPerson; month: string; onMonth: (month: string) => void; currency: string; money: Money; onEnded: () => void }) {
+  const [shown, setShown] = useState<{ month: string; shared: FamilyMonth; own: LedgerData } | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [who, setWho] = useState<Who>('both')
+  const [filter, setFilter] = useState<Filter>('all')
+  const [search, setSearch] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [agreeing, setAgreeing] = useState(false)
+  const [canChoose, setCanChoose] = useState(false)
+  const [entry, setEntry] = useState<(EntryStart & { key: number; line?: Line }) | null>(null)
+  const [form, setForm] = useState<SharedForm | null>(null)
+  const newest = useRef(0)
+  const timesOpened = useRef(0)
+  const monthKey = month.slice(0, 7)
+
+  const load = async () => {
+    const turn = ++newest.current
+    try {
+      const [shared, own] = await Promise.all([family.loadFamilyLedger(month), loadLedger(month)])
+      if (turn !== newest.current) return
+      if (!shared) return onEnded()
+      setShown({ month, shared, own })
+      setError('')
+    } catch (err) {
+      if (turn !== newest.current) return
+      // Nothing old stays on screen, because it may no longer be shared.
+      setShown(null)
+      setError(plainError(err, 'What you share could not be loaded.'))
+    }
+  }
+  useEffect(() => { void api.canChooseFrequency().then(setCanChoose) }, [])
+  useEffect(() => {
+    setShown(null)
+    void load()
+    const check = () => { if (document.visibilityState === 'visible') void load() }
+    document.addEventListener('visibilitychange', check)
+    return () => { newest.current += 1; document.removeEventListener('visibilitychange', check) }
+  }, [month])
+
+  const accounts = shown?.own.accounts ?? []
+  const cards = shown?.own.cards ?? []
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo } = useStatusChanges({ accounts, cards, notice, setNotice, setError, load })
+
+  const openEntry = (start: EntryStart, line?: Line) => setEntry({ ...start, line, key: timesOpened.current += 1 })
+  const newEntry = () => openEntry({ draft: emptyDraft('Expense', todayIso()), editing: null })
+  const ready = Boolean(shown?.shared.ledger)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (event.key === 'Escape') return document.getElementById('party-menu') ? undefined : setEntry(null)
+      if (!ready || entry || form || event.metaKey || event.ctrlKey || event.altKey || (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable))) return
+      if (event.key.toLowerCase() === 'n') { event.preventDefault(); newEntry() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [ready, entry, form])
+
+  const agree = async () => {
+    if (agreeing) return
+    setAgreeing(true)
+    try {
+      await family.agreeFamily()
+      await load()
+    } catch (err) {
+      setError(plainError(err))
+    }
+    setAgreeing(false)
+  }
+
+  const removeLine = async (line: Line) => {
+    setDeleting(true)
+    setNotice(null)
+    let failure = ''
+    try {
+      const id = line.family!.id
+      if (line.family!.helped) await family.removeFamilyPayment(id)
+      else if (line.family!.changeable) await family.removeFamilyEntry(id)
+      else if (line.key.startsWith('expense-')) await api.deleteExpense(id)
+      else if (line.key.startsWith('income-')) await api.deleteIncome(id)
+      else if (line.key.startsWith('receivable-')) await api.deleteReceivable(id)
+      else if (line.key.startsWith('card-pay-')) await api.deleteCardPayment(id)
+      else if (line.key.startsWith('transfer-')) await api.deleteTransfer(id)
+    } catch (err) {
+      failure = plainError(err, 'Could not delete the entry.')
+    }
+    await load()
+    if (failure) setError(failure)
+    setDeleting(false)
+  }
+
+  const edit = (line: Line) => {
+    if (line.family?.changeable) setForm({ kind: 'change', line })
+    else if (line.edit) openEntry({ draft: { ...line.draft }, editing: line.edit }, line)
+  }
+
+  const showEntries = (name: string) => {
+    setWho('both')
+    setFilter('all')
+    setSearch(name)
+    document.getElementById('activity')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
+  const content = () => {
+    if (!shown) return !error && <LedgerSkeleton />
+    const { shared, own } = shown
+    const { first, ledger } = shared
+    if (!ledger) {
+      return shared.agreed ? (
+        <div className="panel empty">
+          <span className="kind-icon"><Icon name="family" /></span>
+          <h3>Waiting for {partner.name}</h3>
+          <p>You have agreed to one shared ledger. It shows here once {partner.name} opens Family and agrees too. Nothing new is shared until then.</p>
+        </div>
+      ) : (
+        <div className="panel family-agree">
+          <h2>One ledger for both of you</h2>
+          <p>Family now shows your entries and {partner.name}’s in one list. Before it does, please read what is shared.</p>
+          <FamilyRules name={partner.name} />
+          <p>Accounts and cards you already share are then shared whole. You can change this in <a className="text-btn" href="#/settings/family">Settings</a>.</p>
+          <div className="row"><Button disabled={agreeing} onClick={() => void agree()}>Agree and share</Button></div>
+        </div>
+      )
+    }
+
+    const paise = (value: bigint) => money(formatPaise(value))
+    const mine = buildLines(shown.month, own, withCardStatements(own.purchases, own.uploads ?? []))
+    const all = familyLines(ledger, mine, { partner: partner.name, first, monthKey })
+    const lines = who === 'both' ? all : all.filter((line) => (line.by === 'You') === (who === 'me'))
+    const mySpend = spentBy(ledger, true)
+    const theirSpend = spentBy(ledger, false)
+    const sharedWaiting = new Set(ledger.entries.filter((item) => item.mine && item.waiting && !item.private).map((item) => item.id))
+    const waiting = own.marks && who !== 'them' ? waitingEntries(own.expenses, own.income, own.marks, own.links, shown.month, todayIso()).filter((item) => sharedWaiting.has(item.id)) : []
+    // One's own wait under To confirm. The other person's are only listed as bills, because only they can confirm them.
+    const bills = lines.filter((line) => line.type !== 'Card bill due' && (line.recurring !== 'waiting' || line.by !== 'You') && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
+
+    const owner = (item: SharedAccount | SharedCard | SharedLoan) => <><i className={`tone-dot tone-${toneOf(item.mine, first)}`} aria-hidden="true" />{item.mine ? 'Yours' : `${partner.name}’s`}</>
+    const digits = (item: { lastFour: string | null }) => item.lastFour && <> <b>••{item.lastFour}</b></>
+    const add = (item: SharedAccount | SharedCard, isAccount: boolean) => {
+      if (!item.mine) return setForm({ kind: 'add', item, canReceive: isAccount })
+      const same = (own: { name: string; lastFour?: string | null }) => own.name === item.name && (own.lastFour ?? null) === item.lastFour
+      if (isAccount) return openEntry({ draft: { ...emptyDraft('Expense', todayIso()), account: accounts.find(same)?.id ?? '' }, editing: null })
+      const card = cards.find(same)
+      openEntry({ draft: { ...emptyDraft('Card expense', todayIso()), card: card?.id ?? '', bank: card?.bank ?? '' }, editing: null })
+    }
+    const deck: DeckCard[] = [
+      ...ledger.cards.map((card): DeckCard & { due: bigint } => {
+        const figures = sharedCardMonth(card, monthKey, todayIso())
+        return { key: card.share, name: ownedName(card, partner.name), tone: 'credit', due: figures.due, body: <>
+          <header><Icon name="card" /><div><strong>{card.name}</strong><span>{owner(card)} · Credit card{digits(card)}</span></div><button type="button" onClick={() => showEntries(ownedName(card, partner.name))}>Entries</button></header>
+          <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={paise} /></b><em className={figures.due > 0n && figures.dueDate < todayIso() ? 'is-late' : ''}>{figures.due > 0n ? dueHint(figures.dueDate) : figures.billed > 0n ? 'Bill paid' : 'No bill due this month'}</em>
+            {card.open && <button type="button" className="deck-bill" aria-label={`Add entry to ${card.name}`} onClick={() => add(card, false)}>Add entry</button>}</div>
+          <dl>
+            <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
+            <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>
+            {card.owed !== null && <div><dt>Outstanding</dt><dd>{money(card.owed)}</dd></div>}
+          </dl>
+        </> }
+      }).sort((left, right) => left.due === right.due ? 0 : left.due > right.due ? -1 : 1),
+      ...ledger.loans.map((loan): DeckCard => {
+        const emi = ledger.entries.find((item) => item.kind === 'emi' && item.item === loan.share)
+        const left = emi ? parsePaise(emi.amount) - parsePaise(emi.paid) - helpedWith(emi, ledger.helped) : 0n
+        const due = left > 0n ? left : 0n
+        return { key: loan.share, name: ownedName(loan, partner.name), tone: 'loan', body: <>
+          <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{owner(loan)} · Loan{digits(loan)}</span></div><button type="button" onClick={() => showEntries(ownedName(loan, partner.name))}>Entries</button></header>
+          <div className="deck-main"><span>EMI due this month</span><b><Counting paise={due} show={paise} /></b><em className={due > 0n && emi?.due && emi.due < todayIso() ? 'is-late' : ''}>{!emi ? 'No EMI this month' : due > 0n ? dueHint(emi.due!) : 'EMI paid'}</em></div>
+          <dl><div><dt>Due date</dt><dd>{emi?.due ? formatDate(emi.due) : '—'}</dd></div><div><dt>EMI</dt><dd>{emi ? money(emi.amount) : '—'}</dd></div></dl>
+        </> }
+      }),
+      ...ledger.accounts.map((account): DeckCard => {
+        const type = accountType(account.kind)
+        return { key: account.share, name: ownedName(account, partner.name), tone: 'account', body: <>
+          <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{owner(account)} · {type.label}{digits(account)}</span></div><button type="button" onClick={() => showEntries(ownedName(account, partner.name))}>Entries</button></header>
+          <div className="deck-main">
+            <span>{account.balance === null ? 'Balance' : ledger.balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(ledger.balanceOn)}`}</span>
+            <b>{account.balance === null ? 'Not shown' : <Counting paise={parsePaise(account.balance)} show={paise} />}</b>
+            {account.open && <button type="button" className="deck-bill" aria-label={`Add entry to ${account.name}`} onClick={() => add(account, true)}>Add entry</button>}
+          </div>
+          <dl><div><dt>Spent</dt><dd>{money(account.spent)}</dd></div><div><dt>Received</dt><dd>{money(account.received)}</dd></div></dl>
+        </> }
+      }),
+    ]
+
+    return (
+      <>
+        <div className="chips family-who" role="group" aria-label="Whose entries">
+          {([['both', 'Both', null], ['me', 'You', toneOf(true, first)], ['them', partner.name, toneOf(false, first)]] as const).map(([id, label, tone]) => (
+            <button key={id} type="button" aria-pressed={who === id} onClick={() => setWho(id)}>{tone && <i className={`tone-dot tone-${tone}`} aria-hidden="true" />}{label}</button>
+          ))}
+          <p>The color shows who entered it.</p>
+        </div>
+        <div className="overview">
+          <article className="balance">
+            <span className="balance-label">Spent together</span>
+            <div className="balance-figure" role="status"><strong><Counting paise={mySpend + theirSpend} show={paise} /></strong></div>
+            <p>Paid in {monthLabel(month)} on what you both share, counted by whose money it was.</p>
+            <dl className="balance-parts is-family">
+              <div><dt>You</dt><dd><Counting paise={mySpend} show={paise} /></dd></div>
+              <div><dt>{partner.name}</dt><dd><Counting paise={theirSpend} show={paise} /></dd></div>
+              <div><dt>Still to pay</dt><dd>{money(pendingDues(all).toFixed(2))}</dd></div>
+            </dl>
+          </article>
+          {deck.length > 0
+            ? <CardDeck label="Shared cards, loans and accounts" cards={deck} />
+            : <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Select an account or a card to share all its entries.</p><a className="text-btn" href="#/settings/family">Choose what to share</a></div>}
+        </div>
+        <ConfirmList
+          entries={waiting} plans={[]} expenses={[]} planActions={NO_PLANS} accounts={accounts} cards={cards} investments={[]} busy={statusBusy} money={money}
+          onConfirm={confirmWaiting} onSkip={skipWaiting}
+          onEdit={(item: WaitingEntry) => { const line = all.find((other) => other.family?.id === item.id); if (line?.edit) edit(line); else onMonth(`${item.date.slice(0, 7)}-01`) }}
+        />
+        {(bills.length > 0 || waiting.length === 0) && <OtherBills bills={bills} hasDueCards={lines.some((line) => line.type === 'Card bill due')} busy={statusBusy} money={money} onPaid={stepStatus} onHelp={(line) => setForm({ kind: 'pay', line })} />}
+        <Activity
+          lines={lines.filter((line) => line.recurring !== 'waiting')} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
+          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={() => undefined}
+        />
+      </>
+    )
+  }
+
+  const saved = (text: string) => { setForm(null); setNotice({ text }); void load() }
+  const sheet = () => {
+    if (!form) return null
+    const common = { currency, last: todayIso(), onClose: () => setForm(null) }
+    const blank: SharedDraft = { income: false, type: 'Groceries', note: '', amount: '', on: todayIso() }
+    if (form.kind === 'add') return <SharedSheet {...common} title={`Add entry to ${form.item.name}`} hint={`This goes into ${partner.name}’s ledger, in your color. It does not change yours.`} entry={{ income: form.canReceive ? 'choose' : 'no' }} start={blank}
+      onSave={async (draft) => { await family.addFamilyEntry(form.item.share, draft); saved(`Added to ${form.item.name} in ${partner.name}’s ledger.`) }} />
+    const { line } = form
+    const about = line.family!
+    if (form.kind === 'change') return <SharedSheet {...common} title="Edit entry" hint={`You added this to ${partner.name}’s ledger.`} submit="Save changes" entry={{ income: 'fixed' }} start={{ income: about.income, type: about.type, note: about.note, amount: line.amount, on: about.on }}
+      onSave={async (draft) => { await family.changeFamilyEntry(about.id, draft); saved('Entry changed.') }} />
+    const name = line.description || line.type
+    return <SharedSheet {...common} title={`I paid ${name}`} hint={`This shows here in Family. It changes neither your ledger nor ${partner.name}’s.`} submit="Save" start={{ ...blank, amount: stillToPay(line).toFixed(2) }}
+      onSave={async (draft) => { await family.payFamilyBill(about.id, draft); saved(`Noted. ${partner.name} sees that you paid it.`) }} />
+  }
+
+  return (
+    <section className="ledger-home family">
+      <header className="page-head">
+        <div><h1>Family</h1><p>You and {partner.name} in {monthLabel(month)}. You both see the same.</p></div>
+        <div className="page-head-actions">
+          {month !== currentMonthStart() && <button type="button" className="text-btn" onClick={() => onMonth(currentMonthStart())}>This month</button>}
+          <MonthNavigator monthStart={month} onMonthChange={onMonth} />
+        </div>
+      </header>
+      {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
+      {content()}
+      {ready && <button type="button" className="add-entry" aria-label="Add entry" title="Add entry (N)" onClick={newEntry}><Icon name="plus" size={26} /></button>}
+      {notice && (
+        <div className="settings-message" role="status">
+          <Banner tone="ok">{notice.text} {notice.undo && <button type="button" className="text-btn" onClick={() => undo(notice)}>Undo</button>}</Banner>
+          <button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice(null)}><Icon name="close" size={18} /></button>
+        </div>
+      )}
+      {sheet()}
+      {entry && shown && (
+        <EntrySheet
+          key={entry.key} start={entry} data={shown.own} editedLine={entry.line} canChoose={canChoose} currency={currency} money={money} partner={partner.name}
+          onStart={() => setError('')}
+          onSaved={(done) => {
+            setNotice(done ?? (entry.editing ? null : { text: 'Saved in your ledger. It shows here if it is a bill, or is on an account or card you share.' }))
+            setEntry(null)
+            void load()
+          }}
+          onClose={() => setEntry(null)}
+        />
+      )}
+    </section>
+  )
+}
+
+/** Coming up is a person's own list, so Family has none of it. */
+const NO_PLANS = { onAdd: () => undefined, onEdit: () => undefined, onPutOff: () => undefined, onDelete: () => undefined }

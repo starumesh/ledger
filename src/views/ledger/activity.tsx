@@ -33,6 +33,11 @@ function readColumns(): ColumnId[] {
   }
 }
 
+/** Who entered a line, in their color. Only lines in Family have one. */
+export function EnteredBy({ line }: { line: Line }) {
+  return line.by ? <span className="entered-by">{line.by}</span> : null
+}
+
 export type Filter = 'all' | 'out' | 'in' | 'unpaid'
 
 const FILTERS: { id: Filter; label: string; test: (line: Line) => boolean }[] = [
@@ -43,6 +48,7 @@ const FILTERS: { id: Filter; label: string; test: (line: Line) => boolean }[] = 
 ]
 
 function canDelete(line: Line): boolean {
+  if (line.family && !line.edit) return line.family.changeable || line.family.helped === true || !line.key.startsWith('family-')
   return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-') || line.key.startsWith('transfer-')
 }
 
@@ -59,7 +65,7 @@ function RowTools({ line, note, confirming, busy, onHealth, onEdit, onAsk, onCan
   return (
     <div className="row-actions">
       {onHealth && <button type="button" className="edit-icon" aria-label={`Card health for ${line.who}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button>}
-      {line.edit && <button type="button" className="edit-icon" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="edit" size={18} /></button>}
+      {(line.edit || line.family?.changeable) && <button type="button" className="edit-icon" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="edit" size={18} /></button>}
       {canDelete(line) && <button type="button" className="edit-icon" aria-label="Delete" title="Delete" onClick={onAsk}><Icon name="trash" size={18} /></button>}
     </div>
   )
@@ -71,6 +77,8 @@ type StatusStep = { kind: 'expense' | 'income' | 'receivable'; forward: boolean;
 export function statusStep(line: Line): StatusStep | null {
   if (line.incomeRecord) return line.status === 'received' ? null : { kind: 'income', forward: true, label: 'Mark as received' }
   if (line.edit?.table === 'expense' && line.draft.paymentMethod !== 'credit_card') {
+    // What the other person in Family paid is not taken back from here.
+    if (line.status === 'paid' && line.settled !== undefined && Number(line.settled) > Number(line.edit.amountPaid)) return null
     return line.status === 'paid' ? { kind: 'expense', forward: false, label: 'Mark as not paid' } : { kind: 'expense', forward: true, label: 'Mark as paid' }
   }
   if (line.edit?.table === 'receivable') {
@@ -157,6 +165,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const shared = lines.some((line) => line.by)
   const hasLinkedPeople = lines.some((line) => line.person)
   const visible = TABLE_COLUMNS.filter((column) => columns.includes(column.id) && (column.id !== 'person' || hasLinkedPeople))
   const toggleColumn = (id: ColumnId) => {
@@ -169,7 +178,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
 
   const query = search.trim().toLowerCase()
   const activeFilter = FILTERS.find((item) => item.id === filter) ?? FILTERS[0]
-  const shown = lines.filter((line) => activeFilter.test(line) && (!query || [line.type, line.description, line.person, line.who, line.amount, ...(line.figures ?? []).map((figure) => figure.amount)].some((text) => text.toLowerCase().includes(query))))
+  const shown = lines.filter((line) => activeFilter.test(line) && (!query || [line.type, line.by ?? '', line.description, line.person, line.who, line.amount, ...(line.figures ?? []).map((figure) => figure.amount)].some((text) => text.toLowerCase().includes(query))))
   const described = (line: Line) => [line.description, ...(line.figures ?? []).map((figure) => `${figure.label} ${money(figure.amount)}`)].filter(Boolean).join(' · ')
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
   const tools = (line: Line) => {
@@ -199,7 +208,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
           <div className="ledger-table">
             <table>
               <thead>
-                <tr>{visible.map((column) => <th key={column.id} className={`col-${column.id}${column.id === 'amount' ? ' num' : ''}`}>{column.label}</th>)}<th className="actions-head"><span className="sr-only">Actions</span></th></tr>
+                <tr>{shared && <th className="col-by">Entered by</th>}{visible.map((column) => <th key={column.id} className={`col-${column.id}${column.id === 'amount' ? ' num' : ''}`}>{column.label}</th>)}<th className="actions-head"><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody>
                 {shown.map((line) => {
@@ -214,7 +223,8 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
                     due: line.due ? <span className={late ? 'is-late' : ''} title={late ? dueHint(line.due) : undefined}>{formatDate(line.due)}</span> : '—',
                     status: <LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} />,
                   }
-                  return <tr key={line.key}>
+                  return <tr key={line.key} className={line.tone && `tone-${line.tone}`}>
+                    {shared && <td className="col-by"><EnteredBy line={line} /></td>}
                     {visible.map((column) => <td key={column.id} className={`col-${column.id}${column.id === 'amount' ? ` num${line.positive ? ' amount-pos' : ''}` : ''}`}>{values[column.id]}</td>)}
                     <td>{tools(line)}</td>
                   </tr>
@@ -223,10 +233,10 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
             </table>
           </div>
           <ul className="mobile-list">
-            {shown.map((line) => <li key={line.key}>
+            {shown.map((line) => <li key={line.key} className={line.tone && `tone-${line.tone}`}>
               <KindIcon type={line.type} />
               <div className="mobile-main">
-                <strong>{line.figures ? line.type : line.description || line.type}</strong>
+                <strong>{line.figures ? line.type : line.description || line.type} <EnteredBy line={line} /></strong>
                 <span>{[line.figures ? '' : line.description ? line.type : '', line.who, line.person, line.figures ? described(line) : ''].filter(Boolean).join(' · ')}</span>
               </div>
               <b className={line.positive ? 'amount-pos' : ''}>{signed(line)}</b>
