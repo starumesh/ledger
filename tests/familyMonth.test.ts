@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addableDays } from '../src/domain/family'
-import { helpedWith, sharedCardMonth, spentBy, spentByType, toneOf, type FamilyLedger, type SharedCard, type SharedEntry } from '../src/domain/familyLedger'
+import { helpedWith, sharedCardMonth, spentBy, spentByType, theirWaiting, toneOf, type FamilyLedger, type SharedCard, type SharedEntry } from '../src/domain/familyLedger'
 import { emptyDraft } from '../src/domain/ledger'
 import { familyLines } from '../src/views/ledger/familyLines'
 import { stillToPay, type Line } from '../src/views/ledger/lines'
@@ -79,4 +79,18 @@ it('lets a goal be added to only on days that are shared and have come', () => {
   expect(addableDays(goal, '2027-02')).toEqual({ first: '2027-02-01', last: '2027-02-10' })
   for (const month of ['2027-01', '2027-03']) expect(addableDays(goal, month)).toBeNull()
   expect(addableDays({ ...goal, canAdd: false }, '2027-02')).toBeNull()
+})
+
+describe('what the other person has waiting', () => {
+  const entry = (values: Partial<SharedEntry>): SharedEntry => ({ id: 'a', kind: 'expense', mine: false, byMe: false, type: 'Internet', note: '', amount: '999.00', paid: '0.00', on: '2026-03-05', bill: '2026-03-05', due: '2026-03-07', income: false, onCard: false, item: null, waiting: true, repeats: true, private: false, changeable: false, ...values })
+  const ids = (entries: SharedEntry[], helped: FamilyLedger['helped'] = []) => theirWaiting({ entries, helped }).map((item) => [item.id, item.table, item.date])
+
+  it('is listed by the day it falls due, or was put on the card', () => {
+    expect(ids([entry({}), entry({ id: 'b', onCard: true }), entry({ id: 'c', kind: 'income', income: true, bill: null })])).toEqual([['a', 'expense', '2026-03-07'], ['b', 'expense', '2026-03-05'], ['c', 'income', '2026-03-07']])
+  })
+
+  it('leaves out one’s own, private ones, and what is paid', () => {
+    expect(ids([entry({ mine: true }), entry({ private: true }), entry({ waiting: false }), entry({ paid: '10.00' })])).toEqual([])
+    expect(ids([entry({})], [{ id: 'n', byMe: true, expense: 'a', loan: null, type: 'Internet', note: '', amount: '999.00', on: '2026-03-05' }])).toEqual([])
+  })
 })

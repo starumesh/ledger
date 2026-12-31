@@ -95,6 +95,33 @@ describe('what is shared', () => {
     for (const hidden of [own.secret, own.bank, own.card]) expect(JSON.stringify(paid)).not.toContain(hidden)
   })
 
+  it('is also what was marked paid by mistake as it was added, once that is taken back', async () => {
+    const rent = await spend(asha, 'Rent', 700, '2026-02-05', { paid: own.secret })
+    expect(await types(ravi)).toEqual([])
+    await as(asha, 'delete from expense_payments where expense_id = $1', [rent])
+    expect((await ledger(ravi)).entries).toMatchObject([{ type: 'Rent', amount: '700.00', paid: '0.00' }])
+    // Like any bill, it stays once it is paid.
+    await as(asha, `select record_expense_payment($1, 700, '2026-02-06', $2)`, [rent, own.secret])
+    expect((await ledger(ravi)).entries).toMatchObject([{ type: 'Rent', paid: '700.00' }])
+    // Marked private, it goes.
+    await as(asha, 'update expenses set family_private = true where id = $1', [rent])
+    expect(await types(ravi)).toEqual([])
+  })
+
+  it('is not what was taken back by mistake, once that is undone', async () => {
+    const lunch = await spend(asha, 'SECRET lunch', 50, '2026-02-05', { paid: own.secret })
+    await as(asha, 'delete from expense_payments where expense_id = $1', [lunch])
+    await as(asha, 'update expenses set paid_when_added = true where id = $1', [lunch])
+    await as(asha, `select record_expense_payment($1, 50, '2026-02-05', $2)`, [lunch, own.secret])
+    expect(await types(ravi)).toEqual([])
+    // Nor when only a part of what was paid is taken back.
+    await as(asha, 'delete from expense_payments where expense_id = $1', [lunch])
+    await as(asha, 'update expenses set paid_when_added = true where id = $1', [lunch])
+    for (const day of ['05', '06']) await as(asha, `select record_expense_payment($1, 20, $2, $3)`, [lunch, `2026-02-${day}`, own.secret])
+    await as(asha, `delete from expense_payments where expense_id = $1 and payment_date = '2026-02-06'`, [lunch])
+    expect(await types(ravi)).toEqual([])
+  })
+
   it('is everything on an account or card that is selected, of any month', async () => {
     await spend(asha, 'Lunch', 50, '2026-01-05', { paid: own.bank })
     await as(asha, `insert into income_entries (source, account_id, expected_amount, actual_amount, expected_date, actual_date, status) values ('Salary', '${own.bank}', 900, 900, '2026-01-02', '2026-01-02', 'received')`)
@@ -197,6 +224,29 @@ describe('a private bill', () => {
     await expect(as(ravi, `select pay_family_bill($1, 10, '2026-02-07', '')`, [gift])).rejects.toThrow('no longer shared')
   })
 
+  it('stays private when an entry typed by hand is taken as one of its repeats', async () => {
+    const gift = await spend(asha, 'SECRET gift', 90, '2026-02-05', { private: true })
+    await spend(asha, 'SECRET gift', 90, '2026-03-05')
+    await as(asha, `select repeat_entry('expense', $1, null, '2026-02-05')`, [gift])
+    await as(asha, `select add_recurring_entries('2026-03-05')`)
+    expect(await as(asha, `select distinct family_private, recurring_rule_id is not null as repeats from expenses`)).toEqual([{ family_private: true, repeats: true }])
+    expect(await as(asha, 'select family_private from recurring_rules')).toEqual([{ family_private: true }])
+    for (const month of ['2026-02', '2026-03']) expect(await types(ravi, month)).toEqual([])
+  })
+
+  it('shows only what a shared account paid of it', async () => {
+    await share(asha, 'account_id', own.bank)
+    const gift = await spend(asha, 'SECRET gift', 90, '2026-02-05', { account: own.bank, private: true })
+    await as(asha, `select record_expense_payment($1, 60, '2026-02-06', $2)`, [gift, own.secret])
+    // Meant for the shared account, but so far paid from another.
+    expect(await ledger(ravi)).toMatchObject({ entries: [], spent: [] })
+    await as(asha, `select record_expense_payment($1, 20, '2026-02-07', $2)`, [gift, own.bank])
+    const seen = await ledger(ravi)
+    expect(seen.entries).toMatchObject([{ type: 'Private', amount: '20.00', paid: '20.00' }])
+    expect(seen.spent).toEqual([{ mine: false, type: 'Private', amount: '20.00' }])
+    expect(seen.accounts).toMatchObject([{ spent: '20.00' }])
+  })
+
   it('uses the same investment names as the app', async () => {
     expect((await db.query<{ v: string[] }>('select family_investment_names() as v')).rows[0].v).toEqual(INVESTED_NAMES)
   })
@@ -237,6 +287,88 @@ describe('what one can do to the other’s', () => {
     expect((await ledger(ravi)).helped).toEqual([])
   })
 
+  describe('is to confirm what repeats', () => {
+    const later = (table: string) => as(asha, `select id, user_id, to_confirm, confirmed_by from ${table} order by 1`)
+    const repeat = async (extra: { account?: string; private?: boolean } = {}) => {
+      const first = await spend(asha, 'Internet', 999, '2026-02-05', extra)
+      await as(asha, `select repeat_entry('expense', $1, null, '2026-02-05')`, [first])
+      await as(asha, `select add_recurring_entries('2026-03-31')`)
+      return one(asha, `select id as v from expenses where name = 'Internet' and due_date = '2026-03-05'`) as Promise<string>
+    }
+
+    it('in the ledger of its owner, on its own day and from its own account, and to undo that', async () => {
+      const bill = await repeat({ account: own.secret })
+      expect((await ledger(ravi, '2026-03')).entries).toMatchObject([{ id: bill, waiting: true, paid: '0.00' }])
+      await as(ravi, 'select confirm_family_entry($1)', [bill])
+      expect(await as(asha, `select account_id, amount::text, payment_date::text as day, user_id from expense_payments where expense_id = $1`, [bill])).toEqual([{ account_id: own.secret, amount: '999.00', day: '2026-03-05', user_id: asha }])
+      expect(await one(ravi, 'select count(*)::int as v from expense_payments')).toBe(0)
+      // The account is not shared, so it is still not named.
+      const seen = JSON.stringify(await ledger(ravi, '2026-03'))
+      expect(seen).not.toContain('SECRET')
+      expect(seen).not.toContain(own.secret)
+      await expect(as(ravi, 'select confirm_family_entry($1)', [bill])).rejects.toThrow('already confirmed')
+      await as(ravi, 'select undo_family_confirm($1)', [bill])
+      expect((await ledger(asha, '2026-03')).entries).toMatchObject([{ id: bill, waiting: true, paid: '0.00' }])
+      await expect(as(ravi, 'select undo_family_confirm($1)', [bill])).rejects.toThrow('no longer change')
+    })
+
+    it('for income and card purchases on what is shared, and not on anything else', async () => {
+      const rule = (kind: string, column: string, item: string, name: string) => id(asha, `insert into recurring_rules (kind, cadence, start_date, day_of_month, name, amount, ${column}${kind === 'expense' ? ', payment_method' : ''}) values ('${kind}', 'monthly', '2026-03-05', 5, '${name}', 500, '${item}'${kind === 'expense' ? `, 'credit_card'` : ''})`)
+      await rule('income', 'account_id', own.bank, 'Rent in')
+      await rule('expense', 'card_id', own.card, 'Music')
+      await as(asha, `select add_recurring_entries('2026-03-31')`)
+      const pay = await one(asha, `select id as v from income_entries where expected_date = '2026-03-05'`)
+      const music = await one(asha, `select id as v from expenses where purchase_date = '2026-03-05'`)
+      for (const item of [pay, music]) await expect(as(ravi, 'select confirm_family_entry($1)', [item])).rejects.toThrow('no longer change')
+      await share(asha, 'account_id', own.bank)
+      await share(asha, 'card_id', own.card)
+      for (const item of [pay, music]) await as(ravi, 'select confirm_family_entry($1)', [item])
+      expect(await as(asha, `select status, actual_amount::text as amount, actual_date::text as day from income_entries where id = $1`, [pay])).toEqual([{ status: 'received', amount: '500.00', day: '2026-03-05' }])
+      expect((await ledger(ravi, '2026-03')).entries.map((item: any) => [item.type, item.waiting && item.paid === '0.00'])).toEqual(expect.arrayContaining([['Music', false], ['Rent in', false]]))
+      for (const item of [pay, music]) await as(ravi, 'select undo_family_confirm($1)', [item])
+      expect(await as(asha, `select status, actual_amount from income_entries where id = $1`, [pay])).toEqual([{ status: 'expected', actual_amount: null }])
+      expect((await later('expenses')).find((row) => row.id === music)).toMatchObject({ to_confirm: true, confirmed_by: null })
+    })
+
+    it('but not a private one, one of their own, or as a stranger', async () => {
+      const hidden = await repeat({ account: own.bank, private: true })
+      await share(asha, 'account_id', own.bank)
+      await expect(as(ravi, 'select confirm_family_entry($1)', [hidden])).rejects.toThrow('no longer change')
+      await as(asha, 'update expenses set family_private = false where id = $1', [hidden])
+      for (const user of [asha, stranger]) await expect(as(user, 'select confirm_family_entry($1)', [hidden])).rejects.toThrow('no longer change')
+      await as(ravi, 'select confirm_family_entry($1)', [hidden])
+    })
+
+    it('and does not let them undo what its owner confirmed', async () => {
+      const bill = await repeat({ account: own.bank })
+      await as(ravi, 'select confirm_family_entry($1)', [bill])
+      // The owner takes it back, and then confirms it.
+      await as(asha, 'delete from expense_payments where expense_id = $1', [bill])
+      await as(asha, `select record_expense_payment($1, 999, '2026-03-05', $2)`, [bill, own.bank])
+      await expect(as(ravi, 'select undo_family_confirm($1)', [bill])).rejects.toThrow('no longer change')
+    })
+
+    it.each([
+      ['paid more and took the first payment back', [`update expenses set amount = 1500 where id = $1`, `select record_expense_payment($1, 501, '2026-03-06', (select account_id from expenses where id = $1))`, `delete from expense_payments where expense_id = $1 and amount = 999`]],
+      ['changed the day of the payment', [`update expense_payments set payment_date = '2026-03-04' where expense_id = $1`]],
+      ['changed the amount', [`update expenses set amount = 1500 where id = $1`]],
+    ])('and not once its owner has %s', async (_what, changes) => {
+      const bill = await repeat({ account: own.bank })
+      await as(ravi, 'select confirm_family_entry($1)', [bill])
+      for (const change of changes) await as(asha, change, [bill])
+      await expect(as(ravi, 'select undo_family_confirm($1)', [bill])).rejects.toThrow('no longer change')
+      expect(await one(asha, 'select count(*)::int as v from expense_payments where expense_id = $1', [bill])).toBe(1)
+    })
+
+    it('and asks its owner when there is no account to take it from', async () => {
+      const bill = await repeat()
+      await expect(as(ravi, 'select confirm_family_entry($1)', [bill])).rejects.toThrow('has no account')
+      await as(asha, 'update financial_accounts set enabled = false where id = $1', [own.secret])
+      await as(ravi, 'select confirm_family_entry($1)', [bill])
+      expect(await one(asha, 'select account_id as v from expense_payments where expense_id = $1', [bill])).toBe(own.bank)
+    })
+  })
+
   it('ends when either stops sharing', async () => {
     const row = await share(asha, 'account_id', own.bank)
     const rent = await spend(asha, 'Rent', 700, '2026-02-05')
@@ -268,4 +400,29 @@ it('opens up accounts and cards chosen before, but not savings pots, once both a
   expect(await as(asha, kept)).toEqual([{ pot: false, access: 'view', every: false }, { pot: true, access: 'view', every: false }])
   await as(ravi, 'select agree_family_ledger()')
   expect(await as(asha, kept)).toEqual([{ pot: false, access: 'add', every: true }, { pot: true, access: 'view', every: false }])
+  // Agreeing again changes nothing that was chosen since.
+  await as(asha, `update family_shares set access = 'view' where pot_id is null`)
+  for (const user of [ravi, asha]) await as(user, 'select agree_family_ledger()')
+  expect(await as(asha, kept)).toMatchObject([{ access: 'view' }, { access: 'view' }])
+})
+
+it('lets an account be deleted by the sign-in service, which has no rights of its own on the ledger', async () => {
+  await link()
+  await share(asha, 'account_id', own.bank)
+  const lunch = await spend(asha, 'Lunch', 50, '2026-02-05', { paid: own.bank })
+  const bill = await spend(asha, 'Internet', 999, '2026-02-05', { account: own.bank })
+  await as(asha, `select repeat_entry('expense', $1, null, '2026-02-05')`, [bill])
+  await as(asha, `select add_recurring_entries('2026-03-31')`)
+  await as(ravi, 'select confirm_family_entry($1)', [await one(asha, `select id as v from expenses where due_date = '2026-03-05'`)])
+  await db.exec(`do $$ begin create role sign_in_service nologin; exception when duplicate_object then null; end $$; grant usage on schema auth to sign_in_service; grant select, delete on auth.users to sign_in_service;`)
+  // The one who confirmed goes first, and then the one whose entries they are.
+  for (const user of [ravi, asha]) {
+    await db.exec(`select set_config('request.jwt.claim.sub', '', false); set role sign_in_service;`)
+    try {
+      await db.query('delete from auth.users where id = $1', [user])
+    } finally {
+      await db.exec('reset role;')
+    }
+  }
+  expect((await db.query('select 1 from expenses where id = $1 or user_id = $2', [lunch, asha])).rows).toEqual([])
 })

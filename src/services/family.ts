@@ -61,6 +61,15 @@ export async function payFamilyBill(id: string, payment: { amount: string; on: s
   await call(db().rpc('pay_family_bill', { p_id: id, p_amount: payment.amount, p_on: payment.on, p_note: payment.note }))
 }
 
+/** Confirms a repeating entry of the other person, in their ledger. */
+export async function confirmFamilyEntry(id: string): Promise<void> {
+  await call(db().rpc('confirm_family_entry', { p_id: id }))
+}
+
+export async function undoFamilyConfirm(id: string): Promise<void> {
+  await call(db().rpc('undo_family_confirm', { p_id: id }))
+}
+
 export async function removeFamilyPayment(id: string): Promise<void> {
   await call(db().rpc('remove_family_payment', { p_id: id }))
 }
@@ -70,6 +79,22 @@ export async function isPrivateBill(id: string): Promise<boolean> {
   const { data, error } = await db().from('expenses').select('family_private').eq('id', id).maybeSingle()
   if (error) throw mapSupabaseError(error)
   return Boolean(data?.family_private)
+}
+
+/** Whether an expense was paid as it was added, which keeps it out of Family, and whether it is private as well. */
+export async function whyHidden(id: string): Promise<{ asPaid: boolean; isPrivate: boolean }> {
+  const { data, error } = await db().from('expenses').select('paid_when_added, family_private').eq('id', id).maybeSingle()
+  // The database has no shared ledger yet, so there is nothing to keep out of it.
+  if (error?.code === '42703') return { asPaid: false, isPrivate: false }
+  // Anything else stops the change, because it could show something that was hidden.
+  if (error) throw mapSupabaseError(error)
+  return { asPaid: Boolean(data?.paid_when_added), isPrivate: Boolean(data?.family_private) }
+}
+
+/** Puts that back, for a payment that was taken back by mistake. */
+export async function hideAsPaid(id: string): Promise<void> {
+  const { error } = await db().from('expenses').update({ paid_when_added: true }).eq('id', id)
+  if (error) throw mapSupabaseError(error)
 }
 
 export async function addFamilyEntry(share: string, entry: { income: boolean; type: string; note: string; amount: string; on: string }): Promise<void> {

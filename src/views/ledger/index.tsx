@@ -159,7 +159,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
 
   const accounts = shown?.data.accounts ?? []
   const cards = shown?.data.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
 
   /** Each opening gets a key of its own, so that the form never keeps anything from the time before. */
   const openEntry = (start: EntryStart) => setEntry({ ...start, key: timesOpened.current += 1 })
