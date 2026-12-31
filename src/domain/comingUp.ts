@@ -18,6 +18,10 @@ export type Planned = {
   amount: string
   /** True once the person chose Not now. */
   putOff: boolean
+  /** Kept out of Family. Undefined while that cannot be stored. */
+  isPrivate?: boolean
+  /** The other person in Family has it in their list. */
+  theirs?: boolean
 }
 
 /** How many days an expense stays under To confirm at the least, so that one from the last days of a month is not missed. */
@@ -163,5 +167,5 @@ export function plannedCategories(categories: Parameters<typeof entryOptions>[0]
 
 /** The entry form as it opens for something from the list. The date stays empty until the person picks it, unless its day is known. */
 export function plannedDraft(plan: Planned): EntryDraft {
-  return { ...emptyDraft(plan.category || 'Expense', plannedDate(plan)), flow: 'expense', notes: plan.note, amount: plan.amount.replace(/\.00$/, '') }
+  return { ...emptyDraft(plan.category || 'Expense', plannedDate(plan)), flow: 'expense', notes: plan.note, amount: plan.amount.replace(/\.00$/, ''), ...(plan.isPrivate ? { keepPrivate: true } : {}) }
 }

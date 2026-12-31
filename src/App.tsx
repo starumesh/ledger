@@ -276,7 +276,7 @@ function SignedApp() {
               // One item with two parts: the word goes to the Ledger, and its icon opens Coming up from any month and any screen.
               return (
                 <div key={item.id} className={`nav-pair${current ? ' active' : ''}`}>
-                  <button type="button" className="coming-open" aria-label="Coming up" title="Coming up: expenses expected later" onClick={() => { setShown('mine'); setPlanning(true); go('ledger') }}><Icon name="calendar" /></button>
+                  <button type="button" className="coming-open" aria-label="Coming up" title="Coming up: expenses expected later" onClick={() => { setPlanning(true); go('ledger') }}><Icon name="calendar" /></button>
                   {link(false)}
                 </div>
               )
@@ -294,7 +294,7 @@ function SignedApp() {
       </header>
       <main className="main">
         {partner ? <>
-          {view === 'ledger' && <Family key={partner.username} partner={partner} month={month} onMonth={setMonth} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
+          {view === 'ledger' && <Family key={partner.username} planning={planning} onPlanning={() => setPlanning(false)} partner={partner} month={month} onMonth={setMonth} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
           {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
           {view === 'insights' && <FamilyInsights key={partner.username} partner={partner} period={launchPeriod(launch) ?? 'financial'} money={money} onEnded={endFamily} />}
         </> : <>

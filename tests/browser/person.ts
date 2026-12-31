@@ -95,7 +95,7 @@ export async function linkFamily(page: Page, other: Page, theirs: string, everyt
   await other.reload()
   await settings(other)
   await openSection(other, 'You have an invite')
-  await expect(other.locator('#settings-family')).toContainText('You can mark any entry as private')
+  await expect(other.locator('#settings-family')).toContainText('You can mark anything as private')
   await other.locator('#settings-family .family-invites').getByRole('switch', { name: 'Share everything' }).setChecked(everything)
   await other.locator('#settings-family').getByRole('button', { name: 'Accept' }).click()
   await expect(other.getByText(/You are linked with/)).toBeVisible()

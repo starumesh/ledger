@@ -261,7 +261,7 @@ describe('sharing settings', () => {
   })
 
   it.each([['the owner', asha], ['the partner', ravi]])('stops everything when %s leaves, and each keeps their own ledger', async (_, leaver) => {
-    const row = await share(asha, 'account_id', own.bank, `access='add'`)
+    const row = await share(asha, 'pot_id', own.pot, `access='add'`)
     await add(ravi, row)
     const before = await one(asha, 'select count(*)::int as v from expenses')
     await as(leaver, 'select stop_family()')
@@ -281,7 +281,7 @@ describe('adding to a shared item', () => {
   beforeEach(link)
 
   it('needs add access, a date in the shared months, and a real amount', async () => {
-    const row = await share(asha, 'account_id', own.bank)
+    const row = await share(asha, 'pot_id', own.pot)
     await expect(add(ravi, row)).rejects.toThrow('no longer add')
     await as(asha, `update family_shares set access = 'add', from_month = '2026-02-01', to_month = '2026-02-01'`)
     await expect(add(stranger, row)).rejects.toThrow('no longer add')
@@ -289,37 +289,21 @@ describe('adding to a shared item', () => {
     for (const on of ['2026-01-31', '2026-03-01']) await expect(add(ravi, row, { on })).rejects.toThrow('outside the months')
     await expect(add(ravi, row, { on: '2999-01-01' })).rejects.toThrow('up to today')
     for (const amount of [0, -5, 0.001]) await expect(add(ravi, row, { amount })).rejects.toThrow('must be positive')
-    await expect(add(ravi, row, { type: ' ' })).rejects.toThrow('what this is for')
     await add(ravi, row, { on: '2026-02-28' })
   })
 
-  it('puts account and card entries in the owner\'s ledger, marked with who added them', async () => {
-    const bank = await share(asha, 'account_id', own.bank, `access='add'`)
-    const card = await share(asha, 'card_id', own.card, `access='add'`)
-    const before = Number(await one(asha, `select cash_position_base('2026-02-28')::text as v`))
-    await add(ravi, bank, { amount: 60, note: 'Milk' })
-    await add(ravi, bank, { amount: 25, income: true, type: 'Refund' })
-    await add(ravi, card, { amount: 90, type: 'Shopping', on: '2026-02-11' })
-    expect(Number(await one(asha, `select cash_position_base('2026-02-28')::text as v`))).toBe(before - 35)
-    expect(await as(asha, `select name, amount::text, billing_date::text as bill, due_date::text as due, added_by_name as by from expenses where added_by is not null order by amount`)).toEqual([
-      { name: 'Groceries', amount: '60.00', bill: '2026-02-10', due: '2026-02-10', by: 'Ravi' }, { name: 'Shopping', amount: '90.00', bill: '2026-03-10', due: '2026-03-28', by: 'Ravi' }])
-    // Nothing of it counts in the other person's own ledger.
-    expect(await one(ravi, 'select (select count(*) from expenses) + (select count(*) from income_entries) + (select count(*) from expense_payments) as v')).toBe(0)
-    const entry = (await view(ravi, '2026-02')).find((item: any) => item.kind === 'account').entries.find((item: any) => item.note === 'Milk')
-    expect(entry).toMatchObject({ addedBy: 'Ravi', removable: true })
-    await as(ravi, 'select remove_family_entry($1)', [entry.removeId])
-    expect(await one(asha, `select count(*)::int as v from expenses where notes = 'Milk'`)).toBe(0)
+  it('is not possible for an account or card, which only their owner uses', async () => {
+    for (const row of [await share(asha, 'account_id', own.bank, `access='add'`), await share(asha, 'card_id', own.card, `access='add'`)]) await expect(add(ravi, row)).rejects.toThrow('your own account')
   })
 
-  it('lets a person take back only what they added, while they can still add', async () => {
-    const row = await share(asha, 'account_id', own.bank, `access='add'`)
+  it('lets a person take back what they added to an account before that, and nothing else', async () => {
+    await share(asha, 'account_id', own.bank, `access='add'`)
     const food = await one(asha, `select id as v from expenses where name = 'Food'`)
     await expect(as(ravi, 'select remove_family_entry($1)', [food])).rejects.toThrow('no longer remove')
-    await add(ravi, row)
-    const added = await one(asha, `select id as v from expenses where added_by is not null`)
+    const added = await id(asha, `insert into expenses (name, amount, payment_method, billing_date, due_date, account_id, added_by, added_by_name) values ('Milk', 60, 'bank', '2026-02-10', '2026-02-10', '${own.bank}', '${ravi}', 'Ravi')`)
     await expect(as(stranger, 'select remove_family_entry($1)', [added])).rejects.toThrow('no longer remove')
-    await as(asha, `update family_shares set access = 'view'`)
-    await expect(as(ravi, 'select remove_family_entry($1)', [added])).rejects.toThrow('no longer remove')
+    await as(ravi, 'select remove_family_entry($1)', [added])
+    expect(await one(asha, `select count(*)::int as v from expenses where name = 'Milk'`)).toBe(0)
   })
 
   it('shows a bill that does not come every month only in the months it is due', async () => {
@@ -360,5 +344,5 @@ it('has no way in for someone who is not signed in, and keeps its helpers to its
     select proname as name, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as user
     from pg_proc where pronamespace = 'public'::regnamespace and proname ~ 'family'`)).rows
   expect(functions.filter((item) => item.anon)).toEqual([])
-  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'agree_family_ledger', 'answer_family_invite', 'cancel_family_invite', 'change_family_entry', 'confirm_family_entry', 'family_goals', 'family_ledger', 'family_status', 'invite_family', 'my_family_everything', 'pay_family_bill', 'remove_family_entry', 'remove_family_payment', 'set_family_everything', 'stop_family', 'undo_family_confirm'])
+  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'add_family_plan', 'agree_family_ledger', 'answer_family_invite', 'cancel_family_invite', 'family_goals', 'family_ledger', 'family_plans', 'family_status', 'invite_family', 'my_family_everything', 'my_family_plans', 'remove_family_entry', 'remove_family_payment', 'set_family_everything', 'set_family_plans', 'stop_family'])
 })

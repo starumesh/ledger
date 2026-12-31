@@ -103,6 +103,8 @@ describe('uploaded card bill', () => {
     await buy('100', 'now()')
     await bill('60')
     expect(await due()).toBe('60.00 of 60.00')
+    // Only what is added later counts, and the clock here moves in whole milliseconds.
+    await new Promise((done) => setTimeout(done, 5))
     await buy('30', 'now()')
     await buy('7', "'2030-02-07 23:30+05:30'")
     expect(await due()).toBe('97.00 of 60.00')

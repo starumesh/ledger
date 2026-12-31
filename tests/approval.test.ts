@@ -114,7 +114,7 @@ describe('everything, tried from an account that is not approved', () => {
     await as(asha, `select invite_family('ravi')`)
     await as(ravi, 'select answer_family_invite($1, true)', [(await status(ravi)).received[0].id])
     const share = await id(ravi, `insert into family_shares (account_id, access) values ('${bank}', 'add')`)
-    await as(asha, `select add_family_entry('${share}', false, 'SECRET joint food', '', 10, '2026-02-11')`)
+    await as(ravi, `insert into expenses (name, amount, payment_method, billing_date, due_date, account_id, added_by, added_by_name) values ('SECRET joint food', 10, 'bank', '2026-02-11', '2026-02-11', '${bank}', '${asha}', 'Asha')`)
     const entry = (await as<{ id: string }>(ravi, `select id from expenses where name = 'SECRET joint food'`))[0].id
     ids = [...own, bank, share, entry]
     expect(JSON.stringify(await as(asha, `select family_view('2026-02-01')`))).toContain('SECRET')

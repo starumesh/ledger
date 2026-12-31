@@ -14,7 +14,7 @@ The browser is a Vite + React + TypeScript client. PostgreSQL functions in Supab
 | Settings | Accounts, credit cards, people, loans, categories, recurring entries, sharing with Family, what each screen shows, export and import. |
 | People | Only for whoever runs the ledger: approving accounts and helping people who cannot sign in. |
 
-The bell lists card bills and EMIs that are due. The icon of Ledger in the top bar opens **Coming up**, a list of expenses expected later. With Family, two people see one shared ledger, with a color for who entered each entry. Each shares everything or only some accounts, cards and loans, and can mark any entry as private. Either can confirm an entry that repeats and say who paid it. Each person can switch back to their own ledger.
+The bell lists card bills and EMIs that are due. The icon of Ledger in the top bar opens **Coming up**, a list of expenses expected later. With Family, two people see one shared ledger, with a color for who entered each entry. Each shares everything or only some accounts, cards and loans, and can mark any entry as private. Either can pay or confirm what the other has waiting, from their own accounts and cards only. Each person can switch back to their own ledger.
 
 Features that need a newer database than the one connected are hidden, or say that they are not available, until its files have run. If something described here is missing on a live site, see section 4 of [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
 

@@ -76,14 +76,17 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
   const [inviteWithAll, setInviteWithAll] = useState(true)
   /** Null while it is loading, or while the database cannot share everything. */
   const [everything, setEverything] = useState<boolean | null>(null)
+  /** Whether Coming up is shared on its own. Null like the one above. */
+  const [plans, setPlans] = useState<boolean | null>(null)
 
   useEffect(() => {
     setShares(null)
     if (!partner) return
     let active = true
-    Promise.all([family.listShares(), api.listPots(), family.sharesEverything()]).then(([nextShares, book, all]) => {
+    Promise.all([family.listShares(), api.listPots(), family.sharesEverything(), family.sharesPlans()]).then(([nextShares, book, all, comingUp]) => {
       if (!active) return
       setEverything(all)
+      setPlans(comingUp)
       setShares(nextShares)
       setPots((book?.pots ?? []).filter((pot) => pot.status !== 'closed').map((pot) => ({ kind: 'pot', id: pot.id, name: pot.name })))
     }).catch((err) => active && onError(plainError(err)))
@@ -140,6 +143,19 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
     await family.listShares().then(setShares).catch(() => undefined)
     setBusy(false)
   }
+  const switchPlans = async (on: boolean) => {
+    if (busy) return
+    setBusy(true)
+    onError('')
+    setPlans(on)
+    try {
+      await family.sharePlans(on)
+    } catch (err) {
+      onError(plainError(err))
+      setPlans(!on)
+    }
+    setBusy(false)
+  }
   const change = (next: Share) => void save(shares!.map((share) => share.id === next.id ? next : share), () => family.changeShare(next))
 
   const items: Item[] = [
@@ -194,7 +210,13 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
               </fieldset>
             )
           })}
-          {shares && <p className="hint">Changes save as you make them. For each entry they see its type, note, amount and dates. Selecting an account or a card shares all its entries from every month, and lets {partner.name} add to it. Selecting a loan shares its EMI, never what you owe. To keep an entry to yourself, edit it and tick “Keep private”.</p>}
+          {shares && plans !== null && (
+            <fieldset className="family-group" disabled={busy}>
+              <legend>Lists</legend>
+              <div className="family-item"><label className="family-switch"><input type="checkbox" role="switch" checked={plans || Boolean(everything)} disabled={Boolean(everything)} onChange={(event) => void switchPlans(event.target.checked)} /><span>Coming up</span></label></div>
+            </fieldset>
+          )}
+          {shares && <p className="hint">Changes save as you make them. For each entry they see its type, note, amount and dates. Selecting an account or a card shares all its entries from every month. Only you can use it to pay. Selecting a loan shares its EMI, never what you owe. To keep something to yourself, tap the lock beside it.</p>}
           <div className="family-stop">
             {stopping ? <>
               <p>Stop sharing with {partner.name}? You both stop seeing each other’s items straight away. Your own ledger stays as it is, including anything {partner.name} added to it.</p>

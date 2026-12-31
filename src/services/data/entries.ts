@@ -108,6 +108,8 @@ export async function saveExpense(input: {
   investmentIncluded?: boolean
   /** What it came from in Coming up, which is taken off that list in the same step. Only for a new entry. */
   planId?: string
+  /** Set when that is in the list of the other person in Family. */
+  planIsTheirs?: boolean
   /** Keeps it out of Family. Leave out to keep what is saved. */
   keepPrivate?: boolean
   /** Pays what is left of it, in the same step. */
@@ -131,7 +133,7 @@ export async function saveExpense(input: {
     p_id: input.id ?? input.newId ?? crypto.randomUUID(), p_entry: { ...payload, ...(input.purchaseDate ? { purchase_date: input.purchaseDate } : {}) },
     p_paid_on: input.paid?.on ?? null, p_account_id: input.paid?.accountId ?? null,
   }
-  if (input.planId) return call<string>(db().rpc('add_planned_expense', { p_plan: input.planId, ...step }))
+  if (input.planId) return call<string>(db().rpc(input.planIsTheirs ? 'add_family_plan' : 'add_planned_expense', { p_plan: input.planId, ...step }))
   const saved = await db().rpc('save_expense', { p_new: !input.id, ...step })
   if (!lacksSafePayments(saved.error)) {
     if (saved.error) throw mapSupabaseError(saved.error)

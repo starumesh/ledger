@@ -915,6 +915,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .family-switch input:checked { background: var(--positive); }
 .family-switch input:checked::after { transform: translateX(16px); }
 .family-switch input:disabled { opacity: .55; cursor: default; }
+.balance-parts.is-family > div { min-width: 0; }
+.balance-parts.is-family dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.private-button { color: var(--muted); opacity: .6; }
+.private-button.is-on { color: var(--accent); background: var(--tint); opacity: 1; }
+.coming .entered-by:not([class*="tone-"]) { --tone: var(--muted); }
 .family-everything { flex: 1 0 100%; margin: 4px 0 14px; padding: 8px 14px 12px; background: var(--tint); border-radius: 10px; }
 .family-everything .family-switch span { font-weight: 600; }
 .family-everything p { margin: 0 0 0 49px; color: var(--muted); font-size: 14px; }
@@ -1003,13 +1008,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .mobile-main strong { font-weight: 600; overflow-wrap: anywhere; }
   .mobile-main span:not(.entered-by) { color: var(--muted); font-size: 13px; }
   .mobile-list li > b { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .mobile-foot { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; min-height: 40px; }
+  .mobile-foot { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; }
   .mobile-foot > span:not(.status-cell) { color: var(--muted); font-size: 13px; white-space: nowrap; }
   .mobile-foot .row-actions { margin-left: auto; }
   .mobile-foot:has(.delete-note) { flex-wrap: wrap; }
   .mobile-foot .row-actions:has(.delete-note) { flex-wrap: wrap; width: 100%; }
   .mobile-foot .delete-note { width: 100%; margin: 4px 0; }
-  .mobile-foot .edit-icon { width: 42px; height: 40px; }
+  .mobile-foot .edit-icon { width: 38px; height: 40px; }
   .sheet-back { display: flex; align-items: flex-end; justify-content: center; padding: 0; }
   .sheet { width: 100%; max-height: 92dvh; border-radius: 18px 18px 0 0; animation: slide-up .3s cubic-bezier(.2, .7, .3, 1); }
   .sheet-back.is-leaving { animation-duration: .2s; }

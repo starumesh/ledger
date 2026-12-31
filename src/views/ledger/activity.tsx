@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { KindIcon } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { dueHint, formatDate, monthLabel, todayIso } from '../../lib/format'
+import { PrivateButton, privateKey, type Privacy } from './privacy'
 import { lineDate, deleteNote, stillToPay, type Line } from './lines'
 
 const TABLE_COLUMNS = [
@@ -52,7 +53,7 @@ function canDelete(line: Line): boolean {
   return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-') || line.key.startsWith('transfer-')
 }
 
-function RowTools({ line, note, confirming, busy, onHealth, onEdit, onAsk, onCancel, onConfirm }: { line: Line; note?: string; confirming: boolean; busy: boolean; onHealth?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
+function RowTools({ line, privacy, note, confirming, busy, onHealth, onEdit, onAsk, onCancel, onConfirm }: { line: Line; privacy?: Privacy; note?: string; confirming: boolean; busy: boolean; onHealth?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
   if (confirming) {
     return (
       <div className="row-actions">
@@ -65,7 +66,8 @@ function RowTools({ line, note, confirming, busy, onHealth, onEdit, onAsk, onCan
   return (
     <div className="row-actions">
       {onHealth && <button type="button" className="edit-icon" aria-label={`Card health for ${line.who}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button>}
-      {(line.edit || line.family?.changeable) && <button type="button" className="edit-icon" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="edit" size={18} /></button>}
+      <PrivateButton privacy={privacy} id={privateKey(line)} name={line.description || line.type} busy={busy} />
+      {line.edit && <button type="button" className="edit-icon" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="edit" size={18} /></button>}
       {canDelete(line) && <button type="button" className="edit-icon" aria-label="Delete" title="Delete" onClick={onAsk}><Icon name="trash" size={18} /></button>}
     </div>
   )
@@ -135,13 +137,14 @@ function ColumnGear({ open, columns, onToggle, onColumn }: { open: boolean; colu
 }
 
 /** The month's entries, with their filter, search and columns. */
-export function Activity({ lines, month, filter, search, deleting, statusBusy, money, onFilter, onSearch, onIncomeStatus, onStep, onEdit, onDelete, onHealth }: {
+export function Activity({ privacy, lines, month, filter, search, deleting, statusBusy, money, onFilter, onSearch, onIncomeStatus, onStep, onEdit, onDelete, onHealth }: {
   lines: Line[]
   month: string
   filter: Filter
   search: string
   /** True while an entry is being deleted. */
   deleting: boolean
+  privacy?: Privacy
   statusBusy: boolean
   money: (value: string) => string
   onFilter: (filter: Filter) => void
@@ -182,7 +185,7 @@ export function Activity({ lines, month, filter, search, deleting, statusBusy, m
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
   const tools = (line: Line) => {
     const card = line.billCard
-    return <RowTools line={line} note={deleteNote(line, money)} confirming={confirmKey === line.key} busy={deleting} onHealth={card ? () => onHealth(card) : undefined} onEdit={() => onEdit(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void onDelete(line)} />
+    return <RowTools line={line} privacy={privacy} note={deleteNote(line, money)} confirming={confirmKey === line.key} busy={deleting} onHealth={card ? () => onHealth(card) : undefined} onEdit={() => onEdit(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void onDelete(line)} />
   }
 
   return (

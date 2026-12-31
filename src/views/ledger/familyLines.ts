@@ -54,6 +54,7 @@ export function familyLines(ledger: FamilyLedger, own: Line[], { partner, first,
       who: (entry.item && items.get(entry.item)) || (entry.mine ? line.who : ''),
       status: mine && paid === parsePaise(entry.paid) ? line.status : statusOf(entry, paid, today),
       sortAt: entry.on,
+      loanId: entry.kind === 'emi' && entry.mine ? byKey.get(`emi-${entry.id}`)?.loanId : undefined,
       settled: formatPaise(paid),
       family: { id: entry.id, type: entry.type, changeable: entry.changeable, payable: !entry.mine && !entry.private && !entry.income && !entry.onCard && (entry.kind === 'expense' || entry.kind === 'emi') && paid < parsePaise(entry.amount), note: entry.note, on: entry.on, income: entry.income },
     }

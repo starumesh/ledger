@@ -1,7 +1,7 @@
 import { AppError } from '../../services/errors'
 import { resolveType, paidOn, type EntryDraft } from '../../domain/ledger'
 import { usualAccount } from '../../domain/accounts'
-import { canBePlanned } from '../../domain/comingUp'
+import { canBePlanned, type Planned } from '../../domain/comingUp'
 import { withDigits } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
 import type { Investment } from '../../domain/investments'
@@ -19,14 +19,14 @@ export function leftToPay(draft: EntryDraft, editing: EditTarget | null): bigint
 }
 
 /** Saves the entry. Gives back where it went, or for an EMI what to tell the person, or null for one that cannot repeat. */
-export async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null, newId: string, planId?: string): Promise<{ table: 'expense' | 'income'; id: string } | { text: string; undo: () => Promise<void> } | null> {
+export async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null, newId: string, plan?: Pick<Planned, 'id' | 'theirs'>): Promise<{ table: 'expense' | 'income'; id: string } | { text: string; undo: () => Promise<void> } | null> {
   const investmentId = investments ? draft.investment || null : undefined
   const investmentIncluded = alreadyIncluded(draft, investments?.find((investment) => investment.id === draft.investment))
   const amount = Number(draft.amount).toFixed(2)
   const date = draft.date || draft.dueDate || todayIso()
   const kind = resolveType(draft.type, draft.flow)
   const name = draft.type.trim()
-  if (planId && !canBePlanned(draft.type, draft.flow)) throw new AppError('Something from Coming up can only be added as an expense. Choose another type.')
+  if (plan && !canBePlanned(draft.type, draft.flow)) throw new AppError('Something from Coming up can only be added as an expense. Choose another type.')
   if (editing && (kind === 'Transfer') !== (editing.table === 'transfer')) throw new AppError('A transfer and another kind of entry cannot be turned into each other. Delete this one and add a new one.')
   if (kind === 'Transfer') {
     if (date > todayIso()) throw new AppError('The date of a transfer cannot be in the future.')
@@ -97,7 +97,8 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
     const id = await api.saveExpense({
       id: editing?.table === 'expense' ? editing.id : undefined,
       newId,
-      planId,
+      planId: plan?.id,
+      planIsTheirs: plan?.theirs,
       name: name || card.name,
       categoryId: null,
       accountId: null,
@@ -120,7 +121,8 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
   const expenseId = await api.saveExpense({
     id: editing?.table === 'expense' ? editing.id : undefined,
     newId,
-    planId,
+    planId: plan?.id,
+    planIsTheirs: plan?.theirs,
     name,
     categoryId: category,
     accountId: draft.account || null,

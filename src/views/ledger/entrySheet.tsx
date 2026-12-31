@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AppError, plainError } from '../../services/errors'
-import { NEW_INVESTMENT, defaultStatus, entryOptions, investmentEntry, privateTable, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
+import { NEW_INVESTMENT, PRIVATE_TABLES, defaultStatus, entryOptions, investmentEntry, privateTable, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
 import { Button, Field, FormError } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
@@ -75,16 +75,18 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   /** Null until it is known, and while it cannot be stored. */
   const [wasPrivate, setWasPrivate] = useState<boolean | null>(null)
   const table = privateTable(draft.type, draft.flow)
-  /** An entry that moves to another kind is saved as a new one of that kind. */
-  const editedId = editing && table === ({ expense: 'expenses', income: 'income_entries', receivable: 'receivables', transfer: 'account_transfers', 'card-payment': '' } as Record<string, string>)[editing.table] ? editing.id : null
+  /** Read from the entry as it was saved, also when it is being changed into another kind, which is saved as a new entry. */
+  const savedTable = editing ? PRIVATE_TABLES[editing.table] : table
+  const savedId = editing?.id ?? newId
   useEffect(() => {
     setWasPrivate(null)
-    if (!partner || !table) return
+    if (!savedTable || (!partner && !editing)) return
     let active = true
-    isPrivateEntry(table, editedId ?? newId).then((value) => active && setWasPrivate(value)).catch((err) => console.warn('Whether an entry is private could not be read:', err))
+    isPrivateEntry(savedTable, savedId).then((value) => active && setWasPrivate(value)).catch((err) => console.warn('Whether an entry is private could not be read:', err))
     return () => { active = false }
-  }, [partner, table, editedId, newId])
-  const canBePrivate = wasPrivate !== null && table !== null && (!editing || editedId !== null)
+  }, [partner, savedTable, savedId])
+  const becomesAnother = editing !== null && savedTable !== null && table !== null && savedTable !== table
+  const canBePrivate = Boolean(partner) && wasPrivate !== null && table !== null
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
   const title = editing ? 'Edit entry' : plan ? 'Add to ledger' : 'Add entry'
   const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
@@ -111,18 +113,20 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
               await api.savePerson({ name: personName })
               setAddedNames([...addedNames, personName])
             }
-            let saved = draft
+            if (becomesAnother && partner && wasPrivate === null) throw new AppError('Whether this entry is private could not be read. Close it and try again.')
+            // The new entry would otherwise start out shared.
+            let saved = becomesAnother && wasPrivate && draft.keepPrivate === undefined ? { ...draft, keepPrivate: true } : draft
             if (draft.investment === NEW_INVESTMENT) {
               const same = sameHolding(investments ?? [], investmentKindOf(draft.type) ?? 'other', draft.investmentName)
               if (same) throw new AppError(`You already have ${same.name} in Investments. Choose it from the list instead of adding it again.`)
               const id = await createHolding(draft)
               // A retry after a failed save must use this holding, not add another.
-              saved = { ...draft, investment: id, investmentName: '' }
+              saved = { ...saved, investment: id, investmentName: '' }
               setDraft(saved)
               setNewerInvestments(await api.listInvestments())
             }
             api.takeSaveNote()
-            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId, plan?.id)
+            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId, plan)
             let note = api.takeSaveNote()
             if (repeats && entry && 'table' in entry) {
               // The entry is already saved, so a failure here must not send the person back to save it twice.

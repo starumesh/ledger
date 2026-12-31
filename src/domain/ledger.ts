@@ -289,6 +289,9 @@ export function privateTable(type: string, flow: Flow = ''): 'expenses' | 'incom
   return kind === 'Loan EMI' || kind === 'Card Bill Payment' || kind === 'Repayment Received' ? null : 'expenses'
 }
 
+/** Where a saved entry is kept, by what the form edits. Null for a card bill payment, which cannot be private. */
+export const PRIVATE_TABLES = { expense: 'expenses', income: 'income_entries', receivable: 'receivables', transfer: 'account_transfers', 'card-payment': null } as const
+
 /** Kinds whose own payment is recorded when they are marked paid. */
 const PAID_KINDS: string[] = ['Expense', 'Other Payment', 'custom']
 

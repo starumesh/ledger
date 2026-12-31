@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
-import { addEntry, entry, goTo, linkFamily, openLedger, openSection } from './person'
+import { addEntry, day, entry, goTo, linkFamily, openLedger, openSection } from './person'
 
 const family = (page: Page) => page.getByRole('switch', { name: 'Family' })
 const settings = (page: Page) => page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
 
-test('everything is shared unless it is private, and a bill goes to whoever paid it', async ({ page, browser }) => {
+test('everything is shared unless it is private, and each pays from their own account', async ({ page, browser }) => {
   const other = await (await browser.newContext()).newPage()
   const [, theirs] = await Promise.all([openLedger(page), openLedger(other)])
   await linkFamily(page, other, theirs, true)
@@ -19,6 +19,15 @@ test('everything is shared unless it is private, and a bill goes to whoever paid
   await sheet.getByRole('checkbox', { name: /^Keep private from/ }).check()
   await sheet.getByRole('button', { name: 'Add entry' }).click()
   await expect(entry(page, 'Side job')).toBeVisible()
+
+  // It stays private when it is changed into another kind of entry, which is saved as a new one.
+  await entry(page, 'Side job').getByRole('button', { name: 'Edit' }).click()
+  const change = page.getByRole('dialog', { name: 'Edit entry' })
+  await change.getByLabel('Entry type').fill('Gifts')
+  await expect(change.getByRole('checkbox', { name: /^Keep private from/ })).toBeChecked()
+  await change.getByRole('button', { name: 'Save changes' }).click()
+  await expect(change).toBeHidden()
+  await expect(entry(page, 'Side job').filter({ hasText: 'Gifts' })).toBeVisible()
 
   // A bill that is not tied to an account.
   await page.getByRole('button', { name: 'Add entry', exact: true }).click()
@@ -40,10 +49,9 @@ test('everything is shared unless it is private, and a bill goes to whoever paid
   const waits = other.getByRole('region', { name: 'To confirm' })
   await waits.getByRole('button', { name: 'Confirm Internet' }).click()
   const form = other.getByRole('dialog', { name: 'Confirm Internet' })
-  await form.getByLabel('Who paid').selectOption('me')
   await form.getByRole('button', { name: 'Confirm' }).click()
   await expect(form.getByText('Choose the account or card it was paid from.')).toBeVisible()
-  await form.getByLabel('Paid from').selectOption({ label: 'Main bank' })
+  await form.getByLabel('Paid from your account or card').selectOption({ label: 'Main bank' })
   await form.getByRole('button', { name: 'Confirm' }).click()
   await expect(other.getByText(/It is now in your ledger/)).toBeVisible()
   await expect(entry(other, 'Internet')).toHaveClass(/tone-two/)
@@ -60,6 +68,61 @@ test('everything is shared unless it is private, and a bill goes to whoever paid
   await entry(other, 'Internet').getByRole('button', { name: /delete/i }).first().click()
   await expect(waits).toContainText('Internet')
 
+  // The lock on a row hides it, wherever it is listed.
+  await page.getByRole('button', { name: 'This month' }).click()
+  await other.getByRole('button', { name: 'This month' }).click()
+  const seen = async (name: string, shows: boolean) => {
+    await other.reload()
+    await family(other).click()
+    await expect(other.getByRole('heading', { name: 'Activity' })).toBeVisible()
+    await expect(other.getByText(name).filter({ visible: true })).toHaveCount(shows ? 1 : 0)
+  }
+  const lock = (name: string) => page.getByRole('button', { name: `Private: ${name}` }).filter({ visible: true }).first()
+  await lock('Own snacks').click()
+  await expect(page.getByText(/Own snacks is private/)).toBeVisible()
+  await expect(lock('Own snacks')).toHaveAttribute('aria-pressed', 'true')
+  await seen('Own snacks', false)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(lock('Own snacks')).toHaveAttribute('aria-pressed', 'false')
+  await seen('Own snacks', true)
+
+  // Coming up is one list for both, and either can take something from it.
+  const plan = async (note: string, hidden: boolean) => {
+    const pane = page.getByRole('dialog', { name: 'Coming up' })
+    await pane.getByRole('button', { name: 'Add expense' }).click()
+    await pane.getByLabel('Note').fill(note)
+    await pane.locator('.coming-months button').first().click()
+    await pane.getByLabel('Amount (optional)').fill('1200')
+    await pane.getByRole('checkbox', { name: /^Keep private from/ }).setChecked(hidden)
+    await pane.getByRole('button', { name: 'Save' }).click()
+    await expect(pane.getByText(note).first()).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Coming up' }).click()
+  await plan('Goa trip', false)
+  await plan('Party', true)
+  await page.keyboard.press('Escape')
+  await other.reload()
+  await family(other).click()
+  await expect(waits).toContainText('Goa trip')
+  await expect(waits).not.toContainText('Party')
+  await other.getByRole('button', { name: 'Coming up' }).click()
+  const pane = other.getByRole('dialog', { name: 'Coming up' })
+  await expect(pane.getByText('Goa trip').first()).toBeVisible()
+  await expect(pane.getByText('Party')).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: /^(Edit|Delete)/ })).toHaveCount(0)
+  await pane.getByRole('button', { name: 'Add to ledger Goa trip' }).click()
+  const add = other.getByRole('dialog', { name: 'Add to ledger' })
+  await add.getByLabel('Date', { exact: true }).fill(day(0))
+  await add.getByRole('button', { name: 'Add to ledger' }).click()
+  await expect(add).toBeHidden()
+  await other.keyboard.press('Escape')
+  await expect(entry(other, 'Goa trip')).toHaveClass(/tone-two/)
+  await page.reload()
+  await page.getByRole('button', { name: 'Coming up' }).click()
+  await expect(page.getByRole('dialog', { name: 'Coming up' }).getByText('Party').first()).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Coming up' }).getByText('Goa trip')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
   // Turned off, only what is chosen is shared, and bills.
   await settings(page)
   await openSection(page, 'Linked with')
@@ -67,7 +130,8 @@ test('everything is shared unless it is private, and a bill goes to whoever paid
   await page.getByRole('switch', { name: 'Share everything' }).click()
   await expect(page.getByRole('switch', { name: 'Main bank' })).toBeEnabled()
   await expect(page.getByRole('switch', { name: 'Main bank' })).not.toBeChecked()
-  await other.getByRole('button', { name: 'This month' }).click()
+  await other.reload()
+  await family(other).click()
   await expect(other.getByRole('heading', { name: 'Activity' })).toBeVisible()
   await expect(entry(other, 'Own snacks')).toHaveCount(0)
 })

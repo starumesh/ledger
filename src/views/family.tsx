@@ -86,7 +86,7 @@ export function FamilyGoals({ partner, currency, money, onEnded }: { partner: Fa
           <div className="invest-cards">{goals.map((goal) => <GoalCard key={goal.share} goal={goal} partner={partner.name} monthKey={monthKey} money={money} confirming={confirming} busy={busy} onAdd={() => { setNotice(''); setAdding(goal) }} onAsk={setConfirming} onRemove={(id) => void remove(id)} />)}</div>
         </section>
       )}
-      {adding && days && <SharedSheet title={`Add towards ${adding.name}`} hint="This counts towards the goal here in Family. It moves no money and changes neither ledger." start={{ income: false, type: 'Groceries', note: '', amount: '', on: days.last }} first={days.first} last={days.last} currency={currency}
+      {adding && days && <SharedSheet title={`Add towards ${adding.name}`} hint="This counts towards the goal here in Family. It moves no money and changes neither ledger." start={{ note: '', amount: '', on: days.last }} first={days.first} last={days.last} currency={currency}
         onClose={() => setAdding(null)} onSave={async (draft) => { await family.addFamilyEntry(adding.share, draft); setAdding(null); setNotice('Added. You both see it here.'); void load() }} />}
     </section>
   )

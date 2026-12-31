@@ -1,10 +1,11 @@
--- Family: share everything at once, keep any entry private, and record a repeating bill where it was really paid.
+-- Family: share everything at once, keep any entry private, and let either person pay or confirm anything from their own
+-- account.
 -- The publish workflow runs this. By hand, paste it into the Supabase SQL editor after every earlier file. Running it twice
 -- is harmless.
 
 do $$
 begin
-  if to_regprocedure('public.confirm_family_entry(uuid)') is null then
+  if to_regprocedure('public.remove_family_payment(uuid)') is null then
     raise exception using message = 'Run this file before this one: 20270109090000_family_ledger.sql';
   end if;
 end $$;
@@ -14,6 +15,10 @@ end $$;
 alter table public.income_entries add column if not exists family_private boolean not null default false;
 alter table public.receivables add column if not exists family_private boolean not null default false;
 alter table public.account_transfers add column if not exists family_private boolean not null default false;
+alter table public.planned_expenses add column if not exists family_private boolean not null default false;
+alter table public.card_statement_payments add column if not exists family_private boolean not null default false;
+-- A private loan is not shared, and neither are its EMIs.
+alter table public.loans add column if not exists family_private boolean not null default false;
 
 -- Repeating income follows its rule, and its rule follows it, as for bills.
 drop trigger if exists income_start_private on public.income_entries;
@@ -48,7 +53,10 @@ execute function public.keep_bill_private();
 -- Kept with the link, so that it ends with it and a new link starts without it.
 alter table public.family_links
   add column if not exists inviter_shares_all boolean not null default false,
-  add column if not exists invitee_shares_all boolean not null default false;
+  add column if not exists invitee_shares_all boolean not null default false,
+  -- Whether each shares Coming up while they do not share everything.
+  add column if not exists inviter_shares_plans boolean not null default false,
+  add column if not exists invitee_shares_plans boolean not null default false;
 -- True on a share that the switch added, which goes when it is turned off. Those chosen one by one stay.
 alter table public.family_shares add column if not exists by_switch boolean not null default false;
 
@@ -140,6 +148,65 @@ begin
 end;
 $fn$;
 
+-- Whether the caller shares Coming up on its own. Null when they are not linked to anyone.
+create or replace function public.my_family_plans()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $fn$
+  select case when l.inviter_id = auth.uid() then l.inviter_shares_plans else l.invitee_shares_plans end
+  from public.family_links l where public.account_approved() and auth.uid() in (l.inviter_id, l.invitee_id) and l.accepted_at is not null and l.ended_at is null limit 1;
+$fn$;
+
+create or replace function public.set_family_plans(p_on boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'Not authenticated';
+  end if;
+  update public.family_links set
+    inviter_shares_plans = case when inviter_id = v_me then coalesce(p_on, false) else inviter_shares_plans end,
+    invitee_shares_plans = case when invitee_id = v_me then coalesce(p_on, false) else invitee_shares_plans end
+  where v_me in (inviter_id, invitee_id) and accepted_at is not null and ended_at is null;
+  if not found then
+    raise exception 'You can no longer change this';
+  end if;
+end;
+$fn$;
+
+-- What the other person expects later and shares: their own list without what is private.
+create or replace function public.family_plan_rows(p_me uuid)
+returns setof public.planned_expenses
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $fn$
+  select e.* from public.family_members(p_me) m join public.planned_expenses e on e.user_id = m.member
+  where m.member <> p_me and not e.family_private and (public.family_everything(m.member) or exists (
+    select 1 from public.family_links l where l.accepted_at is not null and l.ended_at is null
+      and ((l.inviter_id = m.member and l.inviter_shares_plans) or (l.invitee_id = m.member and l.invitee_shares_plans))));
+$fn$;
+
+create or replace function public.family_plans()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'note', e.note, 'month', e.month, 'day', e.day, 'category', e.category, 'amount', public.money_text(e.amount), 'put_off', e.put_off) order by e.month, e.id), '[]'::jsonb)
+  from public.family_plan_rows(auth.uid()) e;
+$fn$;
+
 -- Same as the earlier definition, with whether the person shares everything. Someone who agreed before keeps what they chose.
 drop function if exists public.agree_family_ledger();
 create or replace function public.agree_family_ledger(p_everything boolean default false)
@@ -173,15 +240,19 @@ begin
 end;
 $fn$;
 
--- ---------------------------------------------------------------- Bills confirmed as paid in another way
+-- ---------------------------------------------------------------- What someone paid from their own account
 
--- A repeating bill that was confirmed from another account or card than it was set up with, or by the other person. `id` is the
--- expense it became, which is in the ledger of whoever paid, and `original` is the entry as it was, for putting it back.
+-- Something of the other person that was paid or confirmed from an account or card of one's own, or a repeating entry of one's
+-- own that was confirmed from another one than it was set up with. `id` is the entry it became, which is in the ledger of
+-- whoever paid, and `original` is what it was, for putting it back. A 'part' is what was left on a part paid bill, and `original`
+-- then has that amount as `left`. For an 'emi' it is the installment, and for a 'plan' the row of Coming up.
 create table if not exists public.family_confirms (
   id uuid primary key,
+  kind text not null check (kind in ('expense', 'part', 'income', 'emi', 'plan')),
   owner_id uuid not null references public.profiles (id) on delete cascade,
   payer_id uuid not null references public.profiles (id) on delete cascade,
-  by_id uuid references public.profiles (id) on delete set null,
+  -- Who the payer shared the entry with at that time. Only that person goes on seeing it because of this row.
+  shared_with uuid references public.profiles (id) on delete set null,
   original jsonb not null,
   created_at timestamptz not null default now()
 );
@@ -196,6 +267,15 @@ revoke all on public.family_confirms from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- What is shared, which nobody can call directly
 
+-- Whether an entry stays shared because it was shared when it was confirmed.
+create or replace function public.family_confirmed_with(p_id uuid, p_user uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $fn$ select exists (select 1 from public.family_confirms c where c.id = p_id and c.shared_with = public.family_partner(p_user)); $fn$;
+
 -- Same as the earlier definition, for people who share everything, and without private entries. Those are not shared at all,
 -- so `masked` is always false.
 create or replace function public.family_expenses(p_me uuid)
@@ -209,7 +289,7 @@ as $fn$
   from public.family_members(p_me) m
   cross join lateral (select public.family_everything(m.member) as everything) a
   join public.expenses e on e.user_id = m.member
-  where not e.family_private and (a.everything or exists (select 1 from public.family_confirms c where c.id = e.id) or case
+  where not e.family_private and (a.everything or public.family_confirmed_with(e.id, e.user_id) or case
     when e.payment_method = 'credit_card' then exists (select 1 from public.family_shares s where s.user_id = e.user_id and s.card_id = e.card_id)
     else exists (select 1 from public.family_shares s where s.user_id = e.user_id and (s.account_id = e.account_id
         or s.account_id in (select p.account_id from public.expense_payments p where p.expense_id = e.id)))
@@ -226,7 +306,7 @@ set search_path = public, pg_temp
 as $fn$
   select exists (select 1 from public.family_members(p_me) m join public.income_entries i on i.user_id = m.member
     where i.id = p_id and not i.family_private
-      and (public.family_everything(m.member) or exists (select 1 from public.family_shares s where s.user_id = i.user_id and s.account_id = i.account_id)));
+      and (public.family_everything(m.member) or public.family_confirmed_with(i.id, i.user_id) or exists (select 1 from public.family_shares s where s.user_id = i.user_id and s.account_id = i.account_id)));
 $fn$;
 
 -- ---------------------------------------------------------------- The earlier definitions, with the above
@@ -275,6 +355,7 @@ begin
   return v_head || (
     with shares as (
       select s.id as share, s.user_id, s.account_id, s.card_id, s.loan_id, s.show_balance from public.family_shares s where s.user_id in (v_me, v_partner)
+        and not exists (select 1 from public.loans l where l.id = s.loan_id and l.family_private)
     ), seen as materialized (
       select x.masked, e.id, e.user_id, e.name, e.notes, case when x.masked and e.payment_method <> 'credit_card' then t.shared else e.amount end as amount, e.card_id, e.payment_method = 'credit_card' as on_card, e.to_confirm, e.recurring_rule_id is not null as repeats,
         e.investment_id is not null as invests, e.added_by, e.billing_date, coalesce(e.due_date, e.billing_date) as due_on, e.due_date, coalesce(e.purchase_date, e.billing_date) as bought_on,
@@ -299,12 +380,12 @@ begin
       from public.card_statement_payments p
       join public.card_statements t on t.id = p.statement_id join public.credit_cards c on c.id = t.card_id
       left join shares s on s.account_id = p.account_id left join shares b on b.card_id = t.card_id
-      where p.user_id in (v_me, v_partner) and (s.share is not null or b.share is not null)
+      where p.user_id in (v_me, v_partner) and not p.family_private and (s.share is not null or b.share is not null)
       union all
       select p.id, p.user_id, 'emi-pay', l.name || ' EMI', '', p.amount, p.payment_date, false, coalesce(s.share, b.share), true, b.share is not null
       from public.loan_installment_payments p join public.loans l on l.id = p.loan_id
       left join shares s on s.account_id = p.account_id left join shares b on b.loan_id = p.loan_id
-      where p.user_id in (v_me, v_partner) and (s.share is not null or b.share is not null)
+      where p.user_id in (v_me, v_partner) and not l.family_private and (s.share is not null or b.share is not null)
       union all
       select r.id, r.user_id, 'receivable', 'Lent', r.person_name, r.amount_lent, r.date_lent, false, s.share, false, case when r.user_id = v_me then v_mine_all else v_theirs_all end
       from public.receivables r join shares s on s.account_id = r.account_id where not r.family_private
@@ -345,7 +426,7 @@ begin
             public.money_text(case when i.status = 'received' then coalesce(i.actual_amount, 0) else 0 end), coalesce(i.actual_date, i.expected_date), null, i.expected_date, true, false, s.share, i.to_confirm, i.recurring_rule_id is not null, false,
             i.added_by is not distinct from v_me and i.user_id = v_partner and i.recurring_rule_id is null and i.investment_id is null
           from public.income_entries i left join shares s on s.account_id = i.account_id
-          where i.user_id in (v_me, v_partner) and not i.family_private and (s.share is not null or case when i.user_id = v_me then v_mine_all else v_theirs_all end)
+          where i.user_id in (v_me, v_partner) and not i.family_private and (s.share is not null or public.family_confirmed_with(i.id, i.user_id) or case when i.user_id = v_me then v_mine_all else v_theirs_all end)
             and (i.expected_date between v_start and v_end or i.actual_date between v_start and v_end
               or (v_current and i.to_confirm and i.recurring_rule_id is not null and i.status <> 'received' and i.expected_date < v_start))
           union all
@@ -357,7 +438,8 @@ begin
           union all
           -- An EMI shows by its month, as in the ledger, when its loan is shared.
           select n.id, 'emi', n.user_id = v_me, n.user_id = v_me, l.name || ' EMI', '', public.money_text(n.emi_amount),
-            public.money_text(coalesce((select sum(p.amount) from public.loan_installment_payments p where p.installment_id = n.id), 0)), n.due_date, null, n.due_date, false, false, s.share, false, true, false, false
+            public.money_text(coalesce((select sum(p.amount) from public.loan_installment_payments p where p.installment_id = n.id), 0)
+              + coalesce((select sum(e.amount) from public.family_confirms c join public.expenses e on e.id = c.id where c.kind = 'emi' and c.owner_id = n.user_id and c.original ->> 'id' = n.id::text), 0)), n.due_date, null, n.due_date, false, false, s.share, false, true, false, false
           from public.loan_installments n join public.loans l on l.id = n.loan_id join shares s on s.loan_id = l.id
           where n.status <> 'foreclosed' and l.status = 'active' and n.due_date between v_start and v_end
         ) r), '[]'::jsonb),
@@ -393,99 +475,8 @@ begin
 end;
 $fn$;
 
-create or replace function public.confirm_family_entry(p_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $fn$
-declare
-  v_me uuid := auth.uid();
-  v_partner uuid := public.family_partner(auth.uid());
-  v_expense public.expenses%rowtype;
-  v_income public.income_entries%rowtype;
-  v_account uuid;
-begin
-  if v_me is null then
-    raise exception 'Not authenticated';
-  end if;
-  select e.* into v_expense from public.expenses e
-  where e.id = p_id and e.user_id = v_partner and e.to_confirm and e.recurring_rule_id is not null
-    and exists (select 1 from public.family_expenses(v_me) x where x.expense_id = e.id and not x.masked)
-  for update;
-  if found then
-    if v_expense.payment_method = 'credit_card' then
-      update public.expenses set to_confirm = false, confirmed_by = v_me where id = p_id;
-      return;
-    end if;
-    if exists (select 1 from public.expense_payments p where p.expense_id = p_id) then
-      raise exception 'This is already confirmed';
-    end if;
-    -- One without an account can only come from the one account there is.
-    select case when count(*) = 1 then min(a.id::text)::uuid end into v_account from public.financial_accounts a
-    where a.user_id = v_partner and a.enabled and (v_expense.account_id is null or a.id = v_expense.account_id);
-    if v_account is null then
-      raise exception 'This has no account to record it in';
-    end if;
-    insert into public.expense_payments (user_id, expense_id, account_id, amount, payment_date)
-    values (v_partner, p_id, v_account, v_expense.amount, least(coalesce(v_expense.due_date, v_expense.billing_date), public.family_today()));
-    update public.expenses set confirmed_by = v_me where id = p_id;
-    return;
-  end if;
-  select i.* into v_income from public.income_entries i
-  where i.id = p_id and i.user_id = v_partner and i.to_confirm and i.recurring_rule_id is not null and public.family_sees_income(v_me, i.id)
-  for update;
-  if not found then
-    raise exception 'You can no longer change this';
-  end if;
-  if v_income.status = 'received' then
-    raise exception 'This is already confirmed';
-  end if;
-  select case when count(*) = 1 then min(a.id::text)::uuid end into v_account from public.financial_accounts a
-  where a.user_id = v_partner and a.enabled and (v_income.account_id is null or a.id = v_income.account_id);
-  if v_account is null then
-    raise exception 'This has no account to record it in';
-  end if;
-  update public.income_entries set status = 'received', account_id = v_account, actual_amount = v_income.expected_amount, actual_date = least(v_income.expected_date, public.family_today()), confirmed_by = v_me
-  where id = p_id;
-end;
-$fn$;
-
-create or replace function public.undo_family_confirm(p_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $fn$
-declare
-  v_me uuid := auth.uid();
-  v_partner uuid := public.family_partner(auth.uid());
-  v_expense public.expenses%rowtype;
-begin
-  if v_me is null then
-    raise exception 'Not authenticated';
-  end if;
-  select e.* into v_expense from public.expenses e
-  where e.id = p_id and e.user_id = v_partner and e.confirmed_by = v_me
-    and exists (select 1 from public.family_expenses(v_me) x where x.expense_id = e.id and not x.masked)
-  for update;
-  if found and v_expense.payment_method = 'credit_card' then
-    update public.expenses set to_confirm = true, confirmed_by = null where id = p_id;
-    return;
-  end if;
-  if found and (select count(*) from public.expense_payments p where p.expense_id = p_id) = 1 then
-    delete from public.expense_payments where expense_id = p_id;
-    return;
-  end if;
-  update public.income_entries i set status = 'expected', actual_amount = null, actual_date = null, confirmed_by = null
-  where i.id = p_id and i.user_id = v_partner and i.confirmed_by = v_me and i.status = 'received' and public.family_sees_income(v_me, i.id);
-  if not found then
-    raise exception 'You can no longer change this';
-  end if;
-end;
-$fn$;
-
--- Same as the earlier definition, for the newer kinds of account as well.
+-- Same as the earlier definition, except that nobody adds to the account or card of the other person any more. Each enters what
+-- they pay or receive in their own ledger. It still notes what was put towards a savings pot.
 create or replace function public.add_family_entry(p_share uuid, p_income boolean, p_type text, p_note text, p_amount numeric, p_on date)
 returns void
 language plpgsql
@@ -495,16 +486,8 @@ as $fn$
 declare
   v_me uuid := auth.uid();
   v_share public.family_shares%rowtype;
-  v_account public.financial_accounts%rowtype;
-  v_card public.credit_cards%rowtype;
-  v_type text := trim(coalesce(p_type, ''));
   v_note text := nullif(left(trim(coalesce(p_note, '')), 200), '');
   v_amount numeric(14,2);
-  v_name text;
-  v_category uuid;
-  v_id uuid;
-  v_bill date;
-  v_due date;
 begin
   if v_me is null then
     raise exception 'Not authenticated';
@@ -531,47 +514,19 @@ begin
     return;
   end if;
 
-  if char_length(v_type) not between 1 and 60 then
-    raise exception 'Enter what this is for';
-  end if;
-  select coalesce(nullif(trim(display_name), ''), username) into v_name from public.profiles where id = v_me;
-
-  if v_share.card_id is not null then
-    select * into v_card from public.credit_cards where id = v_share.card_id and enabled;
-    if not found then
-      raise exception 'You can no longer add to this';
-    end if;
-    select d.bill_date, d.due_date into v_bill, v_due from public.card_bill_dates(p_on, v_card.billing_day, v_card.due_day) d;
-    insert into public.expenses (user_id, card_id, name, amount, payment_method, purchase_date, billing_date, due_date, notes, added_by, added_by_name)
-    values (v_share.user_id, v_card.id, v_type, v_amount, 'credit_card', p_on, v_bill, v_due, v_note, v_me, v_name);
-    return;
-  end if;
-
-  select * into v_account from public.financial_accounts where id = v_share.account_id and enabled;
-  if not found then
-    raise exception 'You can no longer add to this';
-  end if;
-  select c.id into v_category from public.categories c
-  where c.user_id = v_share.user_id and c.kind = case when p_income then 'income' else 'expense' end and lower(trim(c.name)) = lower(v_type) limit 1;
-  if p_income then
-    insert into public.income_entries (user_id, category_id, account_id, source, description, expected_amount, actual_amount, expected_date, actual_date, status, notes, added_by, added_by_name)
-    values (v_share.user_id, v_category, v_account.id, v_type, v_note, v_amount, v_amount, p_on, p_on, 'received', v_note, v_me, v_name);
-  else
-    insert into public.expenses (user_id, category_id, account_id, name, amount, payment_method, billing_date, due_date, notes, added_by, added_by_name)
-    values (v_share.user_id, v_category, v_account.id, v_type, v_amount, case when v_account.kind in ('cash', 'upi') then v_account.kind else 'bank' end, p_on, p_on, v_note, v_me, v_name)
-    returning id into v_id;
-    insert into public.expense_payments (user_id, expense_id, account_id, amount, payment_date)
-    values (v_share.user_id, v_id, v_account.id, v_amount, p_on);
-  end if;
+  raise exception 'Use your own account for this';
 end;
 $fn$;
 
--- ---------------------------------------------------------------- Confirming what was paid in another way
+-- ---------------------------------------------------------------- Confirming from one's own account
 
--- Confirms a repeating entry of either person as paid by one of the two, from one of their accounts or cards. It is recorded in
--- the ledger of whoever paid. p_item is an account or a card of the caller, or a share of the other person. Income stays with
--- its owner, and p_item is the account it reached.
-create or replace function public.confirm_paid_by(p_id uuid, p_by_me boolean, p_item uuid)
+-- Each person uses only their own accounts and cards, so these are replaced by confirm_from_own.
+drop function if exists public.confirm_family_entry(uuid), public.undo_family_confirm(uuid), public.change_family_entry(uuid, text, text, numeric, date), public.pay_family_bill(uuid, numeric, date, text);
+
+-- Pays or confirms an entry from an account or card of the caller. It is a repeating entry of either person, or anything the
+-- other person has still to pay. One of the other person moves to the ledger of the caller, for this time only. An EMI stays
+-- with its loan, and what the caller paid is an entry of their own.
+create or replace function public.confirm_from_own(p_id uuid, p_item uuid)
 returns void
 language plpgsql
 security definer
@@ -580,7 +535,6 @@ as $fn$
 declare
   v_me uuid := auth.uid();
   v_partner uuid := public.family_partner(auth.uid());
-  v_payer uuid := case when p_by_me then auth.uid() else public.family_partner(auth.uid()) end;
   v_row public.expenses%rowtype;
   v_income public.income_entries%rowtype;
   v_account uuid;
@@ -588,8 +542,9 @@ declare
   v_on date;
   v_bill date;
   v_due date;
-  v_id uuid := p_id;
-  v_shared boolean;
+  v_id uuid := gen_random_uuid();
+  v_paid numeric(14,2);
+  v_emi record;
 begin
   if v_me is null then
     raise exception 'Not authenticated';
@@ -598,91 +553,154 @@ begin
   if not public.account_approved() then
     raise exception 'Account not approved';
   end if;
-  if v_payer is null or (v_payer <> v_me and not exists (select 1 from public.family_members(v_me))) then
-    raise exception 'You can no longer change this';
-  end if;
-  if v_payer = v_me then
-    select a.id into v_account from public.financial_accounts a where a.id = p_item and a.user_id = v_me and a.enabled;
-    select c.* into v_card from public.credit_cards c where c.id = p_item and c.user_id = v_me and c.enabled;
-  else
-    select a.id into v_account from public.family_shares s join public.financial_accounts a on a.id = s.account_id where s.id = p_item and s.user_id = v_partner and s.access = 'add' and a.enabled;
-    select c.* into v_card from public.family_shares s join public.credit_cards c on c.id = s.card_id where s.id = p_item and s.user_id = v_partner and s.access = 'add' and c.enabled;
-  end if;
+  select a.id into v_account from public.financial_accounts a where a.id = p_item and a.user_id = v_me and a.enabled;
+  select c.* into v_card from public.credit_cards c where c.id = p_item and c.user_id = v_me and c.enabled;
   if v_account is null and v_card.id is null then
-    raise exception 'Choose what it was paid from';
+    raise exception 'Choose an account or card of your own';
   end if;
 
-  select e.* into v_row from public.expenses e where e.id = p_id and e.user_id in (v_me, v_partner) and e.to_confirm and e.recurring_rule_id is not null for update;
-  if not found then
-    select i.* into v_income from public.income_entries i
-    where i.id = p_id and i.user_id = v_payer and i.to_confirm and i.recurring_rule_id is not null and (i.user_id = v_me or public.family_sees_income(v_me, i.id)) for update;
-    if not found or v_account is null then
-      raise exception 'You can no longer change this';
-    end if;
-    if v_income.status = 'received' then
+  select e.* into v_row from public.expenses e
+  where e.id = p_id and (
+    (e.user_id = v_me and e.to_confirm and e.recurring_rule_id is not null)
+    or (e.user_id = v_partner and (e.payment_method <> 'credit_card' or (e.to_confirm and e.recurring_rule_id is not null))
+      and exists (select 1 from public.family_expenses(v_me) x where x.expense_id = e.id)))
+  for update;
+  if found then
+    v_paid := coalesce((select sum(p.amount) from public.expense_payments p where p.expense_id = p_id), 0);
+    if v_paid >= v_row.amount or (v_paid > 0 and v_row.user_id = v_me) then
       raise exception 'This is already confirmed';
     end if;
-    update public.income_entries set status = 'received', account_id = v_account, actual_amount = expected_amount, actual_date = least(expected_date, public.family_today()),
-      confirmed_by = case when user_id <> v_me then v_me end
-    where id = p_id;
+    if exists (select 1 from public.recurring_rules r where r.id = v_row.recurring_rule_id and r.emi_left is not null) then
+      raise exception 'A card EMI is paid through its card';
+    end if;
+    if v_row.user_id <> v_me and v_row.investment_id is not null then
+      raise exception 'An investment is confirmed by its owner';
+    end if;
+    if v_row.user_id <> v_me and exists (select 1 from public.family_payments f where f.expense_id = p_id) then
+      raise exception 'A payment is already noted for this';
+    end if;
+    v_on := least(coalesce(v_row.recurring_on, v_row.due_date, v_row.billing_date), public.family_today());
+    if v_card.id is not null then
+      select d.bill_date, d.due_date into v_bill, v_due from public.card_bill_dates(v_on, v_card.billing_day, v_card.due_day) d;
+    else
+      v_bill := case when v_row.payment_method = 'credit_card' then coalesce(v_row.purchase_date, v_row.billing_date) else v_row.billing_date end;
+      v_due := case when v_row.payment_method = 'credit_card' then v_bill else v_row.due_date end;
+    end if;
+    if v_row.user_id = v_me then
+      v_id := p_id;
+      insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original)
+      values (p_id, 'expense', v_me, v_me, case when exists (select 1 from public.family_expenses(v_me) x where x.expense_id = p_id) then v_partner end, to_jsonb(v_row))
+      on conflict (id) do update set shared_with = excluded.shared_with, original = excluded.original;
+      update public.expenses set account_id = v_account, card_id = v_card.id, billing_date = v_bill, due_date = v_due,
+        payment_method = case when v_card.id is not null then 'credit_card' when payment_method = 'credit_card' then 'bank' else payment_method end,
+        purchase_date = case when v_card.id is not null then v_on end, to_confirm = v_card.id is null
+      where id = p_id;
+    else
+      insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original) values (v_id, case when v_paid > 0 then 'part' else 'expense' end, v_partner, v_me, v_partner, to_jsonb(v_row) || jsonb_build_object('left', v_row.amount - v_paid));
+      if v_paid > 0 then
+        -- What its owner paid stays with them.
+        update public.expenses set amount = v_paid where id = p_id;
+        v_row.amount := v_row.amount - v_paid;
+      else
+        delete from public.expenses where id = p_id;
+      end if;
+      insert into public.expenses (id, user_id, category_id, account_id, card_id, name, amount, payment_method, purchase_date, billing_date, due_date, notes)
+      values (v_id, v_me, (select c.id from public.categories c where c.user_id = v_me and c.kind = 'expense' and lower(trim(c.name)) = lower(trim(v_row.name)) limit 1),
+        v_account, v_card.id, v_row.name, v_row.amount, case when v_card.id is not null then 'credit_card' else 'bank' end,
+        case when v_card.id is not null then v_on end, v_bill, v_due, v_row.notes);
+    end if;
+    if v_account is not null then
+      insert into public.expense_payments (user_id, expense_id, account_id, amount, payment_date) values (v_me, v_id, v_account, v_row.amount, v_on);
+    end if;
     return;
   end if;
 
-  v_shared := exists (select 1 from public.family_expenses(v_me) x where x.expense_id = p_id);
-  -- An entry only its owner knows of can only be paid by its owner.
-  if not v_shared and (v_row.user_id <> v_me or v_payer <> v_me) then
+  select n.id, n.due_date, n.emi_amount, n.status, l.name, l.id as loan_id into v_emi from public.loan_installments n join public.loans l on l.id = n.loan_id
+  where n.id = p_id and n.user_id = v_partner and l.status = 'active' and not l.family_private and n.status <> 'foreclosed' and exists (select 1 from public.family_members(v_me))
+    and exists (select 1 from public.family_shares s where s.user_id = v_partner and s.loan_id = l.id)
+  for update of n;
+  if found then
+    v_paid := v_emi.emi_amount - coalesce((select sum(p.amount) from public.loan_installment_payments p where p.installment_id = p_id), 0)
+      - coalesce((select sum(e.amount) from public.family_confirms c join public.expenses e on e.id = c.id where c.kind = 'emi' and c.owner_id = v_partner and c.original ->> 'id' = p_id::text), 0);
+    if v_paid <= 0 then
+      raise exception 'This is already confirmed';
+    end if;
+    if exists (select 1 from public.family_payments f where f.loan_id = v_emi.loan_id and date_trunc('month', f.paid_on) = date_trunc('month', v_emi.due_date)) then
+      raise exception 'A payment is already noted for this';
+    end if;
+    v_on := least(v_emi.due_date, public.family_today());
+    v_bill := v_on;
+    v_due := v_emi.due_date;
+    if v_card.id is not null then
+      select d.bill_date, d.due_date into v_bill, v_due from public.card_bill_dates(v_on, v_card.billing_day, v_card.due_day) d;
+    end if;
+    insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original) values (v_id, 'emi', v_partner, v_me, v_partner, jsonb_build_object('id', p_id));
+    insert into public.expenses (id, user_id, account_id, card_id, name, amount, payment_method, purchase_date, billing_date, due_date)
+    values (v_id, v_me, v_account, v_card.id, left(v_emi.name || ' EMI', 120), v_paid, case when v_card.id is not null then 'credit_card' else 'bank' end, case when v_card.id is not null then v_on end, v_bill, v_due);
+    if v_account is not null then
+      insert into public.expense_payments (user_id, expense_id, account_id, amount, payment_date) values (v_me, v_id, v_account, v_paid, v_on);
+    end if;
+    return;
+  end if;
+
+  -- Income of the other person that reached the caller. Their own is confirmed in the usual way.
+  select i.* into v_income from public.income_entries i
+  where i.id = p_id and i.user_id = v_partner and i.to_confirm and i.recurring_rule_id is not null and public.family_sees_income(v_me, i.id)
+  for update;
+  if not found or v_account is null then
     raise exception 'You can no longer change this';
   end if;
-  if exists (select 1 from public.expense_payments p where p.expense_id = p_id) then
+  if v_income.status = 'received' then
     raise exception 'This is already confirmed';
   end if;
-  if exists (select 1 from public.recurring_rules r where r.id = v_row.recurring_rule_id and r.emi_left is not null) then
-    raise exception 'A card EMI is paid through its card';
+  if v_income.investment_id is not null then
+    raise exception 'An investment is confirmed by its owner';
   end if;
-  if v_payer <> v_row.user_id and v_row.investment_id is not null then
-    raise exception 'An investment is paid by its owner';
-  end if;
-  if v_payer <> v_row.user_id and exists (select 1 from public.family_payments f where f.expense_id = p_id) then
-    raise exception 'A payment is already noted for this';
-  end if;
-
-  v_on := least(coalesce(v_row.recurring_on, v_row.due_date, v_row.billing_date), public.family_today());
-  if v_card.id is not null then
-    select d.bill_date, d.due_date into v_bill, v_due from public.card_bill_dates(v_on, v_card.billing_day, v_card.due_day) d;
-  else
-    v_bill := case when v_row.payment_method = 'credit_card' then coalesce(v_row.purchase_date, v_row.billing_date) else v_row.billing_date end;
-    v_due := case when v_row.payment_method = 'credit_card' then v_bill else v_row.due_date end;
-  end if;
-
-  if v_payer = v_row.user_id then
-    insert into public.family_confirms (id, owner_id, payer_id, by_id, original) values (p_id, v_row.user_id, v_payer, v_me, to_jsonb(v_row))
-    on conflict (id) do update set by_id = excluded.by_id, original = excluded.original;
-    update public.expenses set account_id = v_account, card_id = v_card.id, billing_date = v_bill, due_date = v_due,
-      payment_method = case when v_card.id is not null then 'credit_card' when payment_method = 'credit_card' then 'bank' else payment_method end,
-      purchase_date = case when v_card.id is not null then v_on end, to_confirm = v_card.id is null
-    where id = p_id;
-  else
-    v_id := gen_random_uuid();
-    insert into public.family_confirms (id, owner_id, payer_id, by_id, original) values (v_id, v_row.user_id, v_payer, v_me, to_jsonb(v_row));
-    delete from public.expenses where id = p_id;
-    insert into public.expenses (id, user_id, category_id, account_id, card_id, name, amount, payment_method, purchase_date, billing_date, due_date, notes)
-    values (v_id, v_payer, (select c.id from public.categories c where c.user_id = v_payer and c.kind = 'expense' and lower(trim(c.name)) = lower(trim(v_row.name)) limit 1),
-      v_account, v_card.id, v_row.name, v_row.amount, case when v_card.id is not null then 'credit_card' else 'bank' end,
-      case when v_card.id is not null then v_on end, v_bill, v_due, v_row.notes);
-  end if;
-  if v_account is not null then
-    insert into public.expense_payments (user_id, expense_id, account_id, amount, payment_date) values (v_payer, v_id, v_account, v_row.amount, v_on);
-  end if;
-  -- Last, because a payment ends the undo of whoever confirmed it before.
-  if v_payer <> v_me then
-    update public.expenses set confirmed_by = v_me where id = v_id;
-  end if;
+  insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original) values (v_id, 'income', v_partner, v_me, v_partner, to_jsonb(v_income));
+  delete from public.income_entries where id = p_id;
+  insert into public.income_entries (id, user_id, category_id, account_id, source, description, expected_amount, actual_amount, expected_date, actual_date, status, notes)
+  values (v_id, v_me, (select c.id from public.categories c where c.user_id = v_me and c.kind = 'income' and lower(trim(c.name)) = lower(trim(v_income.source)) limit 1),
+    v_account, v_income.source, v_income.description, v_income.expected_amount, v_income.expected_amount, v_income.expected_date, least(v_income.expected_date, public.family_today()), 'received', v_income.notes);
 end;
 $fn$;
 
--- Puts a bill back to how it was before confirm_paid_by. p_id is the entry that was confirmed. In the ledger of the other
--- person this ends once they change it.
-create or replace function public.undo_confirm_paid(p_id uuid)
+-- Adds something from Coming up of the other person to the ledger of the caller, and takes it off that list, or does neither.
+-- Like add_planned_expense, trying again after a lost connection adds nothing.
+create or replace function public.add_family_plan(p_plan uuid, p_id uuid, p_entry jsonb, p_paid_on date, p_account_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_me uuid := auth.uid();
+  v_plan public.planned_expenses%rowtype;
+begin
+  if v_me is null then
+    raise exception 'Not authenticated';
+  end if;
+  if not public.account_approved() then
+    raise exception 'Account not approved';
+  end if;
+  if exists (select 1 from public.family_confirms c join public.expenses e on e.id = c.id where c.id = p_id and c.payer_id = v_me and c.original ->> 'id' = p_plan::text) then
+    return p_id;
+  end if;
+  select e.* into v_plan from public.planned_expenses e where e.id = p_plan and e.user_id = public.family_partner(v_me)
+    and exists (select 1 from public.family_plan_rows(v_me) x where x.id = e.id)
+  for update;
+  if not found or exists (select 1 from public.expenses e where e.id = p_id) then
+    raise exception 'Planned expense not found';
+  end if;
+  -- An account or card that is not the caller's is refused by the keys of both tables.
+  perform public.save_expense(p_id, true, p_entry, p_paid_on, p_account_id);
+  insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original) values (p_id, 'plan', v_plan.user_id, v_me, v_plan.user_id, to_jsonb(v_plan));
+  delete from public.planned_expenses where id = p_plan;
+  return p_id;
+end;
+$fn$;
+
+-- Puts an entry back to how it was before the caller confirmed it. p_id is the entry that was confirmed.
+create or replace function public.undo_confirm_from_own(p_id uuid)
 returns void
 language plpgsql
 security definer
@@ -690,40 +708,37 @@ set search_path = public, pg_temp
 as $fn$
 declare
   v_me uuid := auth.uid();
-  v_partner uuid := public.family_partner(auth.uid());
   v_done public.family_confirms%rowtype;
   v_before public.expenses%rowtype;
 begin
   if v_me is null then
     raise exception 'Not authenticated';
   end if;
-  -- This also changes the caller's own ledger, past the rules of its tables.
   if not public.account_approved() then
     raise exception 'Account not approved';
   end if;
-  select c.* into v_done from public.family_confirms c join public.expenses e on e.id = c.id and e.user_id = c.payer_id
-  where c.original ->> 'id' = p_id::text and c.by_id = v_me and c.owner_id in (v_me, v_partner) and c.payer_id in (v_me, v_partner)
-    and (c.payer_id = v_me or e.confirmed_by = v_me)
-  for update;
-  if not found then
+  select c.* into v_done from public.family_confirms c where c.original ->> 'id' = p_id::text and c.payer_id = v_me order by c.created_at desc limit 1 for update;
+  -- Once they stopped sharing, there is nobody to give it back to.
+  if not found or (v_done.owner_id <> v_me and public.family_partner(v_me) is distinct from v_done.owner_id) then
     raise exception 'You can no longer change this';
   end if;
-  if v_done.owner_id <> v_done.payer_id then
-    -- Deleting it gives the bill back to its owner.
-    delete from public.expenses where id = v_done.id;
+  if v_done.owner_id <> v_me then
+    -- Deleting it gives it back to its owner.
+    delete from public.expenses where id = v_done.id and user_id = v_me;
+    delete from public.income_entries where id = v_done.id and user_id = v_me;
     return;
   end if;
   v_before := jsonb_populate_record(null::public.expenses, v_done.original);
   delete from public.family_confirms where id = v_done.id;
-  delete from public.expense_payments where expense_id = v_done.id;
+  delete from public.expense_payments where expense_id = v_done.id and user_id = v_me;
   update public.expenses set account_id = v_before.account_id, card_id = v_before.card_id, payment_method = v_before.payment_method, purchase_date = v_before.purchase_date,
-    billing_date = v_before.billing_date, due_date = v_before.due_date, to_confirm = true, confirmed_by = null
-  where id = v_done.id;
+    billing_date = v_before.billing_date, due_date = v_before.due_date, to_confirm = true
+  where id = v_done.id and user_id = v_me;
 end;
 $fn$;
 
--- When whoever paid deletes the entry, the bill goes back to its owner, still to be confirmed. Not once they stopped sharing.
-create or replace function public.give_bill_back()
+-- When whoever paid deletes the entry, it goes back to its owner, still to be paid or confirmed. Not once they stopped sharing.
+create or replace function public.give_entry_back()
 returns trigger
 language plpgsql
 security definer
@@ -731,22 +746,37 @@ set search_path = public, pg_temp
 as $fn$
 declare
   v_done public.family_confirms%rowtype;
-  v_before public.expenses%rowtype;
+  v_expense public.expenses%rowtype;
+  v_income public.income_entries%rowtype;
+  v_plan public.planned_expenses%rowtype;
 begin
   delete from public.family_confirms where id = old.id returning * into v_done;
-  if not found or v_done.owner_id = v_done.payer_id or public.family_partner(v_done.owner_id) is distinct from v_done.payer_id then
+  if not found or v_done.owner_id = v_done.payer_id or public.family_partner(v_done.owner_id) is distinct from v_done.payer_id
+    or v_done.kind = 'emi' or (v_done.original ->> 'recurring_rule_id' is not null
+      and not exists (select 1 from public.recurring_rules r where r.id::text = v_done.original ->> 'recurring_rule_id')) then
     return null;
   end if;
-  v_before := jsonb_populate_record(null::public.expenses, v_done.original);
+  if v_done.kind = 'plan' then
+    v_plan := jsonb_populate_record(null::public.planned_expenses, v_done.original);
+    insert into public.planned_expenses select v_plan.* on conflict do nothing;
+    return null;
+  end if;
+  if v_done.kind = 'part' then
+    update public.expenses set amount = amount + (v_done.original ->> 'left')::numeric where id::text = v_done.original ->> 'id' and user_id = v_done.owner_id;
+    return null;
+  end if;
   -- What it belonged to may be gone by now.
-  if not exists (select 1 from public.recurring_rules r where r.id = v_before.recurring_rule_id) then
-    return null;
-  end if;
-  v_before.category_id := (select c.id from public.categories c where c.id = v_before.category_id);
-  v_before.account_id := (select a.id from public.financial_accounts a where a.id = v_before.account_id);
-  v_before.confirmed_by := null;
+  v_done.original := v_done.original || jsonb_build_object(
+    'category_id', (select c.id from public.categories c where c.id::text = v_done.original ->> 'category_id'),
+    'account_id', (select a.id from public.financial_accounts a where a.id::text = v_done.original ->> 'account_id'));
   begin
-    insert into public.expenses select v_before.*;
+    if v_done.kind = 'expense' then
+      v_expense := jsonb_populate_record(null::public.expenses, v_done.original);
+      insert into public.expenses select v_expense.*;
+    else
+      v_income := jsonb_populate_record(null::public.income_entries, v_done.original);
+      insert into public.income_entries select v_income.*;
+    end if;
   exception when integrity_constraint_violation then
     -- It is there already, or its card is gone. Deleting must still work.
     null;
@@ -755,10 +785,12 @@ begin
 end;
 $fn$;
 drop trigger if exists expenses_give_back on public.expenses;
-create trigger expenses_give_back after delete on public.expenses for each row execute function public.give_bill_back();
+create trigger expenses_give_back after delete on public.expenses for each row execute function public.give_entry_back();
+drop trigger if exists income_give_back on public.income_entries;
+create trigger income_give_back after delete on public.income_entries for each row execute function public.give_entry_back();
 
-revoke all on function public.family_everything(uuid), public.fill_family_shares(uuid), public.share_new_item(), public.family_expenses(uuid), public.family_sees_income(uuid, uuid), public.give_bill_back() from public, anon, authenticated;
-revoke all on function public.my_family_everything(), public.set_family_everything(boolean), public.agree_family_ledger(boolean), public.confirm_paid_by(uuid, boolean, uuid), public.undo_confirm_paid(uuid) from public, anon;
-grant execute on function public.my_family_everything(), public.set_family_everything(boolean), public.agree_family_ledger(boolean), public.confirm_paid_by(uuid, boolean, uuid), public.undo_confirm_paid(uuid) to authenticated;
+revoke all on function public.family_everything(uuid), public.fill_family_shares(uuid), public.share_new_item(), public.family_expenses(uuid), public.family_confirmed_with(uuid, uuid), public.family_sees_income(uuid, uuid), public.give_entry_back(), public.family_plan_rows(uuid) from public, anon, authenticated;
+revoke all on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid) from public, anon;
+grant execute on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid) to authenticated;
 
 notify pgrst, 'reload schema';
