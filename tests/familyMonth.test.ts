@@ -9,7 +9,7 @@ beforeEach(() => { vi.useFakeTimers({ now: new Date('2027-02-10T10:00:00Z') }) }
 afterEach(() => vi.useRealTimers())
 
 const entry = (patch: Partial<SharedEntry>): SharedEntry => ({ id: 'e1', kind: 'expense', mine: false, byMe: false, type: 'Rent', note: '', amount: '1000.00', paid: '0.00', on: '2027-02-05', bill: '2027-02-05', due: '2027-02-05', income: false, onCard: false, item: null, waiting: false, repeats: false, private: false, changeable: false, ...patch })
-const card: SharedCard = { share: 'c', mine: false, name: 'Visa', lastFour: '4321', bank: 'X', open: true, billingDay: 10, dueDay: 28, owed: null, payments: [], statements: [], purchases: [{ id: 'p', amount: '300.00', purchaseDate: '2027-02-05', billingDate: '2027-02-10', dueDate: '2027-02-28' }] }
+const card: SharedCard = { share: 'c', mine: false, name: 'Visa', bank: 'X', open: true, billingDay: 10, dueDay: 28, owed: null, payments: [], statements: [], purchases: [{ id: 'p', amount: '300.00', purchaseDate: '2027-02-05', billingDate: '2027-02-10', dueDate: '2027-02-28' }] }
 const ledger = (patch: Partial<FamilyLedger>): FamilyLedger => ({ balanceOn: '2027-02-10', entries: [], helped: [], spent: [], accounts: [], cards: [], loans: [], ...patch })
 const own = (key: string): Line => ({ key, type: 'Rent', description: 'Own', person: '', who: 'HDFC', amount: '1000.00', bill: '', due: '2027-02-05', status: 'overdue', sortAt: '', positive: false, edit: { table: 'expense', id: 'e1', amountPaid: '0.00' }, locked: null, draft: emptyDraft() })
 const lines = (value: Partial<FamilyLedger>, mine: Line[] = [], first = true) => familyLines(ledger(value), mine, { partner: 'Priya', first, monthKey: '2027-02' })
@@ -25,7 +25,7 @@ describe('the colors', () => {
 
 describe('the entries of both', () => {
   it('say who entered them and whose account they are on', () => {
-    const account = { share: 'a', mine: false, name: 'SBI', lastFour: null, kind: 'bank' as const, open: true, balance: null, spent: '0.00', received: '0.00' }
+    const account = { share: 'a', mine: false, name: 'SBI', kind: 'bank' as const, open: true, balance: null, spent: '0.00', received: '0.00' }
     const [byMe, theirs] = lines({ accounts: [account], entries: [entry({ id: 'x', byMe: true, item: 'a', paid: '1000.00', on: '2027-02-06', changeable: true }), entry({ item: 'a' })] })
     expect(byMe).toMatchObject({ by: 'You', tone: 'one', who: 'Priya’s SBI', status: 'paid', edit: null, family: { changeable: true, payable: false } })
     expect(theirs).toMatchObject({ by: 'Priya', tone: 'two', status: 'overdue', edit: null, family: { changeable: false, payable: true } })
@@ -61,7 +61,7 @@ describe('the entries of both', () => {
 
   it('include card bills and purchases, without counting both', () => {
     const all = lines({ cards: [card], entries: [entry({ id: 'p', type: 'Shoes', onCard: true, item: 'c', amount: '300.00' })] })
-    expect(all.find((line) => line.type === 'Card bill due')).toMatchObject({ amount: '300.00', who: 'Priya’s Visa ••4321', tone: 'two' })
+    expect(all.find((line) => line.type === 'Card bill due')).toMatchObject({ amount: '300.00', who: 'Priya’s Visa', tone: 'two' })
     const purchase = all.find((line) => line.type === 'Card expense')!
     expect([purchase.description, stillToPay(purchase)]).toEqual(['Shoes', 0])
     expect(sharedCardMonth(card, '2027-02', '2027-02-10')).toMatchObject({ due: 30000n, dueDate: '2027-02-28' })

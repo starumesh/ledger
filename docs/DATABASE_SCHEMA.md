@@ -87,6 +87,7 @@ A card's bill for a month is the amount in `statement_uploads.amount_due`, or th
 - `entered_amount` and `entered_at` are what was entered, and when. The trigger `card_purchase_on_outstanding` adds a purchase to `amount_due` when it was added after that and before the bill date. Changing or deleting that purchase changes the bill, also later. Purchases added from the bill date on do not.
 - An outstanding amount counts as owed from the day it was entered, before its bill date.
 - A payment counts only towards bills dated on or before the payment.
+- A purchase that waits to be confirmed (`to_confirm`, with a rule) is on no bill, and does not raise an entered amount until it is confirmed. `month_report` and `coming_up_outlook` ask the same functions with `p_planned`, which counts it. `projection.cardToConfirm` is that part of `cardDues`.
 
 ## Card EMIs
 
@@ -96,7 +97,7 @@ A card EMI is a rule in `recurring_rules` with a card, an end date, `emi_left` a
 
 The ledger calls `add_recurring_entries(today)` when it opens. Each enabled rule adds its entries through the end of next month, and never after its `end_date`.
 
-- An added entry has `to_confirm` set. It is an ordinary unpaid expense or expected income, so it counts once in projected closing before and after it is confirmed.
+- An added entry has `to_confirm` set. It is an ordinary unpaid expense or expected income, so it counts once in projected closing before and after it is confirmed. A card purchase joins its card bill only when it is confirmed.
 - Confirming a cash entry records its payment, and confirming income marks it received. A card purchase has no payment of its own, so confirming it only clears `to_confirm`.
 - `added_through` remembers how far a rule has got. An entry that is deleted, or skipped, is not added again.
 - An entry already typed in for the same thing in the same month becomes the rule's own instead of a second one being added. A looser match is pointed out on the screen.

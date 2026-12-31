@@ -4,6 +4,9 @@ export type Numbered = { name: string; lastFour?: string | null }
 /** The name with its last 4 digits, so that two with the same name can be told apart. */
 export const withDigits = ({ name, lastFour }: Numbered): string => lastFour ? `${name} ••${lastFour}` : name
 
+/** The same list without the digits, for Family, where they never show. */
+export const withoutDigits = <T extends Numbered>(list: T[]): T[] => list.map((item) => ({ ...item, lastFour: null }))
+
 /** What stays in the field while typing. A whole number pasted in keeps only its last 4 digits. */
 export const typedDigits = (text: string): string => text.replace(/\D/g, '').slice(-4)
 

@@ -166,13 +166,37 @@ describe('what is shared', () => {
     expect(await ledger(ravi)).toMatchObject({ accounts: [{ balance: '1000.00' }], cards: [{ owed: '0.00' }] })
   })
 
+  it('counts a card purchase on the bill once it is confirmed, private or not', async () => {
+    await share(asha, 'card_id', own.card, true)
+    const rule = await id(asha, `insert into recurring_rules (kind, cadence, start_date, name, amount, card_id, payment_method, enabled) values ('expense', 'monthly', '2026-02-05', 'Netflix', 40, '${own.card}', 'credit_card', false)`)
+    for (const [day, hidden] of [['2026-02-05', false], ['2026-02-06', true]] as const) await as(asha, `insert into expenses (name, amount, payment_method, card_id, purchase_date, billing_date, due_date, recurring_rule_id, recurring_on, to_confirm, family_private) values ('Netflix', 40, 'credit_card', $1, $2, '2026-02-08', '2026-02-28', $3, $2, true, $4)`, [own.card, day, rule, hidden])
+    expect((await ledger(ravi)).cards).toMatchObject([{ owed: '0.00', purchases: [] }])
+    expect((await ledger(ravi)).entries).toMatchObject([{ waiting: true }])
+    await as(asha, 'update expenses set to_confirm = false')
+    const [card] = (await ledger(ravi)).cards
+    expect([card.owed, card.purchases.length]).toEqual(['80.00', 2])
+  })
+
+  it('never gives out the last 4 digits, and the id of an account or card only to its owner', async () => {
+    const loan = await one(asha, `select create_loan('Home', 'Bank', '', 'home', 12000, 0, '2026-01-01', 12, 1000, '2026-01-05') as v`)
+    await as(asha, `update financial_accounts set last_four = '9081'`)
+    await as(asha, `update credit_cards set last_four = '9082'`)
+    await as(asha, `update loans set last_four = '9083'`)
+    for (const [column, item] of [['account_id', own.bank], ['card_id', own.card], ['loan_id', loan]]) await share(asha, column, item)
+    await spend(asha, 'Rent', 700, '2026-02-05', { account: own.bank })
+    const [hers, his] = [await ledger(asha), await ledger(ravi)]
+    for (const seen of [hers, his]) expect(JSON.stringify(seen)).not.toMatch(/908[123]|lastFour/)
+    for (const list of ['accounts', 'cards', 'loans']) expect([hers[list].length, his[list][0].own]).toEqual([1, null])
+    expect([hers.accounts[0].own, hers.cards[0].own, hers.loans[0].own]).toEqual([own.bank, own.card, loan])
+  })
+
   it('never says what is owed on a loan', async () => {
     const loan = await one(asha, `select create_loan('Home', 'Bank', '', 'home', 12000, 0, '2026-01-01', 12, 1000, '2026-01-05') as v`)
     expect(await types(ravi)).toEqual([])
     await share(asha, 'loan_id', loan)
     const seen = await ledger(ravi)
     expect(seen.entries).toMatchObject([{ kind: 'emi', type: 'Home EMI', amount: '1000.00', due: '2026-02-05' }])
-    expect(seen.loans).toEqual([{ share: expect.any(String), mine: false, name: 'Home', lastFour: null }])
+    expect(seen.loans).toEqual([{ share: expect.any(String), mine: false, own: null, name: 'Home' }])
     expect(JSON.stringify(seen)).not.toMatch(/1[012]000\.00/)
   })
 
@@ -181,7 +205,7 @@ describe('what is shared', () => {
     await share(ravi, 'account_id', own.ravis)
     await spend(asha, 'Rent', 700, '2026-02-05')
     await spend(ravi, 'Water', 30, '2026-02-07', { paid: own.ravis })
-    const plain = (value: any) => JSON.parse(JSON.stringify(value, (key, item) => ['mine', 'byMe', 'first', 'agreed', 'partnerAgreed', 'changeable'].includes(key) ? undefined : item))
+    const plain = (value: any) => JSON.parse(JSON.stringify(value, (key, item) => ['mine', 'own', 'byMe', 'first', 'agreed', 'partnerAgreed', 'changeable'].includes(key) ? undefined : item))
     expect(plain(await ledger(asha))).toEqual(plain(await ledger(ravi)))
     expect([(await ledger(asha)).first, (await ledger(ravi)).first]).toEqual([true, false])
   })

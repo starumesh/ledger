@@ -11,7 +11,7 @@ import { balanceDate } from '../../domain/monthCards'
 import { withDigits } from '../../domain/lastFour'
 import { formatPaise } from '../../domain/money'
 import { cardHealth, cardLimit } from '../../domain/cardHealth'
-import type { CardEmi } from '../../domain/cardEmi'
+import { CARD_EMI, type CardEmi } from '../../domain/cardEmi'
 import { billStage, withCardStatements } from '../../domain/statements'
 import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingUp'
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
@@ -42,6 +42,8 @@ type Shown = {
   data: LedgerData
   /** Card purchases, with what uploaded statements add to them. */
   billed: CardPurchase[]
+  /** The same with card EMIs that wait to be confirmed, because the bank holds the limit for those either way. */
+  held: CardPurchase[]
   lines: Line[]
   deck: DeckItem[]
   waiting: WaitingEntry[]
@@ -49,8 +51,10 @@ type Shown = {
 
 function workOut(month: string, data: LedgerData): Shown {
   const billed = withCardStatements(data.purchases, data.uploads ?? [])
+  const waitingEmis = data.expenses.filter((expense) => expense.paymentMethod === 'credit_card' && expense.name === CARD_EMI && data.marks?.expenses.get(expense.id))
   return {
     month, data, billed,
+    held: withCardStatements([...data.purchases, ...waitingEmis], data.uploads ?? []),
     lines: buildLines(month, data, billed),
     deck: buildDeck(month, data, billed),
     waiting: data.marks ? waitingEntries(data.expenses, data.income, data.marks, data.links, month) : [],
@@ -266,7 +270,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
       const name = withDigits(item.source)
       const entries = () => showActivity('all', name)
-      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} limit={cardLimit({ card: item.source, purchases: shown.billed, payments: data.cardPayments, uploads: data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
+      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} limit={cardLimit({ card: item.source, purchases: shown.billed, held: shown.held, payments: data.cardPayments, uploads: data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
       if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} lender={accounts.find((account) => account.id === item.source.accountId)?.name ?? item.source.lender} figures={item.month} money={paise} onEntries={entries} /> }
       return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
@@ -347,7 +351,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       {healthCard && shown && (
         <CardHealthSheet
           name={withDigits(healthCard)} month={month} money={money} onClose={() => setHealthOf(null)}
-          health={cardHealth({ card: healthCard, purchases: shown.billed, payments: shown.data.cardPayments, uploads: shown.data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })}
+          health={cardHealth({ card: healthCard, purchases: shown.billed, held: shown.held, payments: shown.data.cardPayments, uploads: shown.data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })}
         />
       )}
       {payingEmi && (

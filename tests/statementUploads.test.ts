@@ -61,6 +61,81 @@ const spend = async (amount: string, paid: boolean) => {
   if (paid) await db.exec(`insert into expense_payments (expense_id, account_id, amount, payment_date) values ('${id}', '${bank}', ${amount}, '2030-01-05')`)
 }
 
+describe('a card purchase that waits to be confirmed', () => {
+  const rule = 'dddddddd-0000-0000-0000-000000000000'
+  /** Added by itself, before or after an amount was entered for its bill. */
+  const wait = (amount: string, added = "'2030-01-20 10:00+05:30'") => one<string>(`
+    with r as (insert into recurring_rules (id, kind, cadence, start_date, name, amount, card_id, payment_method, enabled) values ('${rule}', 'expense', 'monthly', '2030-01-20', 'Netflix', ${amount}, '${card}', 'credit_card', false) on conflict (id) do update set amount = excluded.amount returning id)
+    insert into expenses (card_id, name, amount, payment_method, purchase_date, billing_date, due_date, created_at, recurring_rule_id, recurring_on, to_confirm)
+    select '${card}', 'Netflix', ${amount}, 'credit_card', '2030-01-20', '2030-02-08', '2030-02-28', ${added}, id, '2030-01-20', true from r returning id::text as value`)
+  /** A little later than an amount entered just now, because the clock here moves in steps. */
+  const LATER = "clock_timestamp() + interval '1 second'"
+  const owed = () => one<string>(`select coalesce(sum(balance), 0)::text as value from card_purchase_balances('2030-02-28')`)
+  const due = () => one<string>(`select amount_due::text as value from statement_uploads`)
+  const listed = () => one<number>(`select jsonb_array_length(card_activity('2030-02-01', '2030-01-25')->'purchases') as value`)
+  const confirm = () => db.exec('update expenses set to_confirm = false where to_confirm')
+  beforeEach(() => db.exec('delete from recurring_rules'))
+
+  it('joins its bill once it is confirmed, while the projected closing plans for it all along', async () => {
+    await buy('100')
+    await wait('40')
+    expect([await owed(), await listed(), await closing('2030-02-01'), await part('2030-02-01', 'cardToConfirm')]).toEqual(['100.00', 1, '860.00', '40.00'])
+    await confirm()
+    expect([await owed(), await listed(), await closing('2030-02-01'), await part('2030-02-01', 'cardToConfirm')]).toEqual(['140.00', 2, '860.00', '0.00'])
+  })
+
+  it('raises an outstanding amount only when it is confirmed, and lowers it when that is taken back', async () => {
+    await bill('250')
+    await wait('40', LATER)
+    expect([await due(), await owed(), await closing('2030-02-01'), await part('2030-02-01', 'cardToConfirm')]).toEqual(['250.00', '250.00', '710.00', '40.00'])
+    await confirm()
+    expect([await due(), await owed(), await closing('2030-02-01')]).toEqual(['290.00', '290.00', '710.00'])
+    await db.exec('update expenses set to_confirm = true')
+    expect(await due()).toBe('250.00')
+    await db.exec('delete from expenses')
+    expect(await due()).toBe('250.00')
+  })
+
+  it('is part of an amount entered after it was added, confirmed or not', async () => {
+    await wait('40', "'2020-01-20 10:00+05:30'")
+    await bill('250')
+    for (const step of [async () => undefined, confirm]) {
+      await step()
+      expect([await due(), await owed(), await closing('2030-02-01'), await part('2030-02-01', 'cardToConfirm')]).toEqual(['250.00', '250.00', '750.00', '0.00'])
+    }
+  })
+
+  it('is planned for once when the bill is paid before it is confirmed', async () => {
+    await buy('100')
+    await wait('40')
+    await pay('140', '2030-02-20')
+    expect([await closing('2030-02-01'), await part('2030-02-01', 'cardToConfirm')]).toEqual(['860.00', '0.00'])
+  })
+
+  it('counts when its rule is gone, because it can no longer be confirmed', async () => {
+    await bill('250')
+    await wait('40', LATER)
+    await db.exec('delete from recurring_rules')
+    expect([await due(), await owed()]).toEqual(['290.00', '290.00'])
+  })
+
+  it('is taken off an amount it was added to earlier, once, when the update runs', async () => {
+    await bill('250')
+    await wait('40', LATER)
+    const entered = () => one<string>(`select entered_amount || ' ' || entered_at as value from statement_uploads`)
+    const before = await entered()
+    await db.exec('reset role; alter table statement_uploads disable trigger statement_uploads_entered; update statement_uploads set amount_due = 290; alter table statement_uploads enable trigger statement_uploads_entered')
+    try {
+      for (let times = 0; times < 2; times += 1) {
+        await db.exec(readFileSync('supabase/migrations/20270113090000_confirmed_card_bills.sql', 'utf8'))
+        expect([await due(), await entered()]).toEqual(['250.00', before])
+      }
+    } finally {
+      await db.exec('set role authenticated')
+    }
+  })
+})
+
 describe('uploaded card bill', () => {
   it('counts the statement total once, whatever is already entered', async () => {
     await bill('250')

@@ -4,7 +4,7 @@ import { CardDeck, type DeckCard } from '../components/cardDeck'
 import { Counting } from '../components/counting'
 import { Icon } from '../components/icons'
 import { accountType } from '../domain/accounts'
-import { withDigits } from '../domain/lastFour'
+import { withoutDigits } from '../domain/lastFour'
 import { withCardStatements } from '../domain/statements'
 import type { FamilyPerson } from '../domain/family'
 import { helpedWith, ofMonth, ownedName, theirWaiting, sharedCardMonth, spentBy, toneOf, type FamilyMonth, type SharedAccount, type SharedCard, type SharedLoan } from '../domain/familyLedger'
@@ -77,7 +77,8 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
       const [shared, own] = await Promise.all([family.loadFamilyLedger(month), loadLedger(month)])
       if (turn !== newest.current) return
       if (!shared) return onEnded()
-      setShown({ month, shared, own })
+      // The last 4 digits of a number never show in Family, one's own neither.
+      setShown({ month, shared, own: { ...own, accounts: withoutDigits(own.accounts), cards: withoutDigits(own.cards), loans: withoutDigits(own.loans) } })
       setError('')
     } catch (err) {
       if (turn !== newest.current) return
@@ -239,10 +240,9 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
     const bills = lines.filter((line) => line.type !== 'Card bill due' && (line.recurring !== 'waiting' || (line.by !== 'You' && !about.has(line.family?.id ?? ''))) && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
 
     const owner = (item: SharedAccount | SharedCard | SharedLoan) => <><i className={`tone-dot tone-${toneOf(item.mine, first)}`} aria-hidden="true" />{item.mine ? 'Yours' : `${partner.name}’s`}</>
-    const digits = (item: { lastFour: string | null }) => item.lastFour && <> <b>••{item.lastFour}</b></>
     /** Only for one's own. Nobody adds to an account or card of the other person. */
     const add = (item: SharedAccount | SharedCard, isAccount: boolean) => {
-      const same = (own: { name: string; lastFour?: string | null }) => own.name === item.name && (own.lastFour ?? null) === item.lastFour
+      const same = (own: { id: string; name: string }) => item.own ? own.id === item.own : own.name === item.name
       if (isAccount) return openEntry({ draft: { ...emptyDraft('Expense', todayIso()), account: accounts.find(same)?.id ?? '' }, editing: null })
       const card = cards.find(same)
       openEntry({ draft: { ...emptyDraft('Card expense', todayIso()), card: card?.id ?? '', bank: card?.bank ?? '' }, editing: null })
@@ -251,7 +251,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
       ...ledger.cards.map((card): DeckCard & { due: bigint } => {
         const figures = sharedCardMonth(card, monthKey, todayIso())
         return { key: card.share, name: ownedName(card, partner.name), tone: 'credit', due: figures.due, body: <>
-          <header><Icon name="card" /><div><strong>{card.name}</strong><span>{owner(card)} · Credit card{digits(card)}</span></div><button type="button" onClick={() => showEntries(ownedName(card, partner.name))}>Entries</button></header>
+          <header><Icon name="card" /><div><strong>{card.name}</strong><span>{owner(card)} · Credit card</span></div><button type="button" onClick={() => showEntries(ownedName(card, partner.name))}>Entries</button></header>
           <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={paise} /></b><em className={figures.due > 0n && figures.dueDate < todayIso() ? 'is-late' : ''}>{figures.due > 0n ? dueHint(figures.dueDate) : figures.billed > 0n ? 'Bill paid' : 'No bill due this month'}</em>
             {card.open && card.mine && <button type="button" className="deck-bill" aria-label={`Add entry to ${card.name}`} onClick={() => add(card, false)}>Add entry</button>}</div>
           <dl>
@@ -266,7 +266,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
         const left = emi ? parsePaise(emi.amount) - parsePaise(emi.paid) - helpedWith(emi, ledger.helped) : 0n
         const due = left > 0n ? left : 0n
         return { key: loan.share, name: ownedName(loan, partner.name), tone: 'loan', body: <>
-          <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{owner(loan)} · Loan{digits(loan)}</span></div><button type="button" onClick={() => showEntries(ownedName(loan, partner.name))}>Entries</button></header>
+          <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{owner(loan)} · Loan</span></div><button type="button" onClick={() => showEntries(ownedName(loan, partner.name))}>Entries</button></header>
           <div className="deck-main"><span>EMI due this month</span><b><Counting paise={due} show={paise} /></b><em className={due > 0n && emi?.due && emi.due < todayIso() ? 'is-late' : ''}>{!emi ? 'No EMI this month' : due > 0n ? dueHint(emi.due!) : 'EMI paid'}</em></div>
           <dl><div><dt>Due date</dt><dd>{emi?.due ? formatDate(emi.due) : '—'}</dd></div><div><dt>EMI</dt><dd>{emi ? money(emi.amount) : '—'}</dd></div></dl>
         </> }
@@ -274,7 +274,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
       ...ledger.accounts.map((account): DeckCard => {
         const type = accountType(account.kind)
         return { key: account.share, name: ownedName(account, partner.name), tone: 'account', body: <>
-          <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{owner(account)} · {type.label}{digits(account)}</span></div><button type="button" onClick={() => showEntries(ownedName(account, partner.name))}>Entries</button></header>
+          <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{owner(account)} · {type.label}</span></div><button type="button" onClick={() => showEntries(ownedName(account, partner.name))}>Entries</button></header>
           <div className="deck-main">
             <span>{account.balance === null ? 'Balance' : ledger.balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(ledger.balanceOn)}`}</span>
             <b>{account.balance === null ? 'Not shown' : <Counting paise={parsePaise(account.balance)} show={paise} />}</b>
@@ -311,7 +311,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
             if (mine && (item.accountId || item.cardId || ownSources(accounts, cards).length < 2)) confirmWaiting(item)
             else setAsking({ item: { entry: item, mine }, waiting: true, usual: null })
           }}
-          onOther={(item) => setAsking({ item: { entry: item, mine: true }, waiting: true, usual: withDigits(cards.find((card) => card.id === item.cardId) ?? accounts.find((account) => account.id === item.accountId) ?? { name: '' }) || null })}
+          onOther={(item) => setAsking({ item: { entry: item, mine: true }, waiting: true, usual: (cards.find((card) => card.id === item.cardId) ?? accounts.find((account) => account.id === item.accountId))?.name || null })}
           onSkip={skipWaiting}
           onEdit={(item: WaitingEntry) => { const line = lines.find((other) => other.family?.id === item.id); if (line?.edit) edit(line); else onMonth(`${item.date.slice(0, 7)}-01`) }}
         />

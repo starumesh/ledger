@@ -107,7 +107,7 @@ Turn off **Allow new users to sign up** in the Auth settings. Otherwise accounts
 - A user who can sign in can read and change everything in their own ledger. There are no separate roles inside an account. Someone they share with in Family sees or adds only what was shared.
 - `username_available` no longer has execute grants for `anon` or `authenticated`. Signup reports a taken username from the server function only.
 - Statements are read inside the browser. The PDF and its password are not sent or stored, only the figures the person saves.
-- Cards, accounts and loans can keep the last 4 digits of their number. The database refuses more than that.
+- Cards, accounts and loans can keep the last 4 digits of their number. The database refuses more than that. Family never shows them, and `family_ledger` does not give them out.
 - Dates are civil dates as entered. The profile timezone is stored and does not shift them.
 - The publishable key can be extracted from the built site. RLS is what keeps other users’ rows private. A bug in a policy would be visible to anyone with the key.
 - `tests/postgres.test.ts` runs the migrations and the user A / user B checks locally, and the browser tests run against a Supabase made for each run. `supabase/tests/rls_isolation.sql` still has to be run on a live project to check that one.
