@@ -4,6 +4,7 @@ import { KindIcon } from '../components/ui'
 import { withDigits } from '../domain/lastFour'
 import type { Investment } from '../domain/investments'
 import { plannedDate, plannedTwin, type Planned } from '../domain/comingUp'
+import type { Tone } from '../domain/familyLedger'
 import type { WaitingEntry } from '../domain/recurring'
 import { dueHint, formatDate, monthLabel, todayIso } from '../lib/format'
 import type { Account, CardRow, ExpenseRow } from '../services/repository'
@@ -31,11 +32,14 @@ export function ShowMore({ total, shown, onShow }: { total: number; shown: numbe
 /** What to do with an expense from Coming up. `onDelete` takes it off that list. */
 type PlanActions = { onAdd: (plan: Planned) => void; onEdit: (plan: Planned) => void; onPutOff: (plan: Planned) => void; onDelete: (plan: Planned) => void }
 
+/** What Family says about an entry: whose it is, where it goes, and what can be done with one of the other person's. */
+export type InFamily = { tone: Tone; by: string; theirs: boolean; place: string; onHelp?: () => void }
+
 /**
  * Recurring entries that added themselves and wait for the person to say that they went through, and expenses from
  * Coming up whose time has come. Those are not entries until the person adds them.
  */
-export function ConfirmList({ entries, plans, expenses, planActions, accounts, cards, investments, busy, money, onConfirm, onEdit, onSkip }: {
+export function ConfirmList({ entries, plans, expenses, planActions, accounts, cards, investments, busy, money, family, onConfirm, onEdit, onSkip }: {
   entries: WaitingEntry[]
   plans: Planned[]
   /** The entries to look for the same expense in. */
@@ -46,6 +50,8 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
   investments: Investment[]
   busy: boolean
   money: (value: string) => string
+  /** By the id of the entry. Only in Family. */
+  family?: Map<string, InFamily>
   onConfirm: (entry: WaitingEntry) => void
   onEdit: (entry: WaitingEntry) => void
   onSkip: (entry: WaitingEntry) => void
@@ -66,9 +72,9 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
       <header>
         <FoldTitle title="To confirm" count={count} open={open} onToggle={() => setOpen(!open)} />
         {open && <button type="button" className="edit-icon" aria-label="About To confirm" aria-expanded={explained} title="What is this?" onClick={() => setExplained(!explained)}><Icon name="info" size={17} /></button>}
-        {open && entries.length > 0 && <a className="text-btn" href="#/settings/recurring">Manage recurring</a>}
+        {open && entries.some((entry) => !family?.get(entry.id)?.theirs) && <a className="text-btn" href="#/settings/recurring">Manage recurring</a>}
       </header>
-      {open && explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries wait here. Confirm each one once it has gone through, and it moves to Activity.${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
+      {open && explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries wait here. Confirm each one once it has gone through, and it moves to Activity.${family ? ' Either of you can confirm. It is recorded in the ledger it belongs to.' : ''}${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
       {open && <ul>
         {shownPlans.map((plan) => {
           const twin = plannedTwin(plan, expenses)
@@ -94,25 +100,29 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
         })}
         {shownEntries.map((entry) => {
           const name = entry.notes || entry.type
+          const shared = family?.get(entry.id)
           const holding = investments.find((investment) => investment.id === entry.investmentId)?.name ?? ''
           const hint = dueHint(entry.date)
           const when = entry.date < todayIso() || hint.endsWith(formatDate(entry.date)) ? formatDate(entry.date) : `${formatDate(entry.date)}, ${hint.replace('Due', 'due')}`
           const skip = (label: string) => <button type="button" className="text-btn" aria-label={`Skip ${name} this month`} disabled={busy} onClick={() => onSkip(entry)}>{label}</button>
           return (
-            <li key={entry.id}>
+            <li key={entry.id} className={shared && `tone-${shared.tone}`}>
               <KindIcon type={entry.type} />
               <div className="to-do-text">
                 <strong>{name}</strong>
-                <span>{[entry.notes ? entry.type : '', holding, place(entry), when].filter(Boolean).join(' · ')}</span>
+                {shared && <span className="entered-by">{shared.by}</span>}
+                <span>{[entry.notes ? entry.type : '', holding, shared?.place || place(entry), when].filter(Boolean).join(' · ')}</span>
               </div>
               <b className={entry.table === 'income' ? 'amount-pos' : ''}>{entry.table === 'income' ? '+' : ''}{money(entry.amount)}</b>
               {openRow === entry.id && <div className="to-do-more">
-                {!entry.twin && skip('Skip')}
-                <button type="button" className="text-btn" aria-label={`Edit ${name}`} disabled={busy} onClick={() => onEdit(entry)}>Edit</button>
+                {shared?.theirs ? <button type="button" className="text-btn" aria-label={`I paid ${name}`} disabled={busy} onClick={shared.onHelp}>I paid this</button> : <>
+                  {!entry.twin && skip('Skip')}
+                  <button type="button" className="text-btn" aria-label={`Edit ${name}`} disabled={busy} onClick={() => onEdit(entry)}>Edit</button>
+                </>}
               </div>}
               <div className="to-do-act">
                 <button type="button" className="to-do-main" disabled={busy} onClick={() => onConfirm(entry)}>Confirm<span className="sr-only"> {name}</span></button>
-                {more(entry.id, name)}
+                {(!shared?.theirs || shared.onHelp) && more(entry.id, name)}
               </div>
               {entry.twin && <p className="to-do-twin">You already have a similar entry of {money(entry.twin.amount)} on {formatDate(entry.twin.date)}. If it is the same one, {skip('skip this')}.</p>}
             </li>

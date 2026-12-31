@@ -977,7 +977,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .to-do li b { grid-area: 1 / 3; justify-self: end; }
   .to-do li .to-do-text span { grid-area: 2 / 2; min-width: 0; }
   .to-do li .to-do-act { grid-area: 2 / 3; display: flex; }
-  .to-do li .to-do-text .entered-by { grid-area: 1 / 2; justify-self: end; }
+  .to-do li .to-do-text .entered-by { grid-area: 1 / 2; justify-self: end; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
   .to-do li[class*="tone-"] strong { margin-right: 74px; }
   .family-who { flex-wrap: wrap; }
   .family-who p { flex: 1 0 100%; margin: 0 4px 6px; }

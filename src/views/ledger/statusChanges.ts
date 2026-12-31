@@ -7,7 +7,7 @@ import { confirmDate, type WaitingEntry } from '../../domain/recurring'
 import { formatDate, monthLabel, todayIso } from '../../lib/format'
 import type { Account, CardRow } from '../../services/repository'
 import * as api from '../../services/repository'
-import { hideAsPaid, isHiddenAsPaid } from '../../services/family'
+import { confirmFamilyEntry, hideAsPaid, undoFamilyConfirm, whyHidden } from '../../services/family'
 import { isSharedBill } from '../../domain/ledger'
 import { statusStep } from './activity'
 import type { Notice } from './entrySheet'
@@ -86,14 +86,14 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
     void changeStatus(line.key, async () => {
       const before = await api.listRecordedPayments(kind, edit.id)
       if (!step.forward) {
-        const wasHidden = kind === 'expense' && Boolean(partner) && await isHiddenAsPaid(edit.id)
+        const hidden = kind === 'expense' ? await whyHidden(edit.id) : null
         await api.deleteRecordedPayments(kind, before.map((payment) => payment.id))
-        const shows = wasHidden && isSharedBill(line.draft.type, line.draft.flow) ? ` It now counts as a bill, and ${partner} sees your bills in Family. To hide it, edit it and choose Keep private.` : ''
+        const shows = partner && hidden?.asPaid && !hidden.isPrivate && isSharedBill(line.draft.type, line.draft.flow) ? ` It now counts as a bill, and ${partner} sees your bills in Family. To hide it, edit it and choose Keep private.` : ''
         return {
           text: `${line.type} is no longer marked ${line.status}.${shows}`,
           undo: async () => {
             // First, so that it is not left in Family if a payment fails.
-            if (wasHidden) await hideAsPaid(edit.id)
+            if (hidden?.asPaid) await hideAsPaid(edit.id)
             for (const payment of before) await record(payment)
           },
         }
@@ -132,6 +132,14 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
     })
   }
 
+  /** Confirms a repeating entry of the other person in Family. The database picks the day and the account. */
+  const confirmTheirs = (entry: WaitingEntry) => {
+    void changeStatus(entry.id, async () => {
+      await confirmFamilyEntry(entry.id)
+      return { text: `${entry.notes || entry.type} confirmed in ${partner}’s ledger.`, undo: () => undoFamilyConfirm(entry.id) }
+    })
+  }
+
   const skipWaiting = (entry: WaitingEntry) => {
     void changeStatus(entry.id, async () => {
       const undo = await api.skipEntry(entry.table, entry.id)
@@ -152,5 +160,5 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
 
   const undo = (last: Notice) => void changeStatus('undo', async () => { await last.undo?.(); return null })
 
-  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, putOffPlan, deletePlan, undo }
+  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, confirmTheirs, skipWaiting, putOffPlan, deletePlan, undo }
 }

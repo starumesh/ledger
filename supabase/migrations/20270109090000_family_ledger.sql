@@ -88,17 +88,44 @@ drop trigger if exists expense_payments_when_added on public.expense_payments;
 create trigger expense_payments_when_added after insert on public.expense_payments
 for each row execute function public.note_paid_when_added();
 
-create or replace function public.note_nothing_paid()
+-- Who of the two confirmed a repeating entry, when that was not its owner. It is who can undo that.
+alter table public.expenses add column if not exists confirmed_by uuid references public.profiles (id) on delete set null;
+alter table public.income_entries add column if not exists confirmed_by uuid references public.profiles (id) on delete set null;
+
+-- Forgotten once the owner changes it, so that nobody undoes what the owner did.
+create or replace function public.forget_confirmed_by()
 returns trigger
 language plpgsql
 set search_path = public
 as $fn$
 begin
-  update public.expenses e set paid_when_added = false
-  where e.id = old.expense_id and e.paid_when_added and not exists (select 1 from public.expense_payments p where p.expense_id = e.id);
+  new.confirmed_by := null;
+  return new;
+end;
+$fn$;
+drop trigger if exists expenses_forget_confirmed on public.expenses;
+create trigger expenses_forget_confirmed before update on public.expenses
+for each row when (old.confirmed_by is not null and new.confirmed_by is not distinct from old.confirmed_by and new.to_confirm is distinct from old.to_confirm) execute function public.forget_confirmed_by();
+drop trigger if exists income_forget_confirmed on public.income_entries;
+create trigger income_forget_confirmed before update on public.income_entries
+for each row when (old.confirmed_by is not null and new.confirmed_by is not distinct from old.confirmed_by
+  and (new.status, new.actual_amount, new.actual_date, new.account_id) is distinct from (old.status, old.actual_amount, old.actual_date, old.account_id)) execute function public.forget_confirmed_by();
+
+-- Runs as the owner of the database, because deleting an account deletes its payments as the sign-in service, which has no
+-- rights on expenses.
+create or replace function public.note_nothing_paid()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  update public.expenses e set paid_when_added = false, confirmed_by = null
+  where e.id = old.expense_id and e.user_id = old.user_id and (e.paid_when_added or e.confirmed_by is not null) and not exists (select 1 from public.expense_payments p where p.expense_id = e.id);
   return null;
 end;
 $fn$;
+revoke all on function public.note_nothing_paid() from public, anon, authenticated;
 drop trigger if exists expense_payments_taken_back on public.expense_payments;
 create trigger expense_payments_taken_back after delete on public.expense_payments
 for each row execute function public.note_nothing_paid();
@@ -444,6 +471,98 @@ begin
 end;
 $fn$;
 
+-- Confirms a repeating entry of the other person: that it was paid, received or put on the card, on its own day, or today when
+-- that is still ahead. This is recorded in the ledger of its owner, from the account it was set up with.
+create or replace function public.confirm_family_entry(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_me uuid := auth.uid();
+  v_partner uuid := public.family_partner(auth.uid());
+  v_expense public.expenses%rowtype;
+  v_income public.income_entries%rowtype;
+  v_account uuid;
+begin
+  if v_me is null then
+    raise exception 'Not authenticated';
+  end if;
+  select e.* into v_expense from public.expenses e
+  where e.id = p_id and e.user_id = v_partner and e.to_confirm and e.recurring_rule_id is not null
+    and exists (select 1 from public.family_expenses(v_me) x where x.expense_id = e.id and not x.masked)
+  for update;
+  if found then
+    if v_expense.payment_method = 'credit_card' then
+      update public.expenses set to_confirm = false, confirmed_by = v_me where id = p_id;
+      return;
+    end if;
+    if exists (select 1 from public.expense_payments p where p.expense_id = p_id) then
+      raise exception 'This is already confirmed';
+    end if;
+    -- One without an account can only come from the one account there is.
+    select case when count(*) = 1 then min(a.id::text)::uuid end into v_account from public.financial_accounts a
+    where a.user_id = v_partner and a.enabled and (v_expense.account_id is null or a.id = v_expense.account_id);
+    if v_account is null then
+      raise exception 'This has no account to record it in';
+    end if;
+    insert into public.expense_payments (user_id, expense_id, account_id, amount, payment_date)
+    values (v_partner, p_id, v_account, v_expense.amount, least(coalesce(v_expense.due_date, v_expense.billing_date), public.family_today()));
+    update public.expenses set confirmed_by = v_me where id = p_id;
+    return;
+  end if;
+  select i.* into v_income from public.income_entries i
+  where i.id = p_id and i.user_id = v_partner and i.to_confirm and i.recurring_rule_id is not null and exists (select 1 from public.family_members(v_me))
+    and exists (select 1 from public.family_shares s where s.user_id = v_partner and s.account_id = i.account_id)
+  for update;
+  if not found then
+    raise exception 'You can no longer change this';
+  end if;
+  if v_income.status = 'received' then
+    raise exception 'This is already confirmed';
+  end if;
+  update public.income_entries set status = 'received', actual_amount = v_income.expected_amount, actual_date = least(v_income.expected_date, public.family_today()), confirmed_by = v_me
+  where id = p_id;
+end;
+$fn$;
+
+-- Takes back a confirmation that the caller made, as long as nothing about it has changed since.
+create or replace function public.undo_family_confirm(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_me uuid := auth.uid();
+  v_partner uuid := public.family_partner(auth.uid());
+  v_expense public.expenses%rowtype;
+begin
+  if v_me is null then
+    raise exception 'Not authenticated';
+  end if;
+  select e.* into v_expense from public.expenses e
+  where e.id = p_id and e.user_id = v_partner and e.confirmed_by = v_me
+    and exists (select 1 from public.family_expenses(v_me) x where x.expense_id = e.id and not x.masked)
+  for update;
+  if found and v_expense.payment_method = 'credit_card' then
+    update public.expenses set to_confirm = true, confirmed_by = null where id = p_id;
+    return;
+  end if;
+  if found and (select count(*) from public.expense_payments p where p.expense_id = p_id) = 1 then
+    delete from public.expense_payments where expense_id = p_id;
+    return;
+  end if;
+  update public.income_entries i set status = 'expected', actual_amount = null, actual_date = null, confirmed_by = null
+  where i.id = p_id and i.user_id = v_partner and i.confirmed_by = v_me and i.status = 'received' and exists (select 1 from public.family_members(v_me))
+    and exists (select 1 from public.family_shares s where s.user_id = v_partner and s.account_id = i.account_id);
+  if not found then
+    raise exception 'You can no longer change this';
+  end if;
+end;
+$fn$;
+
 -- Notes that the caller paid the other person's bill, or the EMI with this id. It changes neither ledger.
 create or replace function public.pay_family_bill(p_id uuid, p_amount numeric, p_on date, p_note text)
 returns void
@@ -498,7 +617,7 @@ end;
 $fn$;
 
 revoke all on function public.family_view(date), public.family_members(uuid), public.family_expenses(uuid), public.family_investment_names() from public, anon, authenticated;
-revoke all on function public.agree_family_ledger(), public.family_ledger(date), public.family_goals(date), public.change_family_entry(uuid, text, text, numeric, date), public.pay_family_bill(uuid, numeric, date, text), public.remove_family_payment(uuid) from public, anon;
-grant execute on function public.agree_family_ledger(), public.family_ledger(date), public.family_goals(date), public.change_family_entry(uuid, text, text, numeric, date), public.pay_family_bill(uuid, numeric, date, text), public.remove_family_payment(uuid) to authenticated;
+revoke all on function public.agree_family_ledger(), public.family_ledger(date), public.family_goals(date), public.change_family_entry(uuid, text, text, numeric, date), public.confirm_family_entry(uuid), public.undo_family_confirm(uuid), public.pay_family_bill(uuid, numeric, date, text), public.remove_family_payment(uuid) from public, anon;
+grant execute on function public.agree_family_ledger(), public.family_ledger(date), public.family_goals(date), public.change_family_entry(uuid, text, text, numeric, date), public.confirm_family_entry(uuid), public.undo_family_confirm(uuid), public.pay_family_bill(uuid, numeric, date, text), public.remove_family_payment(uuid) to authenticated;
 
 notify pgrst, 'reload schema';

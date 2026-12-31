@@ -6,7 +6,7 @@ import { Icon } from '../components/icons'
 import { accountType } from '../domain/accounts'
 import { withCardStatements } from '../domain/statements'
 import type { FamilyPerson } from '../domain/family'
-import { helpedWith, ownedName, sharedCardMonth, spentBy, toneOf, type FamilyMonth, type SharedAccount, type SharedCard, type SharedLoan } from '../domain/familyLedger'
+import { helpedWith, ownedName, theirWaiting, sharedCardMonth, spentBy, toneOf, type FamilyMonth, type SharedAccount, type SharedCard, type SharedLoan } from '../domain/familyLedger'
 import { emptyDraft } from '../domain/ledger'
 import { formatPaise, parsePaise } from '../domain/money'
 import { waitingEntries, type WaitingEntry } from '../domain/recurring'
@@ -15,7 +15,7 @@ import { plainError } from '../services/errors'
 import * as family from '../services/family'
 import * as api from '../services/repository'
 import { loadLedger, type LedgerData } from '../services/screens'
-import { ConfirmList } from './confirmList'
+import { ConfirmList, type InFamily } from './confirmList'
 import { SharedSheet, type SharedDraft } from './familySheets'
 import { Activity, type Filter } from './ledger/activity'
 import { EntrySheet, type EntryStart, type Notice } from './ledger/entrySheet'
@@ -39,6 +39,7 @@ export function FamilyRules({ name }: { name: string }) {
     <ul className="family-rules">
       <li>Every bill is shared, from this month on. A bill is an expense that repeats, or one you add before it is paid. You can mark any bill as private.</li>
       <li>When you select an account or a card, all its entries are shared, from every month. {name} can add entries to it.</li>
+      <li>Entries that repeat wait under To confirm, and either of you can confirm them. That records the money in the ledger the entry belongs to.</li>
       <li>Everything else stays private, and so does what you owe on a loan.</li>
     </ul>
   )
@@ -87,7 +88,7 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
 
   const accounts = shown?.own.accounts ?? []
   const cards = shown?.own.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, skipWaiting, undo } = useStatusChanges({ partner: partner.name, accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, confirmTheirs, skipWaiting, undo } = useStatusChanges({ partner: partner.name, accounts, cards, notice, setNotice, setError, load })
 
   const openEntry = (start: EntryStart, line?: Line) => setEntry({ ...start, line, key: timesOpened.current += 1 })
   const newEntry = () => openEntry({ draft: emptyDraft('Expense', todayIso()), editing: null })
@@ -177,9 +178,17 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
     const mySpend = spentBy(ledger, true)
     const theirSpend = spentBy(ledger, false)
     const sharedWaiting = new Set(ledger.entries.filter((item) => item.mine && item.waiting && !item.private).map((item) => item.id))
-    const waiting = own.marks && who !== 'them' ? waitingEntries(own.expenses, own.income, own.marks, own.links, shown.month, todayIso()).filter((item) => sharedWaiting.has(item.id)) : []
-    // One's own wait under To confirm. The other person's are only listed as bills, because only they can confirm them.
-    const bills = lines.filter((line) => line.type !== 'Card bill due' && (line.recurring !== 'waiting' || line.by !== 'You') && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
+    const myWaiting = own.marks && who !== 'them' ? waitingEntries(own.expenses, own.income, own.marks, own.links, shown.month, todayIso()).filter((item) => sharedWaiting.has(item.id)) : []
+    const waiting = [...myWaiting, ...(who === 'me' ? [] : theirWaiting(ledger))].sort((left, right) => left.date.localeCompare(right.date) || left.type.localeCompare(right.type))
+    const byId = new Map(all.flatMap((line) => line.family ? [[line.family.id, line] as const] : []))
+    const about = new Map(waiting.flatMap((item): [string, InFamily][] => {
+      const line = byId.get(item.id)
+      if (!line?.by || !line.tone) return []
+      const theirs = !myWaiting.includes(item)
+      return [[item.id, { tone: line.tone, by: line.by, theirs, place: line.who, onHelp: theirs && line.family?.payable ? () => setForm({ kind: 'pay', line }) : undefined }]]
+    }))
+    // What waits under To confirm is not listed again.
+    const bills = lines.filter((line) => line.type !== 'Card bill due' && (line.recurring !== 'waiting' || (line.by !== 'You' && !about.has(line.family?.id ?? ''))) && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
 
     const owner = (item: SharedAccount | SharedCard | SharedLoan) => <><i className={`tone-dot tone-${toneOf(item.mine, first)}`} aria-hidden="true" />{item.mine ? 'Yours' : `${partner.name}’s`}</>
     const digits = (item: { lastFour: string | null }) => item.lastFour && <> <b>••{item.lastFour}</b></>
@@ -252,8 +261,8 @@ export function Family({ partner, month, onMonth, currency, money, onEnded }: { 
             : <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Select an account or a card to share all its entries.</p><a className="text-btn" href="#/settings/family">Choose what to share</a></div>}
         </div>
         <ConfirmList
-          entries={waiting} plans={[]} expenses={[]} planActions={NO_PLANS} accounts={accounts} cards={cards} investments={[]} busy={statusBusy} money={money}
-          onConfirm={confirmWaiting} onSkip={skipWaiting}
+          entries={waiting} plans={[]} expenses={[]} planActions={NO_PLANS} accounts={accounts} cards={cards} investments={[]} busy={statusBusy} money={money} family={about}
+          onConfirm={(item) => about.get(item.id)?.theirs ? confirmTheirs(item) : confirmWaiting(item)} onSkip={skipWaiting}
           onEdit={(item: WaitingEntry) => { const line = all.find((other) => other.family?.id === item.id); if (line?.edit) edit(line); else onMonth(`${item.date.slice(0, 7)}-01`) }}
         />
         {(bills.length > 0 || waiting.length === 0) && <OtherBills bills={bills} hasDueCards={lines.some((line) => line.type === 'Card bill due')} busy={statusBusy} money={money} onPaid={stepStatus} onHelp={(line) => setForm({ kind: 'pay', line })} />}

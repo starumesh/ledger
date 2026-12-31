@@ -3,6 +3,7 @@ import type { AccountKind } from './accounts'
 import { withDigits } from './lastFour'
 import { cardMonth, type CardMonth } from './monthCards'
 import { formatPaise, parsePaise } from './money'
+import type { WaitingEntry } from './recurring'
 import { withCardStatements, type StatementUpload } from './statements'
 
 /** One entry that both people see. `mine` is whose ledger it is in, and `byMe` who entered it. `item` is the share it is on. */
@@ -23,7 +24,7 @@ export type SharedEntry = {
   income: boolean
   onCard: boolean
   item: string | null
-  /** A repeating entry that its owner has yet to confirm. */
+  /** A repeating entry that nobody has confirmed yet. */
   waiting: boolean
   repeats: boolean
   /** Its owner keeps it private, so only the amount is known. */
@@ -100,4 +101,14 @@ export function sharedCardMonth(card: SharedCard, monthKey: string, today: strin
 export function sharedCardBills(card: SharedCard, monthKey: string) {
   const { purchases, payments } = cardParts(card)
   return cardBillsDue(purchases, payments, monthKey)
+}
+
+/** The other person's repeating entries that either of the two can confirm. One that is part paid is only a bill. */
+export function theirWaiting(ledger: Pick<FamilyLedger, 'entries' | 'helped'>): WaitingEntry[] {
+  return ledger.entries
+    .filter((entry) => !entry.mine && entry.waiting && !entry.private && parsePaise(entry.paid) === 0n && helpedWith(entry, ledger.helped) < parsePaise(entry.amount))
+    .map((entry) => ({
+      id: entry.id, table: entry.income ? 'income' : 'expense', type: entry.type, notes: entry.note.trim().toLowerCase() === entry.type.trim().toLowerCase() ? '' : entry.note.trim(), amount: entry.amount,
+      date: entry.onCard ? entry.on : entry.due ?? entry.bill ?? entry.on, accountId: null, cardId: null, investmentId: null, twin: null,
+    }))
 }

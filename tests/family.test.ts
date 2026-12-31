@@ -360,5 +360,5 @@ it('has no way in for someone who is not signed in, and keeps its helpers to its
     select proname as name, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as user
     from pg_proc where pronamespace = 'public'::regnamespace and proname ~ 'family'`)).rows
   expect(functions.filter((item) => item.anon)).toEqual([])
-  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'agree_family_ledger', 'answer_family_invite', 'cancel_family_invite', 'change_family_entry', 'family_goals', 'family_ledger', 'family_status', 'invite_family', 'pay_family_bill', 'remove_family_entry', 'remove_family_payment', 'stop_family'])
+  expect(functions.filter((item) => item.user).map((item) => item.name).sort()).toEqual(['add_family_entry', 'agree_family_ledger', 'answer_family_invite', 'cancel_family_invite', 'change_family_entry', 'confirm_family_entry', 'family_goals', 'family_ledger', 'family_status', 'invite_family', 'pay_family_bill', 'remove_family_entry', 'remove_family_payment', 'stop_family', 'undo_family_confirm'])
 })
