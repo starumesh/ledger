@@ -261,6 +261,8 @@ describe('a private bill', () => {
     expect(seen).toMatchObject({ entries: [], loans: [], spent: [] })
     expect(seen.accounts.map((item: any) => item.spent)).toEqual(['0.00', '0.00'])
     expect(JSON.stringify(seen)).not.toMatch(/SECRET loan|1000\.00/)
+    // The bill of the card is still settled by it, without the day it was paid.
+    expect(seen.cards[0].payments).toEqual([{ amount: '300.00', on: '2026-02-28' }])
     const next = await one(asha, `select id as v from loan_installments where due_date = '2026-03-05'`)
     await expect(as(ravi, 'select confirm_from_own($1, $2)', [next, own.ravis])).rejects.toThrow('no longer change')
     expect(loan).toBeTruthy()
@@ -584,6 +586,50 @@ describe('paying from one’s own account', () => {
     await pay(asha, own.card)
     await link()
     expect(await types(ravi, '2026-03')).toEqual([])
+  })
+
+  it('does not stay shared because everything was shared when it was paid', async () => {
+    await as(asha, 'select set_family_everything(true)')
+    await as(asha, `update expenses set name = 'Crypto' where id = $1`, [bill])
+    await pay(asha, own.card)
+    expect(await types(ravi, '2026-03')).toEqual(['Crypto'])
+    await as(asha, 'select set_family_everything(false)')
+    expect(await types(ravi, '2026-03')).toEqual([])
+  })
+
+  it('does not stay shared from an earlier link with the same person', async () => {
+    await pay(asha, own.card)
+    expect(await types(ravi, '2026-03')).toEqual(['Internet'])
+    await as(asha, 'select stop_family()')
+    await link()
+    expect(await types(ravi, '2026-03')).toEqual([])
+  })
+
+  it('can be taken back by its owner, also once they stopped sharing', async () => {
+    const before = await whole()
+    const taken = () => one(ravi, `select id as v from expenses where name = 'Internet'`)
+    for (const stop of [false, true]) {
+      await pay(ravi, own.ravis)
+      const entry = await taken()
+      expect((await ledger(asha, '2026-03')).taken).toEqual([entry])
+      expect((await ledger(ravi, '2026-03')).taken).toEqual([])
+      if (stop) await as(ravi, 'select stop_family()')
+      for (const user of [ravi, stranger]) await expect(as(user, 'select take_back_entry($1)', [entry])).rejects.toThrow('no longer change')
+      await as(asha, 'select take_back_entry($1)', [entry])
+      expect(await whole()).toEqual(before)
+      // What Ravi paid stays in his own ledger, and deleting it there gives nothing back a second time.
+      expect(await taken()).toBe(entry)
+      await as(ravi, 'delete from expenses')
+      expect(await whole()).toEqual(before)
+    }
+  })
+
+  it('cannot be hidden from its owner by whoever paid', async () => {
+    await pay(ravi, own.ravis)
+    await expect(as(ravi, 'update expenses set family_private = true')).rejects.toThrow('from the other person')
+    expect(await types(asha, '2026-03')).toEqual(['Internet'])
+    await as(ravi, 'select stop_family()')
+    await as(ravi, 'update expenses set family_private = true')
   })
 
   it('is refused for an account that is not approved, in its own ledger too', async () => {

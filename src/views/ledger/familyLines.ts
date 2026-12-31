@@ -56,7 +56,7 @@ export function familyLines(ledger: FamilyLedger, own: Line[], { partner, first,
       sortAt: entry.on,
       loanId: entry.kind === 'emi' && entry.mine ? byKey.get(`emi-${entry.id}`)?.loanId : undefined,
       settled: formatPaise(paid),
-      family: { id: entry.id, type: entry.type, changeable: entry.changeable, payable: !entry.mine && !entry.private && !entry.income && !entry.onCard && (entry.kind === 'expense' || entry.kind === 'emi') && paid < parsePaise(entry.amount), note: entry.note, on: entry.on, income: entry.income },
+      family: { id: entry.id, type: entry.type, changeable: entry.changeable, taken: ledger.taken?.includes(entry.id) || undefined, payable: !entry.mine && !entry.private && !entry.income && !entry.onCard && (entry.kind === 'expense' || entry.kind === 'emi') && paid < parsePaise(entry.amount), note: entry.note, on: entry.on, income: entry.income },
     }
   })
   for (const card of ledger.cards) {

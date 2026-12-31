@@ -251,7 +251,8 @@ create table if not exists public.family_confirms (
   kind text not null check (kind in ('expense', 'part', 'income', 'emi', 'plan')),
   owner_id uuid not null references public.profiles (id) on delete cascade,
   payer_id uuid not null references public.profiles (id) on delete cascade,
-  -- Who the payer shared the entry with at that time. Only that person goes on seeing it because of this row.
+  -- Who the payer shared the entry with at that time, other than by sharing everything. Only that person goes on seeing it
+  -- because of this row, until the two stop sharing.
   shared_with uuid references public.profiles (id) on delete set null,
   original jsonb not null,
   created_at timestamptz not null default now()
@@ -264,6 +265,43 @@ drop policy if exists approved_accounts_only on public.family_confirms;
 create policy approved_accounts_only on public.family_confirms as restrictive for all to authenticated
 using ((select public.account_approved())) with check ((select public.account_approved()));
 revoke all on public.family_confirms from public, anon, authenticated;
+
+create or replace function public.forget_shared_with()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  update public.family_confirms set shared_with = null
+  where (payer_id = new.inviter_id and shared_with = new.invitee_id) or (payer_id = new.invitee_id and shared_with = new.inviter_id);
+  return null;
+end;
+$fn$;
+drop trigger if exists family_links_forget on public.family_links;
+create trigger family_links_forget after update of ended_at on public.family_links
+for each row when (new.ended_at is not null and old.ended_at is null and new.accepted_at is not null) execute function public.forget_shared_with();
+
+-- Someone who paid a bill of the other person cannot hide it from them. What was theirs would be gone without a word.
+create or replace function public.keep_taken_visible()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  if exists (select 1 from public.family_confirms c where c.id = new.id and c.owner_id <> c.payer_id and public.family_partner(c.payer_id) = c.owner_id) then
+    raise exception 'This came from the other person';
+  end if;
+  return new;
+end;
+$fn$;
+drop trigger if exists expenses_taken_visible on public.expenses;
+create trigger expenses_taken_visible before update of family_private on public.expenses
+for each row when (new.family_private and not old.family_private) execute function public.keep_taken_visible();
+drop trigger if exists income_taken_visible on public.income_entries;
+create trigger income_taken_visible before update of family_private on public.income_entries
+for each row when (new.family_private and not old.family_private) execute function public.keep_taken_visible();
 
 -- ---------------------------------------------------------------- What is shared, which nobody can call directly
 
@@ -278,7 +316,7 @@ as $fn$ select exists (select 1 from public.family_confirms c where c.id = p_id 
 
 -- Same as the earlier definition, for people who share everything, and without private entries. Those are not shared at all,
 -- so `masked` is always false.
-create or replace function public.family_expenses(p_me uuid)
+create or replace function public.family_expenses_seen(p_me uuid, p_everything boolean)
 returns table (expense_id uuid, owner_id uuid, masked boolean)
 language sql
 stable
@@ -287,15 +325,23 @@ set search_path = public, pg_temp
 as $fn$
   select e.id, e.user_id, false
   from public.family_members(p_me) m
-  cross join lateral (select public.family_everything(m.member) as everything) a
+  cross join lateral (select p_everything and public.family_everything(m.member) as everything) a
   join public.expenses e on e.user_id = m.member
   where not e.family_private and (a.everything or public.family_confirmed_with(e.id, e.user_id) or case
-    when e.payment_method = 'credit_card' then exists (select 1 from public.family_shares s where s.user_id = e.user_id and s.card_id = e.card_id)
-    else exists (select 1 from public.family_shares s where s.user_id = e.user_id and (s.account_id = e.account_id
+    when e.payment_method = 'credit_card' then exists (select 1 from public.family_shares s where s.user_id = e.user_id and (p_everything or not s.by_switch) and s.card_id = e.card_id)
+    else exists (select 1 from public.family_shares s where s.user_id = e.user_id and (p_everything or not s.by_switch) and (s.account_id = e.account_id
         or s.account_id in (select p.account_id from public.expense_payments p where p.expense_id = e.id)))
       or (e.investment_id is null and lower(trim(e.name)) <> all (public.family_investment_names())
         and coalesce(e.due_date, e.billing_date) >= m.bills_from and (e.recurring_rule_id is not null or not e.paid_when_added)) end);
 $fn$;
+
+create or replace function public.family_expenses(p_me uuid)
+returns table (expense_id uuid, owner_id uuid, masked boolean)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $fn$ select x.expense_id, x.owner_id, x.masked from public.family_expenses_seen(p_me, true) x; $fn$;
 
 create or replace function public.family_sees_income(p_me uuid, p_id uuid)
 returns boolean
@@ -412,6 +458,8 @@ begin
     )
     select jsonb_build_object(
       'balanceOn', v_as_of,
+      -- What the other person paid of the caller's, which the caller can take back.
+      'taken', coalesce((select jsonb_agg(c.id order by c.id) from public.family_confirms c where c.owner_id = v_me and c.payer_id = v_partner), '[]'::jsonb),
       'entries', coalesce((
         select jsonb_agg(to_jsonb(r) order by r."on" desc, r.id) from (
           select seen.id, 'expense' as kind, seen.user_id = v_me as mine, case when seen.added_by in (v_me, v_partner) then seen.added_by else seen.user_id end = v_me as "byMe",
@@ -465,7 +513,12 @@ begin
               select md5(s.share::text || e.billing_date::text || coalesce(e.due_date, e.billing_date)::text)::uuid, sum(e.amount), e.billing_date, e.billing_date, coalesce(e.due_date, e.billing_date)
               from public.expenses e where e.card_id = c.id and e.payment_method = 'credit_card' and e.family_private group by e.billing_date, coalesce(e.due_date, e.billing_date)
             ) e), '[]'::jsonb),
-          'payments', coalesce((select jsonb_agg(jsonb_build_object('amount', public.money_text(p.amount), 'on', p.payment_date) order by p.payment_date, p.id) from public.card_statement_payments p join public.card_statements t on t.id = p.statement_id where t.card_id = c.id), '[]'::jsonb),
+          'payments', coalesce((select jsonb_agg(jsonb_build_object('amount', public.money_text(p.amount), 'on', p.day) order by p.day, p.id) from (
+              select p.id::text as id, p.amount, p.payment_date as day from public.card_statement_payments p join public.card_statements t on t.id = p.statement_id where t.card_id = c.id and not p.family_private
+              union all
+              -- Private ones still settle their bill, so they are given as one sum for each month, without the day.
+              select 'private', sum(p.amount), least((date_trunc('month', p.payment_date) + interval '1 month - 1 day')::date, public.family_today()) from public.card_statement_payments p join public.card_statements t on t.id = p.statement_id where t.card_id = c.id and p.family_private group by date_trunc('month', p.payment_date)
+            ) p), '[]'::jsonb),
           'statements', coalesce((select jsonb_agg(jsonb_build_object('id', u.id, 'month', u.month, 'statementDate', u.statement_date, 'dueDate', u.due_date, 'amountDue', public.money_text(u.amount_due)) order by u.month) from public.statement_uploads u where u.card_id = c.id), '[]'::jsonb)
           ) order by c.name, s.share)
         from shares s join public.credit_cards c on c.id = s.card_id), '[]'::jsonb),
@@ -589,7 +642,7 @@ begin
     if v_row.user_id = v_me then
       v_id := p_id;
       insert into public.family_confirms (id, kind, owner_id, payer_id, shared_with, original)
-      values (p_id, 'expense', v_me, v_me, case when exists (select 1 from public.family_expenses(v_me) x where x.expense_id = p_id) then v_partner end, to_jsonb(v_row))
+      values (p_id, 'expense', v_me, v_me, case when exists (select 1 from public.family_expenses_seen(v_me, false) x where x.expense_id = p_id) then v_partner end, to_jsonb(v_row))
       on conflict (id) do update set shared_with = excluded.shared_with, original = excluded.original;
       update public.expenses set account_id = v_account, card_id = v_card.id, billing_date = v_bill, due_date = v_due,
         payment_method = case when v_card.id is not null then 'credit_card' when payment_method = 'credit_card' then 'bank' else payment_method end,
@@ -737,6 +790,51 @@ begin
 end;
 $fn$;
 
+-- Puts back what something was before the other person paid it.
+create or replace function public.restore_family_confirm(p_done public.family_confirms)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_original jsonb := p_done.original;
+  v_expense public.expenses%rowtype;
+  v_income public.income_entries%rowtype;
+  v_plan public.planned_expenses%rowtype;
+begin
+  if p_done.kind = 'emi' or (v_original ->> 'recurring_rule_id' is not null
+    and not exists (select 1 from public.recurring_rules r where r.id::text = v_original ->> 'recurring_rule_id')) then
+    return;
+  end if;
+  if p_done.kind = 'plan' then
+    v_plan := jsonb_populate_record(null::public.planned_expenses, v_original);
+    insert into public.planned_expenses select v_plan.* on conflict do nothing;
+    return;
+  end if;
+  if p_done.kind = 'part' then
+    update public.expenses set amount = amount + (v_original ->> 'left')::numeric where id::text = v_original ->> 'id' and user_id = p_done.owner_id;
+    return;
+  end if;
+  -- What it belonged to may be gone by now.
+  v_original := v_original || jsonb_build_object(
+    'category_id', (select c.id from public.categories c where c.id::text = v_original ->> 'category_id'),
+    'account_id', (select a.id from public.financial_accounts a where a.id::text = v_original ->> 'account_id'));
+  begin
+    if p_done.kind = 'expense' then
+      v_expense := jsonb_populate_record(null::public.expenses, v_original);
+      insert into public.expenses select v_expense.*;
+    else
+      v_income := jsonb_populate_record(null::public.income_entries, v_original);
+      insert into public.income_entries select v_income.*;
+    end if;
+  exception when integrity_constraint_violation then
+    -- It is there already, or its card is gone. Deleting must still work.
+    null;
+  end;
+end;
+$fn$;
+
 -- When whoever paid deletes the entry, it goes back to its owner, still to be paid or confirmed. Not once they stopped sharing.
 create or replace function public.give_entry_back()
 returns trigger
@@ -746,42 +844,38 @@ set search_path = public, pg_temp
 as $fn$
 declare
   v_done public.family_confirms%rowtype;
-  v_expense public.expenses%rowtype;
-  v_income public.income_entries%rowtype;
-  v_plan public.planned_expenses%rowtype;
 begin
   delete from public.family_confirms where id = old.id returning * into v_done;
-  if not found or v_done.owner_id = v_done.payer_id or public.family_partner(v_done.owner_id) is distinct from v_done.payer_id
-    or v_done.kind = 'emi' or (v_done.original ->> 'recurring_rule_id' is not null
-      and not exists (select 1 from public.recurring_rules r where r.id::text = v_done.original ->> 'recurring_rule_id')) then
-    return null;
+  if found and v_done.owner_id <> v_done.payer_id and public.family_partner(v_done.owner_id) is not distinct from v_done.payer_id then
+    perform public.restore_family_confirm(v_done);
   end if;
-  if v_done.kind = 'plan' then
-    v_plan := jsonb_populate_record(null::public.planned_expenses, v_done.original);
-    insert into public.planned_expenses select v_plan.* on conflict do nothing;
-    return null;
-  end if;
-  if v_done.kind = 'part' then
-    update public.expenses set amount = amount + (v_done.original ->> 'left')::numeric where id::text = v_done.original ->> 'id' and user_id = v_done.owner_id;
-    return null;
-  end if;
-  -- What it belonged to may be gone by now.
-  v_done.original := v_done.original || jsonb_build_object(
-    'category_id', (select c.id from public.categories c where c.id::text = v_done.original ->> 'category_id'),
-    'account_id', (select a.id from public.financial_accounts a where a.id::text = v_done.original ->> 'account_id'));
-  begin
-    if v_done.kind = 'expense' then
-      v_expense := jsonb_populate_record(null::public.expenses, v_done.original);
-      insert into public.expenses select v_expense.*;
-    else
-      v_income := jsonb_populate_record(null::public.income_entries, v_done.original);
-      insert into public.income_entries select v_income.*;
-    end if;
-  exception when integrity_constraint_violation then
-    -- It is there already, or its card is gone. Deleting must still work.
-    null;
-  end;
   return null;
+end;
+$fn$;
+
+-- The owner takes back what the other person paid, such as something that was not paid after all. It works after they stopped
+-- sharing too. What the other person entered stays in their own ledger. p_id is that entry.
+create or replace function public.take_back_entry(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_me uuid := auth.uid();
+  v_done public.family_confirms%rowtype;
+begin
+  if v_me is null then
+    raise exception 'Not authenticated';
+  end if;
+  if not public.account_approved() then
+    raise exception 'Account not approved';
+  end if;
+  delete from public.family_confirms where id = p_id and owner_id = v_me and payer_id <> v_me returning * into v_done;
+  if not found then
+    raise exception 'You can no longer change this';
+  end if;
+  perform public.restore_family_confirm(v_done);
 end;
 $fn$;
 drop trigger if exists expenses_give_back on public.expenses;
@@ -789,8 +883,8 @@ create trigger expenses_give_back after delete on public.expenses for each row e
 drop trigger if exists income_give_back on public.income_entries;
 create trigger income_give_back after delete on public.income_entries for each row execute function public.give_entry_back();
 
-revoke all on function public.family_everything(uuid), public.fill_family_shares(uuid), public.share_new_item(), public.family_expenses(uuid), public.family_confirmed_with(uuid, uuid), public.family_sees_income(uuid, uuid), public.give_entry_back(), public.family_plan_rows(uuid) from public, anon, authenticated;
-revoke all on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid) from public, anon;
-grant execute on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid) to authenticated;
+revoke all on function public.family_everything(uuid), public.fill_family_shares(uuid), public.share_new_item(), public.family_expenses(uuid), public.family_confirmed_with(uuid, uuid), public.family_sees_income(uuid, uuid), public.give_entry_back(), public.family_plan_rows(uuid), public.family_expenses_seen(uuid, boolean), public.forget_shared_with(), public.keep_taken_visible(), public.restore_family_confirm(public.family_confirms) from public, anon, authenticated;
+revoke all on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid), public.take_back_entry(uuid) from public, anon;
+grant execute on function public.my_family_everything(), public.set_family_everything(boolean), public.my_family_plans(), public.set_family_plans(boolean), public.family_plans(), public.add_family_plan(uuid, uuid, jsonb, date, uuid), public.agree_family_ledger(boolean), public.confirm_from_own(uuid, uuid), public.undo_confirm_from_own(uuid), public.take_back_entry(uuid) to authenticated;
 
 notify pgrst, 'reload schema';

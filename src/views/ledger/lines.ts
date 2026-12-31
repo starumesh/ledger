@@ -31,7 +31,7 @@ export type Line = {
   /** Who entered it, and their color. Only in Family. */
   by?: string
   tone?: Tone
-  family?: { id: string; type: string; /** Added by the caller to the other person's account or card, which was possible earlier. They can take it back. */ changeable: boolean; /** The other person's, and still to pay. */ payable: boolean; /** A note that one paid for the other. */ helped?: boolean; note: string; on: string; income: boolean }
+  family?: { id: string; type: string; /** Added by the caller to the other person's account or card, which was possible earlier. They can take it back. */ changeable: boolean; /** The other person's, and still to pay. */ payable: boolean; /** A note that one paid for the other. */ helped?: boolean; /** The other person paid it for the caller, who can take it back. */ taken?: boolean; note: string; on: string; income: boolean }
   /** Set on money moved between accounts, which is neither in nor out. */
   moved?: boolean
   edit: EditTarget | null

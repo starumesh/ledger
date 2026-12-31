@@ -305,6 +305,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
         <Activity
           privacy={privacy} lines={lines.filter((line) => line.recurring !== 'waiting')} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
           onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={() => undefined}
+          onTakeBack={(line) => void changeStatus(line.key, async () => { await family.takeBack(line.family!.id); return { text: `${line.description || line.type} is back in your ledger. What ${partner.name} entered stays in theirs.` } })}
         />
       </>
     )

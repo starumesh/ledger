@@ -74,6 +74,7 @@ export const RAISED: Record<string, string> = {
   'You can no longer change this': 'You can no longer change this. It may no longer be shared with you.',
   'This is already confirmed': 'This is already confirmed. Reload the page to see it.',
   'Choose an account or card of your own': 'Choose an account or card of your own that is turned on in Settings.',
+  'This came from the other person': 'This was the other person’s before you paid it, so it cannot be kept from them.',
   'Use your own account for this': 'You can only use your own accounts and cards. Add this in your own ledger.',
   'A card EMI is paid through its card': 'A card EMI is paid through its card, so it can only be confirmed as it is.',
   'An investment is confirmed by its owner': 'Only the person an investment belongs to can confirm it.',

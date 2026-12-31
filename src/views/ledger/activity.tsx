@@ -53,7 +53,7 @@ function canDelete(line: Line): boolean {
   return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-') || line.key.startsWith('transfer-')
 }
 
-function RowTools({ line, privacy, note, confirming, busy, onHealth, onEdit, onAsk, onCancel, onConfirm }: { line: Line; privacy?: Privacy; note?: string; confirming: boolean; busy: boolean; onHealth?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
+function RowTools({ line, privacy, note, confirming, busy, onHealth, onTakeBack, onEdit, onAsk, onCancel, onConfirm }: { line: Line; privacy?: Privacy; note?: string; confirming: boolean; busy: boolean; onHealth?: () => void; onTakeBack?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
   if (confirming) {
     return (
       <div className="row-actions">
@@ -66,6 +66,7 @@ function RowTools({ line, privacy, note, confirming, busy, onHealth, onEdit, onA
   return (
     <div className="row-actions">
       {onHealth && <button type="button" className="edit-icon" aria-label={`Card health for ${line.who}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button>}
+      {line.family?.taken && onTakeBack && <button type="button" className="edit-icon" aria-label={`Take back ${line.description || line.type}`} title="Not paid by them? Take it back into your ledger" disabled={busy} onClick={onTakeBack}><Icon name="undo" size={18} /></button>}
       <PrivateButton privacy={privacy} id={privateKey(line)} name={line.description || line.type} busy={busy} />
       {line.edit && <button type="button" className="edit-icon" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="edit" size={18} /></button>}
       {canDelete(line) && <button type="button" className="edit-icon" aria-label="Delete" title="Delete" onClick={onAsk}><Icon name="trash" size={18} /></button>}
@@ -137,7 +138,7 @@ function ColumnGear({ open, columns, onToggle, onColumn }: { open: boolean; colu
 }
 
 /** The month's entries, with their filter, search and columns. */
-export function Activity({ privacy, lines, month, filter, search, deleting, statusBusy, money, onFilter, onSearch, onIncomeStatus, onStep, onEdit, onDelete, onHealth }: {
+export function Activity({ privacy, lines, month, filter, search, deleting, statusBusy, money, onFilter, onSearch, onIncomeStatus, onStep, onEdit, onDelete, onHealth, onTakeBack }: {
   lines: Line[]
   month: string
   filter: Filter
@@ -153,6 +154,8 @@ export function Activity({ privacy, lines, month, filter, search, deleting, stat
   onStep: (line: Line) => void
   onEdit: (line: Line) => void
   onDelete: (line: Line) => Promise<void>
+  /** Only in Family. */
+  onTakeBack?: (line: Line) => void
   onHealth: (cardId: string) => void
 }) {
   const [columns, setColumns] = useState<ColumnId[]>(readColumns)
@@ -185,7 +188,7 @@ export function Activity({ privacy, lines, month, filter, search, deleting, stat
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
   const tools = (line: Line) => {
     const card = line.billCard
-    return <RowTools line={line} privacy={privacy} note={deleteNote(line, money)} confirming={confirmKey === line.key} busy={deleting} onHealth={card ? () => onHealth(card) : undefined} onEdit={() => onEdit(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void onDelete(line)} />
+    return <RowTools line={line} privacy={privacy} note={deleteNote(line, money)} confirming={confirmKey === line.key} busy={deleting} onHealth={card ? () => onHealth(card) : undefined} onTakeBack={onTakeBack && (() => onTakeBack(line))} onEdit={() => onEdit(line)} onAsk={() => setConfirmKey(line.key)} onCancel={() => setConfirmKey(null)} onConfirm={() => void onDelete(line)} />
   }
 
   return (

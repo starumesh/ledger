@@ -64,6 +64,11 @@ export async function undoPayFromOwn(id: string): Promise<void> {
   await call(db().rpc('undo_confirm_from_own', { p_id: id }))
 }
 
+/** Takes back what the other person paid, by the id of their entry. Theirs stays in their own ledger. */
+export async function takeBack(id: string): Promise<void> {
+  await call(db().rpc('take_back_entry', { p_id: id }))
+}
+
 /** Whether Coming up is shared on its own. Null while the database cannot do that, or when they share with nobody. */
 export async function sharesPlans(): Promise<boolean | null> {
   const { data, error } = await db().rpc('my_family_plans')

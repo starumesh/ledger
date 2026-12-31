@@ -52,6 +52,20 @@ test('two people see one ledger, and who entered what', async ({ page, browser }
   await expect(rent).toHaveClass(/tone-two/)
   await expect(other.locator('.balance-figure')).toHaveText('₹25,000.00')
 
+  // Its owner can take it back, and it is then still to pay again.
+  await goTo(page, 'Ledger')
+  await family(page).click()
+  await page.getByRole('button', { name: 'Take back House rent' }).filter({ visible: true }).click()
+  await expect(page.getByText(/House rent is back in your ledger/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mark as paid: House rent' }).filter({ visible: true }).first()).toBeVisible()
+  await family(page).click()
+  await other.reload()
+  await family(other).click()
+  await other.getByRole('button', { name: 'I paid House rent' }).click()
+  await pay.getByLabel('Paid from your account or card').selectOption({ label: 'Main bank' })
+  await pay.getByRole('button', { name: 'Mark as paid' }).click()
+  await expect(other.getByText(/It is now in your ledger/)).toBeVisible()
+
   // Selecting an account shares all of it, and the other person can add to it.
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
   await openSection(page, 'Linked with')
