@@ -68,7 +68,7 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
         {open && <button type="button" className="edit-icon" aria-label="About To confirm" aria-expanded={explained} title="What is this?" onClick={() => setExplained(!explained)}><Icon name="info" size={17} /></button>}
         {open && entries.length > 0 && <a className="text-btn" href="#/settings/recurring">Manage recurring</a>}
       </header>
-      {open && explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries were added by themselves. Confirm each one once it has gone through.${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
+      {open && explained && <p>{entries.length === 0 ? 'You wrote these down in Coming up. Add each one to your ledger if it is happening.' : `Recurring entries wait here. Confirm each one once it has gone through, and it moves to Activity.${plans.length ? ' Those from Coming up are not in your ledger until you add them.' : ''}`}</p>}
       {open && <ul>
         {shownPlans.map((plan) => {
           const twin = plannedTwin(plan, expenses)
