@@ -1,7 +1,9 @@
 import type { Account, CardRow, ExpenseRow, IncomeRow, InstallmentRow, ReceivableRow, RepaymentRow } from '../services/repository'
 import { cardPurchaseBalances, purchaseDateOf } from './cardPurchase'
+import { sectionLabel, type HoldingFigures, type Investment } from './investments'
 import { formatPaise, parsePaise } from './money'
 import { monthEnd, type AccountMovement, type Transfer } from './monthCards'
+import { potFigures, type PotBook } from './pots'
 import { billedInMonth, paidPurchases, statementMovements, withCardStatements, type StatementUpload } from './statements'
 
 export const EXPORT_COLUMNS = [
@@ -228,8 +230,59 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 
+export const INVESTMENT_COLUMNS = [
+  'Name', 'Kind', 'Held with', 'Status', 'Invested', 'Current value', 'Gain or loss', 'Figures entered on', 'Units', 'Interest rate (% a year)', 'Monthly amount', 'Started on', 'Matures on', 'Maturity amount', 'Savings pot', 'Notes',
+] as const
+
+export type HoldingToExport = { investment: Investment; figures: HoldingFigures }
+
+/** One row for each investment, with the same figures as the Investments screen. Those without a value of their own leave it empty. */
+export function investmentRows(holdings: HoldingToExport[], book: PotBook | null): Record<(typeof INVESTMENT_COLUMNS)[number], string>[] {
+  const potName = (id: string) => book?.pots.find((pot) => pot.id === book.links.get(id))?.name ?? ''
+  return holdings.map(({ investment, figures }) => ({
+    Name: investment.name,
+    Kind: sectionLabel(investment),
+    'Held with': investment.institution,
+    Status: investment.enabled ? 'open' : 'closed',
+    Invested: formatPaise(figures.invested),
+    'Current value': figures.valued ? formatPaise(figures.value) : '',
+    'Gain or loss': figures.valued ? formatPaise(figures.value - figures.invested) : '',
+    'Figures entered on': investment.valuedOn,
+    Units: investment.units,
+    'Interest rate (% a year)': investment.annualRate,
+    'Monthly amount': investment.monthlyAmount,
+    'Started on': investment.startedOn,
+    'Matures on': investment.maturesOn,
+    'Maturity amount': investment.maturityAmount,
+    'Savings pot': potName(investment.id),
+    Notes: investment.notes,
+  }))
+}
+
+export const POT_COLUMNS = ['Name', 'Status', 'Target', 'Saved', 'Left to save', 'Target date', 'Started on', 'Ended on', 'Set aside in accounts', 'Investments'] as const
+
+/** One row for each savings pot, with the same figures as its card. */
+export function potRows(book: PotBook, holdings: HoldingToExport[], accounts: { id: string; name: string }[]): Record<(typeof POT_COLUMNS)[number], string>[] {
+  const values = holdings.map(({ investment, figures }) => ({ investment, value: figures.value }))
+  return book.pots.map((pot) => {
+    const figures = potFigures(pot, book, values)
+    return {
+      Name: pot.name,
+      Status: pot.status,
+      Target: formatPaise(figures.target),
+      Saved: formatPaise(figures.saved),
+      'Left to save': formatPaise(figures.left),
+      'Target date': pot.targetDate,
+      'Started on': pot.createdOn,
+      'Ended on': pot.endedOn,
+      'Set aside in accounts': figures.accounts.map((item) => `${accounts.find((account) => account.id === item.accountId)?.name ?? ''} ${formatPaise(item.amount)}`).join('; '),
+      Investments: figures.holdings.filter((holding) => holding.investment.enabled).map((holding) => `${holding.investment.name} ${formatPaise(holding.value)}`).join('; '),
+    }
+  })
+}
+
 /** The byte order mark lets Excel read names in any script. */
-export function toCsv(rows: ExportRow[]): string {
-  const lines = [EXPORT_COLUMNS.join(','), ...rows.map((item) => EXPORT_COLUMNS.map((column) => csvCell(item[column])).join(','))]
+export function toCsv<Column extends string>(rows: Record<Column, string>[], columns: readonly Column[]): string {
+  const lines = [columns.map(csvCell).join(','), ...rows.map((item) => columns.map((column) => csvCell(item[column])).join(','))]
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }
