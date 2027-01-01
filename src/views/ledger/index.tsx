@@ -21,6 +21,7 @@ import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/remind
 import { EmiPaymentSheet, useNewDay, type Reminders } from '../reminders'
 import { CardHealthSheet } from '../cardHealth'
 import { CardBillSheet } from '../cardBillSheet'
+import { LoanPaymentSheet } from '../loanPaymentSheet'
 import { StatementSheet, type SavedStatement } from '../statementSheet'
 import { currentMonthStart, monthLabel, todayIso, greeting } from '../../lib/format'
 import { widgetShown } from '../../domain/widgets'
@@ -92,6 +93,8 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   const [openingEditor, setOpeningEditor] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [payingEmi, setPayingEmi] = useState<{ emi: UnpaidEmi; name: string } | null>(null)
+  /** The loan that is being paid extra or closed. */
+  const [loanOf, setLoanOf] = useState<string | null>(null)
   /** The card whose health is open. */
   const [healthOf, setHealthOf] = useState<string | null>(null)
   /** The card whose bill is being typed in. */
@@ -190,7 +193,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         setUploading(false)
         return
       }
-      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || asking || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!shown || comingUp || entry || uploading || payingEmi || loanOf || healthOf || billOf || asking || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         openEntry(NEW_ENTRY())
@@ -198,12 +201,13 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf, asking])
+  }, [shown, comingUp, entry, uploading, payingEmi, loanOf, healthOf, billOf, asking])
 
   const closeAll = () => {
     setComingUp(null)
     setEntry(null)
     setPayingEmi(null)
+    setLoanOf(null)
     setHealthOf(null)
     setBillOf(null)
     setUploading(false)
@@ -246,6 +250,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       else if (line.key.startsWith('receivable-')) await api.deleteReceivable(id)
       else if (line.key.startsWith('card-pay-')) await api.deleteCardPayment(id)
       else if (line.key.startsWith('transfer-')) await api.deleteTransfer(id)
+      else if (line.key.startsWith('extra-')) await api.removeLoanPayment(id)
       void load()
     } catch (err) {
       setError(plainError(err, 'Could not delete the entry.'))
@@ -271,7 +276,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       const name = withDigits(item.source)
       const entries = () => showActivity('all', name)
       if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} limit={cardLimit({ card: item.source, purchases: shown.billed, held: shown.held, payments: data.cardPayments, uploads: data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
-      if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} lender={accounts.find((account) => account.id === item.source.accountId)?.name ?? item.source.lender} figures={item.month} money={paise} onEntries={entries} /> }
+      if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} lender={accounts.find((account) => account.id === item.source.accountId)?.name ?? item.source.lender} figures={item.month} money={paise} onEntries={entries} onExtra={item.source.status === 'active' ? () => setLoanOf(item.source.id) : undefined} /> }
       return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={entries} /> }
     })
     const confirming = waiting.length + ready.length > 0
@@ -303,6 +308,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     )
   }
   const healthCard = cards.find((card) => card.id === healthOf)
+  const extraLoan = shown?.data.loans.find((loan) => loan.id === loanOf)
   const billCard = shown?.deck.find((item) => item.kind === 'card' && item.source.id === billOf)
   const statementSaved = (saved: SavedStatement) => {
     setUploading(false)
@@ -360,6 +366,17 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
           onClose={() => setPayingEmi(null)}
           onSaved={(saved) => {
             setPayingEmi(null)
+            setNotice(saved)
+            void load()
+          }}
+        />
+      )}
+      {extraLoan && (
+        <LoanPaymentSheet
+          key={extraLoan.id} loan={extraLoan} accounts={accounts} currency={currency} money={money}
+          onClose={() => setLoanOf(null)}
+          onSaved={(saved) => {
+            setLoanOf(null)
             setNotice(saved)
             void load()
           }}

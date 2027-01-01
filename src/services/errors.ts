@@ -83,6 +83,13 @@ export const RAISED: Record<string, string> = {
   'This bill is no longer shared': 'This bill is no longer shared, so nothing was noted.',
   'You can no longer remove this': 'You can no longer remove this. What is shared with you may have changed.',
   'You cannot invite yourself': 'That is your own username. Enter the other person’s.',
+  'Loan payment not found': GONE,
+  'Take back the payment that closed this loan first': 'Delete the payment that closed this loan first.',
+  'The loan statement already counts this': 'Choose a date after the last loan statement. That statement already counts earlier payments.',
+  'This is before the last payment on the loan': 'Choose a date that is not before the last payment on this loan.',
+  'This is before the loan starts': 'Choose a date after the loan was added. What you owed then already counts earlier payments.',
+  'This pays off the whole loan': 'This pays off the whole loan. Choose “Close the loan” instead.',
+  'What is left on this loan is not known': 'What is left on this loan is not known, so an extra payment cannot be worked out.',
   'Use prepay or foreclose for that payment': 'Record this as a prepayment or as closing the loan.',
 }
 

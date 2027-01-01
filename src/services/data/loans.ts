@@ -173,6 +173,30 @@ export function listLoanPayments(): Promise<AccountPayment[]> {
   return accountPayments('loan_installment_payments')
 }
 
+/** A payment outside the EMIs: extra, or the one that closed the loan. */
+export type LoanExtra = { id: string; loanId: string; accountId: string; closes: boolean; amount: string; paymentDate: string; createdAt: string }
+
+/** Those made in a month given by its first and last day, or every one. */
+export async function listLoanExtras(start = '0001-01-01', end = '9999-12-31'): Promise<LoanExtra[]> {
+  const { data, error } = await everyRow(() => db().from('loan_installment_payments').select('id, loan_id, account_id, kind, amount, payment_date, created_at').in('kind', ['prepayment', 'foreclosure']).gte('payment_date', start).lte('payment_date', end))
+  if (error) throw mapSupabaseError(error)
+  return (data ?? []).map((row) => ({ id: row.id, loanId: row.loan_id, accountId: row.account_id, closes: row.kind === 'foreclosure', amount: String(row.amount), paymentDate: row.payment_date, createdAt: row.created_at }))
+}
+
+/** Pays extra off the principal. `emi` and `endDate` are how the loan goes on, and without an end date it runs until repaid. */
+export async function payLoanExtra(input: { id: string; loanId: string; amount: string; date: string; accountId: string; emi: string; endDate: string }): Promise<void> {
+  await call(db().rpc('pay_loan_extra', { p_id: input.id, p_loan_id: input.loanId, p_amount: input.amount, p_date: input.date, p_account_id: input.accountId, p_emi: input.emi, p_end: input.endDate || null, p_today: todayIso() }))
+}
+
+export async function closeLoan(input: { id: string; loanId: string; amount: string; date: string; accountId: string }): Promise<void> {
+  await call(db().rpc('close_loan', { p_id: input.id, p_loan_id: input.loanId, p_amount: input.amount, p_date: input.date, p_account_id: input.accountId, p_today: todayIso() }))
+}
+
+/** Takes back an extra payment, or the one that closed a loan. */
+export async function removeLoanPayment(id: string): Promise<void> {
+  await call(db().rpc('remove_loan_payment', { p_id: id, p_today: todayIso() }))
+}
+
 /** The end date that leaves a saved loan this many months, counting the EMIs not paid yet. */
 export async function loanEndAfter(id: string, months: number): Promise<string> {
   const unpaid = await listUnpaidEmis('9999-12-31', id)

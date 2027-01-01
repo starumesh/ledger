@@ -39,7 +39,8 @@ export function CreditCardFace({ card, figures, limit, money, stage, hasBill, on
   )
 }
 
-export function LoanFace({ loan, lender, figures, money, onEntries }: { loan: LoanRow; lender: string; figures: LoanMonth; money: (value: bigint) => string; onEntries: () => void }) {
+/** `onExtra` is left out for a loan that is closed or paid off. */
+export function LoanFace({ loan, lender, figures, money, onEntries, onExtra }: { loan: LoanRow; lender: string; figures: LoanMonth; money: (value: bigint) => string; onEntries: () => void; onExtra?: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
   const note = figures.due > 0n
     ? `${dueHint(figures.dueDate)}${figures.due < figures.emi ? `, part paid of ${money(figures.emi)}` : ''}`
@@ -47,7 +48,7 @@ export function LoanFace({ loan, lender, figures, money, onEntries }: { loan: Lo
   return (
     <>
       <header><Icon name="bank" /><div><strong>{loan.name}</strong><span>{lender === loan.name ? 'Loan' : `${lender} loan`}<Digits of={loan} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
-      <div className="deck-main"><span>EMI due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em></div>
+      <div className="deck-main"><span>EMI due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{onExtra && <button type="button" className="deck-bill" onClick={onExtra}>Pay extra or close</button>}</div>
       <dl>
         <div><dt>Due date</dt><dd>{figures.dueDate ? formatDate(figures.dueDate) : '—'}</dd></div>
         <div><dt>EMIs left</dt><dd>{figures.emisLeft} of {figures.emisTotal}</dd></div>

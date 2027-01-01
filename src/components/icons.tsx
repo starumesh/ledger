@@ -93,6 +93,7 @@ export function kindIcon(type: string): IconName {
   const named = KIND_ICONS[type.trim().toLowerCase()]
   if (named) return named
   if (type === 'Card bill due') return 'card'
+  if (type === 'Extra loan payment' || type === 'Loan closing payment') return 'bank'
   if (investmentKindOf(type)) return 'growth'
   switch (canonicalType(type)) {
     case 'Card Expense':

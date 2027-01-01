@@ -52,11 +52,15 @@ Composite foreign keys use `(id, user_id)` so a category, account, card, loan, o
 
 `record_installment_payment` applies cash to unpaid interest first, then principal. A partial interest payment does not reduce outstanding principal.
 
-Outstanding principal is `original_amount - sum(principal_applied)` after the start date, and zero on or after foreclosure or `removed_on`. It is not `original_amount - sum(EMI cash)`.
+Outstanding principal is `original_amount - sum(principal_applied)` after the start date, and zero on or after `closed_on`, foreclosure or `removed_on`. It is not `original_amount - sum(EMI cash)`.
 
 Unpaid EMI total is the sum of remaining scheduled EMI amounts, which still include future interest. The two numbers are stored and reported separately.
 
-Prepayment and term changes delete future installments that have no payments and rebuild them. Paid history stays. A partial installment must be cleared before a prepayment or a term change. Foreclosure marks the unpaid rows closed and records one payoff.
+`pay_loan_extra` records a payment of kind `prepayment`, all of it off the principal, and gives the loan the EMI and end date the app worked out in `src/domain/loanExtra.ts`. With a rate that explains the months left, the EMIs then run until the loan is repaid. Without one, the rate is estimated from what is owed, the EMI and the months left, and an end date is set. A part-paid EMI must be cleared first.
+
+`close_loan` records a payment of kind `foreclosure`, sets `closed_on`, and marks the unpaid EMIs `foreclosed`. What it is above the principal left is interest. It can be less, because the lender's figure decides. `foreclosure_date` is only for loans closed before `closed_on` existed: the reports leave out every EMI due from that date on, even one that was paid.
+
+`remove_loan_payment` takes either one back. `terms` on the payment holds what the loan was before, and is used unless the loan's terms were changed since.
 
 ## Monthly report
 
