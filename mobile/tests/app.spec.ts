@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { expect, test, _android as android, type Page } from '@playwright/test'
 import { addEntry, entry, goTo, openLedger, openSection } from '../../tests/browser/person'
 
@@ -13,6 +14,7 @@ const back = () => shell('input', 'keyevent', 'KEYCODE_BACK')
 test('the app signs in, goes back, saves a file and says when there is no connection', async () => {
   const [device] = await android.devices()
   const look = (name: string) => device.screenshot({ path: `test-results/app/${name}.png` })
+  mkdirSync('test-results/app', { recursive: true })
   const open = async (): Promise<Page> => {
     start()
     const page = await (await device.webView({ pkg: APP })).page()

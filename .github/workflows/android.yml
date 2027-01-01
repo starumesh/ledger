@@ -138,4 +138,4 @@ jobs:
 
       - name: TEMPORARY show the screens
         if: always()
-        run: for f in test-results/app/*.png; do echo "IMG $f $(base64 -w0 "$f")"; done
+        run: mkdir -p test-results/app; adb exec-out screencap -p > test-results/app/9-last.png; for f in test-results/app/*.png; do echo "IMG $f $(base64 -w0 "$f")"; done
