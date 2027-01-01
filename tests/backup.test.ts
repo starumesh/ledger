@@ -85,7 +85,10 @@ async function fillLedger() {
   `)
   const emi = await one<string>(`select i.id as value from loan_installments i join loans l on l.id = i.loan_id where l.name = 'Car' and installment_number = 1`)
   await db.exec(`select record_installment_payment('${emi}', 5000, '2026-11-10', 'emi', '${bank}');
-    select foreclose_loan((select id from loans where name = 'Closed'), 20000, '2026-12-01', '${bank}')`)
+    insert into loan_installment_payments (loan_id, account_id, amount, interest_applied, principal_applied, payment_date, kind)
+      select id, '${bank}', 20000, 0, 20000, '2026-12-01', 'foreclosure' from loans where name = 'Closed';
+    update loan_installments set status = 'foreclosed' where loan_id = (select id from loans where name = 'Closed');
+    update loans set status = 'foreclosed', foreclosure_amount = 20000, foreclosure_date = '2026-12-01' where name = 'Closed'`)
 }
 
 beforeAll(async () => {
