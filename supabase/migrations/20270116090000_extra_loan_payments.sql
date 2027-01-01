@@ -209,7 +209,7 @@ begin
   v_principal := least(p_amount, coalesce(public.loan_left_now(p_loan_id, p_today), p_amount));
   insert into public.loan_installment_payments (id, loan_id, installment_id, account_id, amount, interest_applied, principal_applied, payment_date, kind, terms)
   values (p_id, p_loan_id, null, p_account_id, p_amount, p_amount - v_principal, v_principal, p_date, 'foreclosure', jsonb_build_object('partPaid', (
-    select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'emi', i.emi_amount)), '[]'::jsonb)
+    select coalesce(jsonb_agg(jsonb_build_object('number', i.installment_number, 'emi', i.emi_amount)), '[]'::jsonb)
     from public.loan_installments i
     where i.loan_id = p_loan_id and i.status <> 'foreclosed' and i.amount_paid > 0 and i.amount_paid < i.emi_amount
   )));
@@ -260,7 +260,7 @@ begin
     update public.loan_installments i
     set emi_amount = (was ->> 'emi')::numeric, status = 'partial'
     from jsonb_array_elements(coalesce(v_payment.terms -> 'partPaid', '[]'::jsonb)) was
-    where i.loan_id = v_loan.id and i.id = (was ->> 'id')::uuid;
+    where i.loan_id = v_loan.id and i.installment_number = (was ->> 'number')::integer;
     update public.loans set status = 'active', closed_on = null where id = v_loan.id;
     return;
   end if;
