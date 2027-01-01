@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GUIDE, GUIDE_GROUPS, guideFor, isCurrent, matchPot, monthsAfter, SMALL_SAVINGS, type PotNeed } from '../src/domain/guide'
+import { GUIDE, GUIDE_GROUPS, guideFor, isCurrent, matchPot, monthsAfter, type PotNeed } from '../src/domain/guide'
 import { INVESTMENT_KINDS, NAMED_SECTIONS, type Investment } from '../src/domain/investments'
 import { isUndecided, potFigures, unlockWarning, type Pot } from '../src/domain/pots'
 
@@ -15,7 +15,8 @@ describe('what fits a pot', () => {
     expect(fitting({ targetDate: '2027-12-27' })).toEqual(['savings', 'fd', 'rd', 'post-office'])
     expect(fitting({ targetDate: '2031-12-26' })).not.toContain('nsc')
     expect(fitting({ targetDate: '2031-12-27' })).toEqual(['savings', 'fd', 'rd', 'post-office', 'scss', 'nsc'])
-    expect(fitting({ targetDate: '2036-07-27' })).toContain('kvp')
+    expect(fitting({ targetDate: '2036-12-26' })).not.toContain('kvp')
+    expect(fitting({ targetDate: '2036-12-27' })).toContain('kvp')
   })
 
   it('counts the 15 years of PPF from the end of the financial year', () => {
@@ -55,9 +56,20 @@ describe('what fits a pot', () => {
 })
 
 describe('the guide', () => {
-  it('stops showing a rate once its date has passed', () => {
-    const rate = GUIDE.find((page) => page.id === 'nsc')!.facts[0]
-    expect([isCurrent(rate, SMALL_SAVINGS.until), isCurrent(rate, '2027-04-01')]).toEqual([true, false])
+  it('stops showing a fact once its date has passed', () => {
+    const fact = { label: 'Tax', text: 'x', until: '2027-03-31' }
+    expect([isCurrent(fact, '2027-03-31'), isCurrent(fact, '2027-04-01')]).toEqual([true, false])
+  })
+
+  it('quotes no interest rate, and says where to ask for it', () => {
+    for (const page of GUIDE) for (const fact of page.facts) {
+      if (fact.label === 'Tax') continue
+      expect(fact.text, page.name).not.toMatch(/%\s*(a year|for \d|interest)/)
+      if (/^(Interest rate|How it earns)$/.test(fact.label)) expect(fact.text, page.name).not.toMatch(/\d\s*%/)
+      if (fact.label === 'Interest rate') expect(fact.text, page.name).toMatch(/official page below, or ask/)
+    }
+    const asked = GUIDE.filter((page) => page.facts.some((fact) => fact.label === 'Interest rate')).map((page) => page.id)
+    expect(asked).toEqual(['post-office', 'nsc', 'kvp', 'scss', 'ppf', 'sukanya'])
   })
 
   it('has an official page, questions and a known group on every page', () => {
