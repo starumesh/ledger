@@ -144,12 +144,13 @@ export function DeleteAccount({ username, onDeleted }: { username: string; onDel
   )
 }
 
-export function EmailPanel({ username, onInfo }: { username: string; onInfo: (message: string) => void }) {
+/** `optional` is for whoever runs this ledger. They need no email, so the panel shows only if one is saved. */
+export function EmailPanel({ username, optional, onInfo }: { username: string; optional: boolean; onInfo: (message: string) => void }) {
   const [email, setEmail] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const load = () => api.getAccountEmail().then(setEmail).catch((error) => console.error('Loading the email failed', error))
   useEffect(() => { void load() }, [username])
-  if (email === null) return null
+  if (email === null || (optional && !email)) return null
   return (
     <div className="panel settings-card settings-email" id="settings-email">
       <div className="settings-email-line">

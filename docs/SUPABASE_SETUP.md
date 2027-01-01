@@ -96,7 +96,7 @@ Accounts that existed when `20261231090000_account_approval.sql` first ran are a
 2. Choose **Temporary password** and enter your own password.
 3. Email it to the saved address, never to one written in the request. **Write the email** opens it in your mail app. If no email is saved, make sure it is really them first, for example by phone.
 
-For someone else who runs the ledger, or without the screen, run `select * from temporary_password('their_username');` in the SQL editor and send it to the address in `send_to`.
+Whoever runs the ledger is not asked for an email for account help, because they can make a temporary password for themselves here. For them, for someone else who runs the ledger, or without the screen, run `select * from temporary_password('their_username');` in the SQL editor and send it to the address in `send_to`.
 
 If they were refused after too many wrong passwords, `delete from account_tries where username = 'their_username';` lets them try again at once. A temporary password works even without that.
 

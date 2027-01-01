@@ -194,7 +194,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
           <a className="text-btn" href="#/people">Open People</a>
         </div>
       </div>}
-      <EmailPanel username={profile.username} onInfo={setInfo} />
+      <EmailPanel username={profile.username} optional={toAnswer !== null} onInfo={setInfo} />
       <div className="panel settings-card settings-preferences" id="settings-preferences">
         <div className="settings-preference-title"><h2>Preferences</h2><span>Financial year · April–March</span></div>
         <Field label="Appearance">
