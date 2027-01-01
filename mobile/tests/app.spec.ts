@@ -54,13 +54,14 @@ test('the app signs in, goes back, saves a file and says when there is no connec
   await page.waitForTimeout(1_000)
   await look('4-dark')
 
-  // An export is kept where the person says.
+  // An export is kept where the person says, on a screen of the phone itself.
+  const save = { res: 'android:id/button1' }
   shell('rm', '-f', '/sdcard/Download/ledger-*')
   await openSection(page, 'Export data')
   await page.getByRole('button', { name: 'Download CSV' }).click()
-  await device.wait({ text: /^save$/i })
+  await device.wait(save)
   await look('5-save')
-  await device.tap({ text: /^save$/i })
+  await device.tap(save)
   await expect.poll(() => shell('cat /sdcard/Download/ledger-*.csv 2>/dev/null || true')).toContain('From the phone')
 
   // The sign-in is kept after the app is closed.
