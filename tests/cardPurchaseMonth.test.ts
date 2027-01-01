@@ -17,7 +17,7 @@ beforeAll(async () => {
   `)
   for (const file of readdirSync('supabase/migrations').sort()) {
     // The others read purchase dates, or build on the one that does, so they are left out as well.
-    if (![added, '20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql', '20270111090000_family_pots.sql', '20270112090000_private_one_entry.sql', '20270113090000_confirmed_card_bills.sql', '20270114090000_item_insights.sql'].includes(file)) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+    if (![added, '20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql', '20270111090000_family_pots.sql', '20270112090000_private_one_entry.sql', '20270113090000_confirmed_card_bills.sql', '20270114090000_item_insights.sql', '20270120090000_category_spending.sql'].includes(file)) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   await db.exec(`
     grant usage on schema auth to authenticated;

@@ -4,6 +4,7 @@ import { NEW_INVESTMENT, PRIVATE_TABLES, defaultStatus, entryOptions, investment
 import { Button, Field, FormError } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
+import { categoryChoices } from '../../domain/categories'
 import { canBePlanned, type Planned } from '../../domain/comingUp'
 import { canRepeat, loanAlreadyRepeating, everyLabel, whereToManage, type Cadence } from '../../domain/recurring'
 import { RepeatsField } from '../scheduleFields'
@@ -14,6 +15,7 @@ import type { EditTarget, Line } from './lines'
 import { createHolding, holdingsFor } from './holdings'
 import { leftToPay, saveDraft } from './saveEntry'
 import { DraftField, ENTRY_FIELD_ORDER, KindField, OPTIONAL } from './entryFields'
+import { LimitNote } from './limitNote'
 import { leaveRef } from '../../components/leaving'
 import { isPrivateEntry } from '../../services/family'
 
@@ -56,12 +58,33 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const peopleNames = [...data.people.map((person) => person.name), ...data.receivableNames, ...addedNames]
 
   const options = entryOptions(categories).filter((option) => (!plan || canBePlanned(option.name, option.flow)) && (data.transfers !== null || resolveType(option.name, option.flow) !== 'Transfer'))
+  const choices = categoryChoices(categories)
+  /** The category last used with each person or vendor, which a card purchase starts with. */
+  const [usual, setUsual] = useState<Record<string, string>>({})
+  const [filledIn, setFilledIn] = useState('')
+  useEffect(() => {
+    let active = true
+    api.personCategories().then((found) => active && setUsual(found)).catch((err) => console.warn('The usual categories could not be read:', err))
+    return () => { active = false }
+  }, [])
+  const change = (next: EntryDraft) => {
+    // A category the person chose themselves stays.
+    if (next.person === draft.person || resolveType(next.type, next.flow) !== 'Card Expense' || (draft.category && draft.category !== filledIn)) return setDraft(next)
+    const category = usual[next.person.trim().toLowerCase()] ?? ''
+    setFilledIn(category)
+    setDraft({ ...next, category })
+  }
+  const usualFor = filledIn && draft.category === filledIn ? draft.person.trim() : ''
   /** A type picked from the list brings its flow. A typed one takes the flow of the option it names, if any. */
   const chooseType = (type: string, picked?: Flow) => {
     const flow = picked ?? options.find((option) => option.name.toLowerCase() === type.trim().toLowerCase())?.flow ?? (editing ? draft.flow : '')
     const sameKind = resolveType(type, flow) === resolveType(draft.type, draft.flow)
     // An entry can carry a category that differs from its type. Picking another type replaces it.
-    const category = picked !== undefined && type !== draft.type ? '' : draft.category
+    const onCard = resolveType(type, flow) === 'Card Expense'
+    const wasOnCard = resolveType(draft.type, draft.flow) === 'Card Expense'
+    // A card purchase keeps what it was for as its category. That is not the category of any other type.
+    const category = onCard && !wasOnCard && choices.includes(draft.type) ? draft.category || draft.type
+      : wasOnCard !== onCard || (picked !== undefined && type !== draft.type) ? '' : draft.category
     // The holding is kept only while the entry is still about the same kind of investment.
     const keepsHolding = type === draft.type || (investmentEntry(type, flow) !== null && investmentEntry(type, flow) === investmentEntry(draft.type, draft.flow) && investmentKindOf(type) === investmentKindOf(draft.type))
     const own = holdingsFor(investments ?? [], type).own
@@ -152,7 +175,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           <div className="entry-primary-grid">
             {primaryFields.map((field) => (
               <div key={field} className={`entry-field entry-field-${field}`}>
-                <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={setDraft} />
+                <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
               </div>
             ))}
           </div>
@@ -161,11 +184,12 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
               <summary>Additional details</summary>
               <div className="entry-secondary-grid">
                 {extraFields.map((field) => (
-                  <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} currency={currency} editing={editing} onChange={setDraft} />
+                  <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
                 ))}
               </div>
             </details>
           )}
+          <LimitNote draft={draft} editing={editing} money={money} />
           {repeatable && <div className="entry-repeat">
             <label className="manual-opening-toggle"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} />Repeat this entry</label>
             {repeat && <div className="form-grid">

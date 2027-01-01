@@ -4,6 +4,7 @@ import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
 import { withDigits } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
+import type { LimitStatus } from '../domain/categories'
 import type { FamilyInvite } from '../domain/family'
 import { InviteList } from './familyPanel'
 import { REMINDER_DAYS, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
@@ -37,7 +38,7 @@ export function useNewDay(onNewDay: () => void) {
  * The bell in the top bar. Its number is how many payments and invites need attention, and its list opens on a tap.
  * An invite, or someone waiting for whoever runs this ledger, still shows when payment reminders are off.
  */
-export function ReminderBell({ reminders: listed, invites, people, onAnswered, money, onPay }: { reminders: Reminders | null; invites: FamilyInvite[]; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onAnswered: (accepted: boolean) => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
+export function ReminderBell({ reminders: listed, invites, people, limits, onLimit, onAnswered, money, onPay }: { reminders: Reminders | null; /** The categories that are close to this month's limit or over it. */ limits: LimitStatus[]; onLimit: (categoryId: string) => void; invites: FamilyInvite[]; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onAnswered: (accepted: boolean) => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
   const [open, setOpen] = useState(false)
   const area = useRef<HTMLDivElement>(null)
   const bell = useRef<HTMLButtonElement>(null)
@@ -59,9 +60,10 @@ export function ReminderBell({ reminders: listed, invites, people, onAnswered, m
   const off = listed === 'off'
   const reminders = off ? [] : listed
   const due = reminders?.length ?? 0
+  const shownLimits = off ? [] : limits
   const waiting = people ? waitingText(people) : ''
-  const count = due + invites.length + (people ? people.accounts + people.help : 0)
-  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, invites.length > 0 && `${invites.length} ${invites.length === 1 ? 'invite' : 'invites'}`, waiting].filter(Boolean).join(', ')
+  const count = due + shownLimits.length + invites.length + (people ? people.accounts + people.help : 0)
+  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, shownLimits.length > 0 && `${shownLimits.length} ${shownLimits.length === 1 ? 'category' : 'categories'} near or over the limit`, invites.length > 0 && `${invites.length} ${invites.length === 1 ? 'invite' : 'invites'}`, waiting].filter(Boolean).join(', ')
   if (off && invites.length === 0 && !waiting) return null
   return (
     <div className="reminder-bell" ref={area}>
@@ -89,6 +91,21 @@ export function ReminderBell({ reminders: listed, invites, people, onAnswered, m
               ))}
             </ul>
           )}
+          {shownLimits.length > 0 && <>
+            <h2>Limits this month</h2>
+            <ul className="reminder-list is-limits">
+              {shownLimits.map((item) => {
+                const over = item.spent > item.limit
+                return (
+                  <li key={item.id}>
+                    <span className="kind-icon"><Icon name="tag" size={18} /></span>
+                    <div><strong>{item.name}</strong><span className={over ? 'is-late' : ''}>{over ? `${money(formatPaise(item.spent - item.limit))} over the limit` : `${money(formatPaise(item.limit - item.spent))} left`} of {money(formatPaise(item.limit))}</span></div>
+                    <button type="button" className="reminder-pay" aria-label={`See ${item.name}`} onClick={() => { setOpen(false); onLimit(item.id) }}>See entries</button>
+                  </li>
+                )
+              })}
+            </ul>
+          </>}
         </section>
       )}
     </div>

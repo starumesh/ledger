@@ -25,6 +25,8 @@ export const RAISED: Record<string, string> = {
   'Active loan not found': 'This loan could not be found, or it is already closed.',
   'Card purchases are settled by a statement payment, not an expense payment': 'A card purchase is paid through its card bill. Record a card bill payment instead.',
   'Cancel your earlier invite first': 'You have already sent an invite. Cancel it before you send another.',
+  'Category name is taken': 'You already have a category with that name. Merge the two instead.',
+  'Category not found': 'This category could not be found. It may have been merged or renamed. Reload the page and try again.',
   'Choose an end date for this loan': 'Enter the months left on this loan.',
   'Choose a date up to today': 'Choose a date up to today.',
   'Choose a different pot': 'Choose a different pot to move this money to.',
