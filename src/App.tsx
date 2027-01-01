@@ -84,9 +84,8 @@ function SignedApp() {
   // Opening the app or signing in goes to the launch screen. A link or a reload keeps its own screen.
   const launching = useRef(!namesView())
   const signedIn = useRef(false)
-  // Kept here so that a look at another screen neither blanks the figure nor works it out again.
-  const [closing, setClosing] = useState<Closing>('launch')
-  /** Works like the projected closing: shown when the app opens, then blank after a change until someone taps Calculate. */
+  // Kept here so that a look at another screen neither blanks these nor works them out again.
+  /** Shown when the app opens, then blank after a change until someone taps Calculate. */
   const [wealth, setWealth] = useState<Closing>('launch')
   const [netWorth, setNetWorth] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
@@ -130,7 +129,6 @@ function SignedApp() {
     if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
       if (signedIn.current) launching.current = true
       signedIn.current = false
-      setClosing('launch')
       setWealth('launch')
       setNetWorth('launch')
       setProfile(null)
@@ -306,7 +304,7 @@ function SignedApp() {
           {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
           {view === 'insights' && <FamilyInsights key={partner.username} partner={partner} period={launchPeriod(launch) ?? 'financial'} money={money} onEnded={endFamily} />}
         </> : <>
-          {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} closing={closing} onClosing={setClosing} name={name} partner={family?.partner?.name} currency={profile.preferredCurrency} money={money} />}
+          {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} name={name} partner={family?.partner?.name} currency={profile.preferredCurrency} money={money} />}
           {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
           {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         </>}

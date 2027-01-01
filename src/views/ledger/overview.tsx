@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { plainError } from '../../services/errors'
 import { Button, Field, KindIcon } from '../../components/ui'
-import { Icon } from '../../components/icons'
 import { dueHint, monthLabel, todayIso } from '../../lib/format'
 import { formatPaise, parsePaise } from '../../domain/money'
 import type { Report } from '../../services/repository'
@@ -12,37 +11,24 @@ import { EnteredBy, statusStep } from './activity'
 import { PrivateButton, privateKey, type Privacy } from './privacy'
 import { Counting } from '../../components/counting'
 
-/** `closed` is true when the projected closing can be shown. Otherwise there is a button to work it out. */
-export function BalanceCard({ report, manualOpening, lines, month, closed, shows, money, onCalculate, onEditOpening }: {
+/** `outdated` is true when the latest figures could not be loaded, so the ones shown may miss a change. */
+export function BalanceCard({ report, manualOpening, lines, month, outdated, shows, money, onEditOpening }: {
   report: Report
   manualOpening: string | null
   lines: Line[]
   month: string
-  closed: boolean
+  outdated: boolean
   shows: (widget: string) => boolean
   money: (value: string) => string
-  onCalculate: () => Promise<void>
   onEditOpening: () => void
 }) {
-  const [calculating, setCalculating] = useState(false)
-  const calculate = async () => {
-    setCalculating(true)
-    await onCalculate()
-    setCalculating(false)
-  }
   const toConfirm = report.projection.cardToConfirm
   const amount = (value: string) => <Counting paise={parsePaise(value)} show={(paise) => money(formatPaise(paise))} />
   return (
     <article className="balance">
       <span className="balance-label">Projected closing</span>
-      <div className="balance-figure" role="status">
-        {closed
-          ? <strong>{amount(report.projection.closing)}</strong>
-          : <button type="button" className="calculate" disabled={calculating} onClick={() => void calculate()}><Icon name="calculate" size={22} />{calculating ? 'Calculating…' : 'Calculate'}</button>}
-      </div>
-      <p>{closed
-        ? `Expected at the end of ${monthLabel(month)}, once expected income arrives and this month’s dues are paid.${toConfirm && Number(toConfirm) > 0 ? ` It plans for ${money(toConfirm)} of card purchases that you have not confirmed, which are not in the card bills yet.` : ''}`
-        : `Not calculated yet with the latest entries for ${monthLabel(month)}. Tap Calculate to see it.`}</p>
+      <div className="balance-figure" role="status"><strong>{amount(report.projection.closing)}</strong></div>
+      <p>{outdated && <b>This may be out of date, because your latest figures could not be loaded. </b>}{`Expected at the end of ${monthLabel(month)}, once expected income arrives and this month’s dues are paid.${toConfirm && Number(toConfirm) > 0 ? ` It plans for ${money(toConfirm)} of card purchases that you have not confirmed, which are not in the card bills yet.` : ''}`}</p>
       <dl className="balance-parts">
         <div>
           <dt>Opening{manualOpening !== null ? ' · Manual' : ''} <button type="button" aria-label={manualOpening !== null ? 'Edit opening balance' : 'Set opening balance'} onClick={onEditOpening}>{manualOpening !== null ? 'Edit' : 'Set'}</button></dt>

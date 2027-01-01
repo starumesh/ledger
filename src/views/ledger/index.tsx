@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { plainError } from '../../services/errors'
 import { usualAccount } from '../../domain/accounts'
 import { emptyDraft } from '../../domain/ledger'
-import { closingShown, nextClosing, type Closing } from '../../domain/closing'
 import type { CardPurchase } from '../../domain/cardPurchase'
 import { Banner, MonthNavigator } from '../../components/ui'
 import { CardDeck, type DeckCard } from '../../components/cardDeck'
@@ -68,10 +67,12 @@ const stageOf = (shown: Shown, item: Extract<DeckItem, { kind: 'card' }>) => bil
 
 const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
 
-export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, partner, currency, money }: { /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; /** The name of the person they share with in Family. */ partner?: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, name, partner, currency, money }: { /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; name: string; /** The name of the person they share with in Family. */ partner?: string; currency: string; money: (value: string) => string }) {
   /** Null until the first month has loaded. */
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState('')
+  /** True while the figures on screen are from before a load that failed, so they may miss the latest change. */
+  const [outdated, setOutdated] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
@@ -136,11 +137,8 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     return api.listCardEmis().then((data) => { if (turn === newestEmis.current) setEmis(data) }).catch((err) => console.error('Loading card EMIs failed', err))
   }
 
-  /**
-   * `asked` is true when the person taps Calculate. Any other load can only blank the projected closing.
-   * `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date.
-   */
-  const load = (asked = false, revisit = false) => {
+  /** `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date. */
+  const load = (revisit = false) => {
     const turn = ++newestLoad.current
     setError('')
     if (!revisit) seen.current.clear()
@@ -150,11 +148,11 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
       seen.current.set(month, data)
-      onClosing((current) => nextClosing(current, month, data.report, asked))
+      setOutdated(false)
       show(data)
     }).catch((err) => {
       if (turn !== newestLoad.current) return
-      onClosing((current) => current === 'launch' ? current : null)
+      setOutdated(true)
       setError(plainError(err))
     })
   }
@@ -165,7 +163,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   useEffect(() => {
     const before = seen.current.get(month)
     if (before) show(before)
-    void load(false, true)
+    void load(true)
   }, [month])
   useNewDay(() => void load())
 
@@ -280,7 +278,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     return (
       <>
         <div className={`overview${shows('projected') && (deckCards.length > 0 || deck.length === 0) ? '' : ' is-single'}`}>
-          {shows('projected') && <BalanceCard report={data.report} manualOpening={data.opening} lines={lines} month={month} closed={closingShown(closing, month)} shows={shows} money={money} onCalculate={() => load(true)} onEditOpening={() => setOpeningEditor(true)} />}
+          {shows('projected') && <BalanceCard report={data.report} manualOpening={data.opening} lines={lines} month={shown.month} outdated={outdated} shows={shows} money={money} onEditOpening={() => setOpeningEditor(true)} />}
           {deckCards.length > 0
             ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
             : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
