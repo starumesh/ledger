@@ -23,13 +23,8 @@ export type GuidePage = {
 /** When every page was last compared with its official pages. Change it only after doing that again. */
 export const GUIDE_CHECKED = '2026-12-27'
 
-/** Small savings rates are set for three months at a time. Change the rates and the date together. */
-export const SMALL_SAVINGS = {
-  until: '2027-03-31',
-  /** How long KVP takes to double at its rate. */
-  kvpMonths: 115,
-  rates: { 'post-office': '6.9% for 1 year, 7.0% for 2, 7.1% for 3 and 7.5% for 5', nsc: '7.7%', kvp: '7.5%', scss: '8.2%', ppf: '7.1%', sukanya: '8.2%' },
-}
+/** KVP runs until the money doubles, which depends on its rate. About 10 years is close enough to say what fits. */
+const KVP_MONTHS = 120
 
 /** Tax rules can change with each Budget, from 1 April. */
 const TAX_UNTIL = '2027-03-31'
@@ -37,7 +32,10 @@ const RULES_UNTIL = '2027-12-31'
 
 const rule = (label: string, text: string, until = RULES_UNTIL): GuideFact => ({ label, text, until })
 const tax = (text: string) => rule('Tax', text, TAX_UNTIL)
-const rate = (id: keyof typeof SMALL_SAVINGS.rates) => rule('Rate now', `${SMALL_SAVINGS.rates[id]} a year.`, SMALL_SAVINGS.until)
+/** The guide never quotes an interest rate. They change often, so people are sent to whoever sets or pays them. */
+const rate = (who: string, where = 'the official page below, or ask your bank or post office') => rule('Interest rate', `${who} Check today’s rate on ${where}.`)
+const FIXED_BY_GOVERNMENT = 'Set by the government, which can change it every 3 months for new deposits.'
+const MOVES_WITH_GOVERNMENT = 'Set by the government, which can change it every 3 months for your whole balance.'
 
 const INDIA_POST = { name: 'India Post: savings schemes and rates', url: 'https://www.indiapost.gov.in/banking-services/savings' }
 const NSI = (name: string, path: string) => ({ name: `National Savings Institute: ${name}`, url: `https://www.nsiindia.gov.in/${path}` })
@@ -57,7 +55,7 @@ export const GUIDE: GuidePage[] = [
     summary: 'Money in your bank account that you can use at any time.',
     facts: [
       rule('Getting the money out', 'At any time, at no cost.'),
-      rule('How it earns', 'Interest at a rate your bank sets, usually lower than a fixed deposit.'),
+      rule('How it earns', 'Interest at a rate your bank sets, usually lower than a fixed deposit. Ask your bank for today’s rate.'),
       rule('Can the value fall?', 'No.'),
       rule('If the bank fails', INSURED),
       tax('Interest is taxed at your income tax rate. Part of it may be exempt.'),
@@ -71,7 +69,7 @@ export const GUIDE: GuidePage[] = [
     summary: 'Money left with a bank for a set time, at a rate fixed on the day you open it.',
     facts: [
       rule('Getting the money out', 'At maturity. Many can be broken early for a lower rate, but some cannot be broken at all.'),
-      rule('How it earns', 'Fixed interest. Each bank sets its own rates, so compare a few on the same day.'),
+      rule('How it earns', 'Fixed interest. Each bank sets its own rates, so ask a few banks on the same day and compare.'),
       rule('Can the value fall?', 'No. The rate stays the same until maturity.'),
       rule('If the bank fails', INSURED),
       tax(TAXED),
@@ -85,7 +83,7 @@ export const GUIDE: GuidePage[] = [
     summary: 'The same amount saved every month, at a fixed rate.',
     facts: [
       rule('Getting the money out', 'At maturity. Banks often start at 12 months and may take a small part of the interest if you leave early. A post office RD runs for 5 years and can be closed after 3, but then earns only the savings account rate.'),
-      rule('How it earns', 'Fixed interest on each monthly deposit. Banks set their own rates.'),
+      rule('How it earns', 'Fixed interest on each monthly deposit. Banks set their own rates, so ask yours, or the post office, for today’s rate.'),
       rule('Can the value fall?', 'No.'),
       rule('If the bank fails', `${INSURED} A post office RD is backed by the Government of India.`),
       tax(TAXED),
@@ -98,7 +96,7 @@ export const GUIDE: GuidePage[] = [
     id: 'post-office', name: 'Post office time deposit', group: 'Fixed return for a set time',
     summary: 'A fixed deposit with the post office for 1, 2, 3 or 5 years.',
     facts: [
-      rate('post-office'),
+      rate(FIXED_BY_GOVERNMENT, 'the official page below, or ask at the post office'),
       rule('Getting the money out', 'At maturity. Nothing can come out in the first 6 months. After that you can close it for a lower rate.'),
       rule('Can the value fall?', 'No.'),
       rule('Who stands behind it', GOVERNMENT),
@@ -113,7 +111,7 @@ export const GUIDE: GuidePage[] = [
     id: 'nsc', name: 'National Savings Certificate (NSC)', group: 'Fixed return for a set time',
     summary: 'A 5 year government certificate that pays everything at the end.',
     facts: [
-      rate('nsc'),
+      rate(FIXED_BY_GOVERNMENT),
       rule('Getting the money out', 'After 5 years. It can close early only in a few cases, such as the holder’s death or a court order.'),
       rule('Can the value fall?', 'No.'),
       rule('Who stands behind it', GOVERNMENT),
@@ -128,14 +126,14 @@ export const GUIDE: GuidePage[] = [
     id: 'kvp', name: 'Kisan Vikas Patra (KVP)', group: 'Fixed return for a set time',
     summary: 'A government certificate that doubles your money at maturity. Anyone can buy it, not only farmers.',
     facts: [
-      rate('kvp'),
-      rule('Getting the money out', 'At the current rate it doubles in 115 months, which is 9 years and 7 months. You can close it after 2 years and 6 months, for less.', SMALL_SAVINGS.until),
+      rate(FIXED_BY_GOVERNMENT),
+      rule('Getting the money out', 'When it has doubled, which takes about 10 years. The exact time depends on the rate on the day you buy. You can close it after 2 years and 6 months, for less.'),
       rule('Can the value fall?', 'No.'),
       rule('Who stands behind it', GOVERNMENT),
       rule('Limits', 'From ₹1,000, with no upper limit.'),
       tax('Check how the interest is taxed before you buy.'),
     ],
-    checks: ['Can this money stay put for almost 10 years?', 'Would a shorter deposit at a similar rate suit you better?'],
+    checks: ['Can this money stay put for about 10 years?', 'Would a shorter deposit at a similar rate suit you better?'],
     suits: 'A one-time amount for a goal about 10 years away.', avoid: 'Money you may need in the first 2 years and 6 months.',
     sources: [INDIA_POST, NSI('KVP rules', 'InternalPage.aspx?Id_Pk=170')], adds: { kind: 'other', section: 'Kisan Vikas Patra (KVP)' },
   },
@@ -143,7 +141,7 @@ export const GUIDE: GuidePage[] = [
     id: 'scss', name: 'Senior Citizens’ Savings Scheme', group: 'Fixed return for a set time',
     summary: 'A 5 year government deposit for older people that pays interest every 3 months.',
     facts: [
-      rate('scss'),
+      rate(FIXED_BY_GOVERNMENT),
       rule('Who can open it', 'People aged 60 or over. Some who retired early can open it from 55, and retired defence staff from 50.'),
       rule('Getting the money out', 'After 5 years. Leaving after 1 year costs 1.5% of the deposit, and after 2 years 1%.'),
       rule('Can the value fall?', 'No.'),
@@ -202,9 +200,9 @@ export const GUIDE: GuidePage[] = [
     id: 'ppf', name: 'Public Provident Fund (PPF)', group: 'Long-term and retirement',
     summary: 'A 15 year government savings account with a yearly limit.',
     facts: [
-      rate('ppf'),
+      rate(MOVES_WITH_GOVERNMENT),
       rule('Getting the money out', '15 years after the end of the year you open it. Part can come out from the 7th year, once a year.'),
-      rule('Can the value fall?', 'No, but the rate on the whole balance can change every 3 months.'),
+      rule('Can the value fall?', 'No.'),
       rule('Who stands behind it', GOVERNMENT),
       rule('Limits', '₹500 to ₹1.5 lakh a year. One account for each person, and no joint accounts.'),
       tax('The interest is tax-free. Deposits lower your taxable income only under the old tax regime.'),
@@ -217,10 +215,10 @@ export const GUIDE: GuidePage[] = [
     id: 'sukanya', name: 'Sukanya Samriddhi', group: 'Long-term and retirement',
     summary: 'A government savings account for a daughter’s education and marriage.',
     facts: [
-      rate('sukanya'),
+      rate(MOVES_WITH_GOVERNMENT),
       rule('Who can open it', 'A parent or guardian, for a girl under 10.'),
       rule('Getting the money out', '21 years after opening. Up to half can come out for education once she is 18 or has passed class 10. It can close early for her marriage from 18.'),
-      rule('Can the value fall?', 'No, but the rate can change every 3 months.'),
+      rule('Can the value fall?', 'No.'),
       rule('Who stands behind it', GOVERNMENT),
       rule('Limits', '₹250 to ₹1.5 lakh a year, for the first 15 years.'),
       tax('The interest is tax-free. Deposits lower your taxable income only under the old tax regime.'),
@@ -235,7 +233,7 @@ export const GUIDE: GuidePage[] = [
     facts: [
       rule('Who can have it', 'People whose employer is part of the scheme. You cannot open it yourself.'),
       rule('Getting the money out', 'Mostly at retirement. After 12 months as a member, part can come out for needs such as illness, education, marriage or a home. A share must stay in, and that share and the wait after leaving a job are being changed.', TAX_UNTIL),
-      rule('How it earns', 'Interest at a rate announced once a year.'),
+      rule('How it earns', 'Interest at a rate announced once a year. Check it on the official page below.'),
       rule('Can the value fall?', 'No.'),
       tax('Leaving before 5 years of service, or paying in large amounts, can bring tax. Check before you withdraw.'),
     ],
@@ -350,7 +348,7 @@ export function matchPot(need: PotNeed, today: string): Match[] {
     locked('post-office', 12, 'Runs for at least 1 year.', `For money you already have. ${lasts(60) ? 'Terms of 1, 2, 3 and 5 years' : lasts(36) ? 'Terms of 1, 2 and 3 years' : lasts(24) ? 'Terms of 1 and 2 years' : 'The 1 year term'} would end in time.`),
     locked('scss', 60, 'Runs for 5 years.', 'For people aged 60 or over, and some who retired early. The interest is paid out every 3 months.', need.left > 30n * LAKH ? 'It takes up to ₹30 lakh.' : undefined),
     locked('nsc', 60, 'Locked for 5 years.', 'For money you already have. It pays everything after 5 years.'),
-    locked('kvp', SMALL_SAVINGS.kvpMonths, 'Takes almost 10 years.', 'For money you already have. It doubles in almost 10 years.'),
+    locked('kvp', KVP_MONTHS, 'Takes about 10 years.', 'For money you already have. It doubles in about 10 years.'),
     !targetDate ? no('ppf', noDate) : mayNeedEarly ? no('ppf', 'Locked for 15 years. You may need the money sooner.') : targetDate >= ppfEnds ? yes('ppf', 'Pay in as you like each year, for 15 years.', yearly) : no('ppf', 'A new account is locked for 15 years. That is past your date.'),
     locked('sukanya', 252, 'Runs for 21 years. Up to half can come out for a daughter’s education once she is 18.', 'Only for a girl under 10. You pay in for the first 15 years.', yearly),
     moving('debt-fund', 0, '', 'Usually in your bank within days. Liquid funds move the least.'),

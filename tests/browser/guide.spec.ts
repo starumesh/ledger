@@ -7,6 +7,7 @@ test('a pot with nothing linked shows what fits, and the investment chosen count
   await page.getByRole('button', { name: 'Guide', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: /National Savings Certificate/ }).click()
   await expect(page.getByRole('dialog').getByText('Check before you choose')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText(/Check today’s rate on the official page below, or ask your bank/)).toBeVisible()
   await page.getByRole('button', { name: 'Back' }).click()
   await page.keyboard.press('Escape')
 
