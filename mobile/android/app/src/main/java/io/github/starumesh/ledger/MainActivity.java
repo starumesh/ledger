@@ -12,12 +12,12 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        PhonePlugin.useLastTheme(this);
         SplashScreen.installSplashScreen(this);
         registerPlugin(PhonePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         if (getBridge() == null) return;
-        PhonePlugin.paint(this, PhonePlugin.wasDark(this));
         getOnBackPressedDispatcher().addCallback(
             this,
             new OnBackPressedCallback(true) {

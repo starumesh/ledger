@@ -5,13 +5,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.util.Base64;
-import android.view.View;
-import android.view.Window;
 import android.webkit.WebView;
 import androidx.activity.result.ActivityResult;
-import androidx.core.content.ContextCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.appcompat.app.AppCompatDelegate;
 import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -54,27 +50,19 @@ public class PhonePlugin extends Plugin {
         );
     }
 
-    static boolean wasDark(Context context) {
-        return context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getBoolean(DARK, false);
+    /** Ledger has its own light and dark setting, which need not be the phone's. The app, and so the bars of the phone, follow it. */
+    static void useLastTheme(Context context) {
+        boolean dark = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getBoolean(DARK, false);
+        AppCompatDelegate.setDefaultNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
     }
 
-    /** The bars of the phone above and below the app take the color of Ledger's own bars. */
-    static void paint(Activity activity, boolean dark) {
-        Window window = activity.getWindow();
-        View decor = window.getDecorView();
-        decor.setBackgroundColor(ContextCompat.getColor(activity, dark ? R.color.surface_dark : R.color.surface_light));
-        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, decor);
-        bars.setAppearanceLightStatusBars(!dark);
-        bars.setAppearanceLightNavigationBars(!dark);
-    }
-
-    /** Ledger has its own light and dark setting, which need not be the phone's. It is kept for the next start. */
+    /** Kept for the next start as well. */
     @PluginMethod
     public void setDark(PluginCall call) {
         boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", false));
         getContext().getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit().putBoolean(DARK, dark).apply();
         getActivity().runOnUiThread(() -> {
-            paint(getActivity(), dark);
+            useLastTheme(getContext());
             call.resolve();
         });
     }

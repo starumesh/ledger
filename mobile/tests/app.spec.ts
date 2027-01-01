@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { expect, test, _android as android, type Page } from '@playwright/test'
-import { addEntry, entry, goTo, openLedger, openSection } from '../../tests/browser/person'
+import { addEntry, goTo, openLedger, openSection } from '../../tests/browser/person'
 
 const APP = 'io.github.starumesh.ledger'
 const SITE = 'http://127.0.0.1:5188'
@@ -26,11 +26,12 @@ test('the app signs in, goes back, saves a file and says when there is no connec
   reach(true)
   let page = await open()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.waitForTimeout(1_000)
   await look('1-sign-in')
 
   await openLedger(page)
   await addEntry(page, { type: 'Groceries', amount: '250', notes: 'From the phone' })
-  await expect(entry(page, 'From the phone')).toBeVisible()
+  await expect(page.locator('.mobile-list li').filter({ hasText: 'From the phone' })).toBeVisible()
   await look('2-ledger')
 
   // Back closes an open form and stays on the screen. Without one it goes to the screen before.
@@ -50,6 +51,7 @@ test('the app signs in, goes back, saves a file and says when there is no connec
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
   await expect.poll(() => shell('run-as', APP, 'cat', 'shared_prefs/ledger.xml')).toContain('name="dark" value="true"')
+  await page.waitForTimeout(1_000)
   await look('4-dark')
 
   // An export is kept where the person says.

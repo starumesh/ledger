@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The same colors as in src/styles.css. -->
+<!-- The same colors as in src/styles.css. The dark ones are in values-night. -->
 <resources>
     <color name="brand">#1B3A5B</color>
-    <color name="surface_light">#FFFFFF</color>
-    <color name="surface_dark">#1A2432</color>
+    <color name="surface">#FFFFFF</color>
 </resources>
