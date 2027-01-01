@@ -18,6 +18,8 @@ import { Settings } from './views/settings'
 import { TopSwitch } from './components/topSwitch'
 import { changeScreen } from './components/screenChange'
 import { BrandMark } from './components/ui'
+import { RestingNotice } from './components/restingNotice'
+import { useReach } from './services/reach'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
 import type { Closing } from './domain/closing'
@@ -78,6 +80,9 @@ function SignedApp() {
   }).current
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState('')
+  /** Goes up when Ledger can be reached again, so that opening it is tried once more. */
+  const [tries, setTries] = useState(0)
+  const reach = useReach()
   /** Someone without a contact email is asked for one before the ledger opens. They can put it off. */
   const [needsEmail, setNeedsEmail] = useState(false)
   const [launch, setLaunch] = useState<LaunchScreen>('ledger')
@@ -176,7 +181,19 @@ function SignedApp() {
     }
     open().catch((error) => active && setProfileError(plainError(error)))
     return () => { active = false }
-  }, [session])
+  }, [session, tries])
+
+  // Once Ledger can be reached again, whatever stopped it from opening is tried again.
+  const wasAway = useRef(false)
+  useEffect(() => {
+    if (reach !== 'ok') { wasAway.current = true; return }
+    if (!wasAway.current) return
+    wasAway.current = false
+    if (profile) return
+    // The sign-in code waits a minute after a failure before it renews a sign-in. A fresh start does not.
+    if (!session && api.signInKept()) window.location.reload()
+    else if (session) setTries((count) => count + 1)
+  }, [reach])
 
   // Settings is only for one's own ledger. A link to it from Family, such as the one to choose what to share, leaves Family.
   useEffect(() => { if (view === 'settings') setShown('mine') }, [view])
@@ -242,13 +259,14 @@ function SignedApp() {
     return () => document.removeEventListener('visibilitychange', check)
   }, [profile?.id, view])
 
-  if (!ready) return <p className="config">Restoring your session…</p>
+  // Someone still signed in on this device is not asked to sign in again while Ledger is out of reach.
+  if (!ready || (!session && reach !== 'ok' && api.signInKept())) return <div className="config"><RestingNotice />{reach === 'ok' && <p>Restoring your session…</p>}</div>
   if (!sessionAllowsApp(session ? { userId: session.user.id } : null)) {
     return (
       <AuthScreen deleted={deleted} waiting={waiting} onWaiting={() => setWaiting(true)} mode={authView} onMode={(mode) => { setWaiting(false); setDeleted(false); setAuthView(mode); window.location.hash = `#/${mode}` }} />
     )
   }
-  if (!profile) return <p className="config">{profileError || 'Loading your profile…'}</p>
+  if (!profile) return <div className="config"><RestingNotice />{reach === 'ok' && <p>{profileError || 'Loading your profile…'}</p>}</div>
 
   if (needsEmail) return <AddEmail username={profile.username} onDone={() => setNeedsEmail(false)} />
 
@@ -300,6 +318,7 @@ function SignedApp() {
         </div>
       </header>
       <main className="main">
+        <RestingNotice />
         {partner ? <>
           {view === 'ledger' && <Family key={partner.username} planning={planning} onPlanning={() => setPlanning(false)} partner={partner} month={month} onMonth={setMonth} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
           {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}

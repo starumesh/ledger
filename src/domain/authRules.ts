@@ -61,7 +61,7 @@ export type AuthFunctionBody = {
 
 export type AuthFailureCode = 'invalid_login' | 'unconfirmed' | 'too_many_tries' | 'robot_check' | 'temporary_expired' | 'password_changed' | 'gateway' | 'unavailable' | 'failed'
 
-const OFFLINE_MESSAGE = 'Could not reach Ledger. Check your connection and try again.'
+const OFFLINE_MESSAGE = 'Could not reach Ledger. Please try again in a little while.'
 /** Replies from sign-up that are written for the person. Any other reply is not shown. */
 const SHOWN_REPLY = /^(Enter a username and password\.|Username must be [^.]*\.|Password must be [^.]*\.|Enter a valid email address\.|Choose a password that is different from the temporary one\.|That password is too easy to guess\. Choose another one\.)$/
 

@@ -202,6 +202,8 @@ details[open] > :not(summary) { animation: reveal .2s ease-out; }
 .banner.info { background: var(--expected-bg); color: var(--expected); }
 .banner.ok { background: var(--positive-bg); color: var(--positive); }
 .banner .text-btn { padding: 0 0 0 6px; color: inherit; text-decoration: underline; }
+.banner.resting p { margin: 4px 0 8px; }
+.banner.resting .text-btn { padding: 0; }
 .kind-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; color: var(--accent); background: var(--tint); }
 .empty { display: grid; justify-items: center; padding: 44px 20px; text-align: center; }
 .empty h3 { margin: 12px 0 4px; font-size: 16px; }
