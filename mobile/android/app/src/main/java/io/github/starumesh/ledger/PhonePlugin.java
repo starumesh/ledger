@@ -29,6 +29,7 @@ public class PhonePlugin extends Plugin {
     private static final String DARK = "dark";
 
     private String script = "";
+    private boolean listening = false;
 
     @Override
     public void load() {
@@ -40,6 +41,13 @@ public class PhonePlugin extends Plugin {
         } catch (IOException e) {
             Logger.error("phone.js could not be read", e);
         }
+    }
+
+    /** Not in load(), because Capacitor drops the listeners that are added before it has finished setting up. */
+    @Override
+    protected void handleOnStart() {
+        if (listening) return;
+        listening = true;
         getBridge().addWebViewListener(
             new WebViewListener() {
                 @Override
