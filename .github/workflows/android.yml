@@ -81,6 +81,22 @@ jobs:
         with:
           node-version: 24
 
+      # It starts up while the rest is made ready.
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-36;google_apis;x86_64'
+          (yes || true) | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
+          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_7
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          sleep 15
+          cat "$RUNNER_TEMP/emulator.log"
+          df -h /
+          pgrep -f 'avd phone' > /dev/null
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -104,20 +120,9 @@ jobs:
           npx --yes supabase@3.8.0 start -x mailpit,postgres-meta
           npx supabase@3.8.0 status -o env | tr -d '"' | grep -E '^(API_URL|PUBLISHABLE_KEY|SECRET_KEY)=' >> "$GITHUB_ENV"
 
-      - name: Start the emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-          image='system-images;android-36;google_apis;x86_64'
-          (yes || true) | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
-          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_7
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-
       - name: Click through the app
         run: |
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
           adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
           npx playwright test -c mobile/tests/playwright.config.ts
 
@@ -128,3 +133,7 @@ jobs:
           name: android-screens
           path: test-results
           retention-days: 7
+
+      - name: TEMPORARY show the screens
+        if: always()
+        run: for f in test-results/app/*.png; do echo "IMG $f $(convert "$f" -resize 420x -quality 70 jpg:- | base64 -w0)"; done
