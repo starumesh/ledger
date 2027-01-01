@@ -102,6 +102,7 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 - `src/components` parts that several screens use
 - `supabase/migrations` schema, functions, and RLS
 - `supabase/functions/username-signup` and `username-login` server-side username accounts
+- `mobile` the Android app, which shows the live site. See [mobile/README.md](mobile/README.md)
 - `scripts` what the publish workflow runs to update the database
 - `docs` setup, schema, and security notes
 
