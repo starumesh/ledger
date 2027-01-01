@@ -22,6 +22,11 @@ test('the app signs in, goes back, saves a file and says when there is no connec
     page.goto = (url, options) => goto(new URL(url, SITE).href, options)
     return page
   }
+  /** Waits until the page is gone too, or the next look would be at the old one. */
+  const stop = async () => {
+    shell('am', 'force-stop', APP)
+    await expect.poll(() => device.webViews().filter((view) => view.pkg() === APP).length).toBe(0)
+  }
   shell('pm', 'clear', APP)
   reach(true)
   let page = await open()
@@ -65,12 +70,12 @@ test('the app signs in, goes back, saves a file and says when there is no connec
   await expect.poll(() => shell('cat /sdcard/Download/ledger-*.csv 2>/dev/null || true')).toContain('From the phone')
 
   // The sign-in is kept after the app is closed.
-  shell('am', 'force-stop', APP)
+  await stop()
   page = await open()
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible()
 
   // Without a connection the app says so, and opens once there is one.
-  shell('am', 'force-stop', APP)
+  await stop()
   reach(false)
   page = await open()
   await expect(page.getByRole('heading', { name: 'Ledger cannot be reached' })).toBeVisible()
