@@ -1,5 +1,6 @@
 import { paymentsByCard, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { INVESTED_NAMES, RETURN_NAMES, investedPayments, investmentEntries, type EntryLinks, type InvestedPayment, type Investment, type InvestmentEntry, type InvestmentMovement } from '../domain/investments'
+import type { EntryKind, ItemData } from '../domain/itemInsights'
 import type { Numbered } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
 import { accountMovements, type AccountMovement, type Transfer } from '../domain/monthCards'
@@ -259,4 +260,24 @@ export async function loadInsights(start: string, end: string): Promise<Insights
   for (const payment of payments) if (inRange(payment.paymentDate) && !investedIds.has(payment.expenseId)) add(accountTotals, payment.accountId, parsePaise(payment.amount))
   const named = (totals: Map<string, bigint>, list: { id: string; name: string }[]) => ranked([...totals].map(([id, amount]): [string, bigint] => [list.find((item) => item.id === id)?.name ?? id, amount]))
   return { invested, breakdown: { invested: byType(invested), cards: named(cardTotals, cards), accounts: named(accountTotals, accounts), people: ranked(personTotals) } }
+}
+
+/** What Insights by account, card, person and loan adds up. Null while the database cannot answer it yet. */
+export async function loadItemInsights(start: string, end: string): Promise<ItemData | null> {
+  const data = await ask('item_insights', { p_start: start, p_end: end, p_today: todayIso(), p_paid_in: INVESTED_NAMES })
+  if (!data) return null
+  const paise = (value: unknown) => parsePaise(String(value ?? 0))
+  const numbered = (row: Row) => ({ id: row.id as string, name: row.name as string, lastFour: row.last_four as string | null, enabled: row.enabled as boolean })
+  return {
+    asOf: data.as_of,
+    entries: data.entries.map((row: Row) => ({
+      id: row.id, kind: row.kind as EntryKind, day: row.day, amount: paise(row.amount), name: row.name ?? '', notes: row.notes ?? '', category: row.category ?? '',
+      accountId: row.account_id, toAccountId: row.to_account_id, cardId: row.card_id, loanId: row.loan_id, person: row.person,
+      principal: paise(row.principal), interest: paise(row.interest), waiting: row.waiting,
+    })),
+    accounts: data.accounts.map((row: Row) => ({ ...numbered(row), openingOn: row.opening_on, balance: row.balance === null ? null : paise(row.balance) })),
+    cards: data.cards.map((row: Row) => ({ ...numbered(row), owed: paise(row.owed) })),
+    loans: data.loans.map((row: Row) => ({ ...numbered(row), owed: paise(row.owed), emisLeft: row.emis_left })),
+    people: data.people.map((row: Row) => ({ name: row.name, owed: paise(row.owed) })),
+  }
 }

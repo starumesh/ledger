@@ -184,6 +184,7 @@ Each screen makes one request for its entries, from `src/services/screens.ts`. T
 | `balance_activity(p_today)` | What the accounts hold, for savings pots |
 | `investment_activity(p_paid_in, p_returns)` | Investments |
 | `insights_activity(p_start, p_end, p_paid_in)` | Insights breakdowns |
+| `item_insights(p_start, p_end, p_today, p_paid_in)` | Insights by account, card, person and loan |
 
 - Card purchases come one by one for the bills that touch the month, and as one total for each other bill. Account movements come as one total for each account and month. The same code in `src/domain` then works out balances, bills and card health from them.
 - `tests/screens.test.ts` loads every screen this way and by reading every entry, from the same random entries, and compares what they show. A change to one side has to be made on the other.
@@ -202,6 +203,13 @@ The screen chooses a start and end date:
 - A custom range
 
 `period_report` and `period_series` use the same window function as the month dashboard.
+
+By account, card, person and loan, `item_insights` gives every entry of the range and what each stands at on its last day, or today when that is sooner. `src/domain/itemInsights.ts` adds them up for the ones picked:
+
+- Totals agree with the breakdowns under Overall, except that an account leaves out money from before it opened and counts what its statement shows beyond the entries, as its balance does.
+- Money moved between two picked accounts is neither in nor out.
+- What was spent with a person is an expense on its own date, paid or not. Money lent to them is separate.
+- Until `20270114090000_item_insights.sql` has run, these four pages say that they are not available yet.
 
 ## Accounts and transfers
 

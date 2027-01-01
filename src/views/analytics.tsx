@@ -4,16 +4,23 @@ import { PERIODS, currentPeriod, periodName, periodRange, type PeriodMode, type 
 import { splitInvested, type InvestedPayment } from '../domain/investments'
 import { PeriodFields } from '../components/periodFields'
 import { Banner } from '../components/ui'
-import { compactAmount, currentMonthStart, formatDate, monthLabel, todayIso } from '../lib/format'
+import { currentMonthStart, formatDate, monthLabel, todayIso } from '../lib/format'
 import { widgetShown } from '../domain/widgets'
 import type { Report, Widgets } from '../services/repository'
 import * as api from '../services/repository'
 import { loadInsights, type InsightsData } from '../services/screens'
 import { Counting } from '../components/counting'
+import { MonthChart, type ChartBar } from '../components/monthChart'
+import type { ItemKind } from '../domain/itemInsights'
+import { ITEM_KINDS, ItemInsights } from './itemInsights'
 import { formatPaise, parsePaise } from '../domain/money'
 
 type Mode = PeriodMode | 'custom'
 type Month = Report & { invested: string; spent: string }
+
+const INCOME: ChartBar = { colour: 'income', label: 'Income received', tip: 'income' }
+const EXPENSES: ChartBar = { colour: 'expense', label: 'Expenses paid', tip: 'expenses' }
+const INVESTED: ChartBar = { colour: 'invested', label: 'Invested', tip: 'invested' }
 
 export function Analytics({ name, period, money, amountsHidden }: { name: string; period: PeriodMode; money: (value: string) => string; amountsHidden: boolean }) {
   const today = todayIso()
@@ -33,6 +40,9 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
   const [breakdown, setBreakdown] = useState<InsightsData['breakdown'] | null>(null)
   const [widgets, setWidgets] = useState<Widgets | null>(null)
   const [error, setError] = useState('')
+  /** The page that shows: everything together, or by account, card, person or loan. */
+  const [page, setPage] = useState<ItemKind | 'overall'>('overall')
+  const [picked, setPicked] = useState<Record<ItemKind, string[]>>({ accounts: [], cards: [], people: [], loans: [] })
 
   useEffect(() => { api.getWidgets().then(setWidgets).catch(() => setWidgets({})) }, [])
 
@@ -59,6 +69,8 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
   }, [start, end])
 
   const months: Month[] = series.map((item) => ({ ...item, ...splitInvested(item, invested) }))
+  const hasInvested = months.some((item) => Number(item.invested) > 0)
+  const chart = widgets !== null && widgetShown(widgets, 'chart')
   const totals = report && splitInvested(report, invested)
   const dates = `${formatDate(start, '')} to ${formatDate(end, '')}`
   const summary = mode === 'custom' || (mode !== 'month' && !/^\d{4}$/.test(year))
@@ -87,6 +99,10 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
           )}
         </div>
       </header>
+      <div className="insight-pages" role="group" aria-label="Insights by">
+        {[{ kind: 'overall' as const, label: 'Overall' }, ...ITEM_KINDS].map((item) => <button key={item.kind} type="button" aria-pressed={page === item.kind} onClick={() => setPage(item.kind)}>{item.label}</button>)}
+      </div>
+      {page !== 'overall' ? <ItemInsights kind={page} start={start} end={end} picked={picked[page]} onPicked={(next) => setPicked({ ...picked, [page]: next })} chart={chart} money={money} amountsHidden={amountsHidden} /> : <>
       {error && <Banner tone="error">{error}</Banner>}
       {!report || !totals ? (!error && <div className="skeleton" role="status"><span className="sr-only">Loading insights…</span><i /><i /></div>) : (
         <>
@@ -103,7 +119,11 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
             <div><dt>EMI interest paid</dt><dd>{amount(report.emiInterest)}</dd></div>
             <div><dt>Loan principal still owed</dt><dd>{amount(report.loanOutstandingPrincipal)}</dd></div>
           </dl>
-          {series.length > 1 && widgets && widgetShown(widgets, 'chart') && <MonthChart series={months} money={money} amountsHidden={amountsHidden} />}
+          {series.length > 1 && chart && <MonthChart
+            title={hasInvested ? 'Income, expenses and investments by month' : 'Income and expenses by month'}
+            bars={hasInvested ? [INCOME, EXPENSES, INVESTED] : [INCOME, EXPENSES]}
+            months={months.map((item) => ({ start: item.start, amounts: [item.incomeReceived, item.spent, item.invested].slice(0, hasInvested ? 3 : 2) }))}
+            money={money} amountsHidden={amountsHidden} />}
           {breakdown && <div className="insights-breakdowns">
             <BreakdownPanel title="Invested by type" empty="No money invested from your accounts in this range." rows={breakdown.invested} money={money} />
             <BreakdownPanel title="Card purchases" empty="No card purchases in this range." rows={breakdown.cards} money={money} />
@@ -132,56 +152,8 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
           </div>
         </>
       )}
+      </>}
     </section>
-  )
-}
-
-/** Rounds the top of the axis up to a clean number that splits into four even steps. */
-function axisTop(largest: number): number {
-  const unit = 10 ** Math.floor(Math.log10(largest))
-  return ([1, 1.6, 2, 3, 4, 6, 8, 10].find((step) => step * unit >= largest) ?? 10) * unit
-}
-
-function MonthChart({ series, money, amountsHidden }: { series: Month[]; money: (value: string) => string; amountsHidden: boolean }) {
-  const largest = Math.max(...series.flatMap((item) => [Number(item.incomeReceived), Number(item.spent), Number(item.invested)]))
-  if (!(largest > 0)) return null
-  const hasInvested = series.some((item) => Number(item.invested) > 0)
-  const top = axisTop(largest)
-  return (
-    <figure className={`panel month-chart${hasInvested ? ' has-invested' : ''}`}>
-      <figcaption>
-        <h2>{hasInvested ? 'Income, expenses and investments by month' : 'Income and expenses by month'}</h2>
-        <span className="legend"><i className="is-income" />Income received</span>
-        <span className="legend"><i className="is-expense" />Expenses paid</span>
-        {hasInvested && <span className="legend"><i className="is-invested" />Invested</span>}
-      </figcaption>
-      <div className="chart-body">
-        <div className="chart-axis" aria-hidden="true">{[4, 3, 2, 1, 0].map((step) => <span key={step}>{amountsHidden ? '' : compactAmount((top * step) / 4)}</span>)}</div>
-        <div className="chart-scroll">
-          <ol style={{ minWidth: series.length * (hasInvested ? 40 : 34) }}>
-            {series.map((item) => {
-              const label = monthLabel(item.start || currentMonthStart())
-              return (
-                <li key={item.start} tabIndex={0} aria-label={`${label}: income received ${money(item.incomeReceived)}, expenses paid ${money(item.spent)}${hasInvested ? `, invested ${money(item.invested)}` : ''}`}>
-                  <span className="chart-plot">
-                    <i className="is-income" style={{ height: `${(Number(item.incomeReceived) / top) * 100}%` }} />
-                    <i className="is-expense" style={{ height: `${(Number(item.spent) / top) * 100}%` }} />
-                    {hasInvested && <i className="is-invested" style={{ height: `${(Number(item.invested) / top) * 100}%` }} />}
-                  </span>
-                  <span className="chart-month">{label.slice(0, 3)}</span>
-                  <span className="chart-tip" aria-hidden="true">
-                    <em>{label}</em>
-                    <span><i className="is-income" /><b>{money(item.incomeReceived)}</b> income</span>
-                    <span><i className="is-expense" /><b>{money(item.spent)}</b> expenses</span>
-                    {hasInvested && <span><i className="is-invested" /><b>{money(item.invested)}</b> invested</span>}
-                  </span>
-                </li>
-              )
-            })}
-          </ol>
-        </div>
-      </div>
-    </figure>
   )
 }
 
@@ -192,8 +164,9 @@ export function BreakdownPanel({ title, empty, rows, money }: { title: string; e
       <h2>{title}</h2>
       {rows.length === 0 ? <p>{empty}</p> : (
         <ul>
-          {rows.map((row) => (
-            <li key={row.name}>
+          {rows.map((row, i) => (
+            // Two cards can have the same name.
+            <li key={`${row.name} ${i}`}>
               <span>{row.name}</span><b>{money(row.amount)}</b>
               <i aria-hidden="true"><i style={{ width: `${(Number(row.amount) / largest) * 100}%` }} /></i>
             </li>

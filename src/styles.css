@@ -515,6 +515,20 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .chart-tip span { color: var(--muted); }
 .chart-tip b { color: var(--ink); }
 .chart-tip i { display: inline-block; width: 12px; height: 3px; margin: 0 7px 3px 0; border-radius: 2px; }
+.insight-pages { display: flex; gap: 4px; margin: 0 0 18px; overflow-x: auto; scrollbar-width: none; }
+.insight-pages button { min-height: 40px; padding: 0 16px; color: var(--muted); background: transparent; border: 0; border-radius: var(--radius-control); font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.insight-pages button:hover { color: var(--ink); background: var(--tint); }
+.insight-pages button[aria-pressed="true"] { color: var(--accent); background: var(--tint); font-weight: 600; }
+.insight-pages button:focus-visible { outline-offset: -2px; }
+.item-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.item-picker > button:not(.text-btn) { max-width: 100%; min-height: 40px; padding: 6px 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; font-size: 14px; overflow-wrap: anywhere; cursor: pointer; }
+.item-picker > button:not(.text-btn):hover { background: var(--tint); }
+.item-picker > button[aria-pressed="true"]:not(.text-btn) { background: var(--tint); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.item-picker span { margin-left: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.item-picked { margin: 10px 0 14px; color: var(--muted); font-size: 14px; }
+.item-entries small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.item-entries .entry-where { display: none; }
+.stat-row.is-one { grid-template-columns: 1fr; }
 .insights-breakdowns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; }
 .insights-breakdown { min-width: 0; }
 .insights-breakdown > p { margin: 0; font-size: 14px; }
@@ -1039,6 +1053,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .field input, .field select, .control { font-size: 16px; }
   .stat-row { padding: 16px 0; }
   .stat-row > div { padding: 0 16px; }
+  .insight-pages { gap: 2px; }
+  /* When and where it was go under the entry, so that the amount always fits. */
+  .item-entries :is(th, td):is(:nth-child(1), :nth-child(3)) { display: none; }
+  .item-entries .entry-where { display: block; }
+  .table-scroll .item-entries td:nth-child(2) { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .item-entries th, .item-entries td { padding-inline: 6px; }
+  .insight-pages button { flex: 1; padding: 0 6px; font-size: 14px; }
   .stat-row dd { font-size: 18px; }
   .panel { padding: 16px; }
   .investments .page-head .btn { width: 100%; }
