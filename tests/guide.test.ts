@@ -57,7 +57,7 @@ describe('what fits a pot', () => {
 describe('the guide', () => {
   it('stops showing a rate once its date has passed', () => {
     const rate = GUIDE.find((page) => page.id === 'nsc')!.facts[0]
-    expect([isCurrent(rate, SMALL_SAVINGS.until), isCurrent(rate, '2027-01-01')]).toEqual([true, false])
+    expect([isCurrent(rate, SMALL_SAVINGS.until), isCurrent(rate, '2027-04-01')]).toEqual([true, false])
   })
 
   it('has an official page, questions and a known group on every page', () => {

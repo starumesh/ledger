@@ -25,7 +25,7 @@ export const GUIDE_CHECKED = '2026-12-27'
 
 /** Small savings rates are set for three months at a time. Change the rates and the date together. */
 export const SMALL_SAVINGS = {
-  until: '2026-12-31',
+  until: '2027-03-31',
   /** How long KVP takes to double at its rate. */
   kvpMonths: 115,
   rates: { 'post-office': '6.9% for 1 year, 7.0% for 2, 7.1% for 3 and 7.5% for 5', nsc: '7.7%', kvp: '7.5%', scss: '8.2%', ppf: '7.1%', sukanya: '8.2%' },

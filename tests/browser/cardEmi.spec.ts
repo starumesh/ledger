@@ -43,7 +43,12 @@ test('a card EMI takes from the limit until its months run out', async ({ page }
   await page.getByRole('button', { name: 'Next month' }).click()
   await expect(page.getByRole('region', { name: 'To confirm' }).getByRole('listitem').filter({ hasText: 'Phone' })).toBeVisible()
   await expect(page.locator('#activity tbody tr').filter({ hasText: 'Phone' })).toHaveCount(0)
-  // It is billed on the 1st, and that bill is due a month later.
+  // It is billed on the 1st, and that bill is due a month later. It joins the bill only once it is confirmed.
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(card).toContainText('No bill due this month')
+  await page.getByRole('button', { name: 'Previous month' }).click()
+  await page.getByRole('button', { name: 'Confirm Phone' }).click()
+  await expect(page.locator('#activity tbody tr').filter({ hasText: 'Phone' })).toHaveCount(1)
   await page.getByRole('button', { name: 'Next month' }).click()
   await expect(card).toContainText('₹5,000.00')
   await card.getByRole('button', { name: /Card health/ }).click()
