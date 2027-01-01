@@ -78,7 +78,7 @@ function SignedApp() {
   }).current
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState('')
-  /** Someone without a contact email is asked for one before the ledger opens. They can put it off. */
+  /** Someone without a contact email is asked for one before the ledger opens. They can put it off. Whoever runs this ledger is not asked. */
   const [needsEmail, setNeedsEmail] = useState(false)
   const [launch, setLaunch] = useState<LaunchScreen>('ledger')
   // Opening the app or signing in goes to the launch screen. A link or a reload keeps its own screen.
@@ -155,15 +155,16 @@ function SignedApp() {
         await api.signOut()
         return
       }
-      const [nextProfile, nextLaunch, email] = await Promise.all([
+      const [nextProfile, nextLaunch, [nextPeople, email]] = await Promise.all([
         api.getProfile(),
         api.getLaunchScreen().catch((): LaunchScreen => 'ledger'),
-        api.emailPutOff() ? null : api.getAccountEmail().catch(() => null),
+        Promise.all([api.peopleWaiting(), api.emailPutOff() ? null : api.getAccountEmail()]).catch(() => [null, null] as const),
       ])
       if (!active) return
       setWaiting(false)
       setLaunch(nextLaunch)
-      setNeedsEmail(email === '')
+      setPeople(nextPeople)
+      setNeedsEmail(!nextPeople && email === '')
       if (launching.current) {
         launching.current = false
         const next: View = launchPeriod(nextLaunch) ? 'insights' : 'ledger'

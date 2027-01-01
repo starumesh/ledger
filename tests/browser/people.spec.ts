@@ -1,12 +1,19 @@
 import { expect, test } from '@playwright/test'
 import { PASSWORD, addEntry, approve, createAccount, day, newName, openLedger, openSection, owner, signIn, goTo } from './person'
 
+/** As for an account made before the app asked for an email. */
+async function forgetEmail(username: string) {
+  const { data } = await owner.from('profiles').select('id').eq('username', username).single()
+  expect((await owner.from('account_emails').delete().eq('user_id', data!.id)).error).toBeNull()
+}
+
 test('whoever runs the ledger approves someone, and helps them back in', async ({ page, browser }) => {
   const admin = newName()
   await createAccount(page, admin)
   await approve(admin)
   const { data } = await owner.from('profiles').select('id').eq('username', admin).single()
   expect((await owner.from('account_admins').insert({ user_id: data!.id })).error).toBeNull()
+  await forgetEmail(admin)
 
   // Someone else signs up meanwhile.
   const other = await (await browser.newContext()).newPage()
@@ -15,6 +22,12 @@ test('whoever runs the ledger approves someone, and helps them back in', async (
 
   await page.getByRole('button', { name: 'Back to sign in' }).click()
   await signIn(page, admin)
+  // Someone who runs the ledger needs no email for account help, so neither the app nor Settings asks for one.
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible()
+  await page.goto('/#/settings')
+  await expect(page.getByRole('link', { name: 'Open People' })).toBeVisible()
+  await expect(page.getByText('Email for account help')).toBeHidden()
+  await goTo(page, 'Ledger')
   await page.getByRole('button', { name: /^Reminders, .*to approve/ }).click()
   await page.getByRole('link', { name: 'Open People' }).click()
   const row = page.getByRole('listitem').filter({ has: page.getByText(newcomer, { exact: true }) })
@@ -44,6 +57,13 @@ test('whoever runs the ledger approves someone, and helps them back in', async (
   // The People screen says nothing to anyone else.
   await other.goto('/#/people')
   await expect(other.getByText('This screen is only for the person who runs this ledger.')).toBeVisible()
+  // Everyone else is still asked for an email when none is saved.
+  await forgetEmail(newcomer)
+  await other.reload()
+  await expect(other.getByRole('heading', { name: 'Add your email' })).toBeVisible()
+  await other.getByRole('button', { name: 'Not now' }).click()
+  await other.goto('/#/settings')
+  await expect(other.getByRole('button', { name: 'Add email' })).toBeVisible()
   await other.context().close()
 })
 
