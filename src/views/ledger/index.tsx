@@ -17,6 +17,7 @@ import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingU
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
 import { ConfirmList } from '../confirmList'
 import { PaidSheet, ownSources } from '../paidSheet'
+import { PartPaySheet } from '../partPaySheet'
 import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from '../reminders'
 import { CardHealthSheet } from '../cardHealth'
@@ -81,6 +82,8 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   const [entry, setEntry] = useState<(EntryStart & { key: number }) | null>(null)
   /** The repeating entry whose account or card is being asked for. */
   const [asking, setAsking] = useState<WaitingEntry | null>(null)
+  /** The bill that is being paid in part. */
+  const [parting, setParting] = useState<Line | null>(null)
   /** Null until it has loaded, and while it cannot be stored yet. */
   const [plans, setPlans] = useState<Planned[] | null>(null)
   /** What the other person in Family shares from their list. */
@@ -171,7 +174,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
 
   const accounts = shown?.data.accounts ?? []
   const cards = shown?.data.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, payPart, removePart, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
 
   const privacy = usePrivacy({ partner, loaded: shown, change: async (key, run) => { await changeStatus(key, run); if (key.startsWith('plan-')) await loadPlans() } })
 
@@ -190,7 +193,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         setUploading(false)
         return
       }
-      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || asking || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || asking || parting || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         openEntry(NEW_ENTRY())
@@ -198,11 +201,12 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf, asking])
+  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf, asking, parting])
 
   const closeAll = () => {
     setComingUp(null)
     setEntry(null)
+    setParting(null)
     setPayingEmi(null)
     setHealthOf(null)
     setBillOf(null)
@@ -230,8 +234,9 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     onPlanning()
   }, [planning, shown, plans])
 
+  const lineOf = (waiting: WaitingEntry) => shown?.lines.find((item) => item.key === `${waiting.table}-${waiting.id}`)
   const editWaiting = (waiting: WaitingEntry) => {
-    const line = shown?.lines.find((item) => item.key === `${waiting.table}-${waiting.id}`)
+    const line = lineOf(waiting)
     if (line) edit(line)
   }
 
@@ -291,13 +296,13 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
               // One without an account is asked about, unless there is only one it can be.
               if (!item.accountId && !item.cardId && ownSources(accounts, cards).length > 1) setAsking(item)
               else confirmWaiting(item)
-            }} onOther={setAsking} onEdit={editWaiting} onSkip={skipWaiting}
+            }} onOther={setAsking} onPart={(item) => setParting(lineOf(item) ?? null)} onEdit={editWaiting} onSkip={skipWaiting}
         />
-        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills privacy={privacy} bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} />}
+        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills privacy={privacy} bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} onPart={setParting} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
         <Activity
           privacy={privacy} lines={lines.filter(inActivity)} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
-          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={setHealthOf}
+          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onPart={setParting} onEdit={edit} onDelete={removeLine} onHealth={setHealthOf}
         />
       </>
     )
@@ -369,6 +374,14 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         <ComingUp
           start={comingUp} plans={plans} theirs={theirPlans} partner={partner} privacy={privacy} categories={shown.data.categories} currency={currency} money={money} covered={entry !== null}
           onChanged={loadPlans} onAdd={addPlan} onDelete={deletePlan} onClose={() => setComingUp(null)}
+        />
+      )}
+      {parting && (
+        <PartPaySheet
+          key={parting.key} line={parting} accounts={accounts} currency={currency} money={money}
+          onSave={async (payment) => { await payPart(parting, payment); setParting(null) }}
+          onRemove={(payment) => { setParting(null); removePart(parting, payment) }}
+          onClose={() => setParting(null)}
         />
       )}
       {asking && (

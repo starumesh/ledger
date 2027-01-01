@@ -6,7 +6,7 @@ import { dueHint, monthLabel, todayIso } from '../../lib/format'
 import { formatPaise, parsePaise } from '../../domain/money'
 import type { Report } from '../../services/repository'
 import * as api from '../../services/repository'
-import { pendingDues, stillToPay, type Line } from './lines'
+import { canPayPart, leftAfterPart, pendingDues, stillToPay, type Line } from './lines'
 import { FoldTitle, ROWS_STEP, ShowMore } from '../confirmList'
 import { EnteredBy, statusStep } from './activity'
 import { PrivateButton, privateKey, type Privacy } from './privacy'
@@ -95,7 +95,7 @@ export function OpeningBalanceForm({ month, opening, suggested, onError, onSaved
   )
 }
 
-export function OtherBills({ bills, privacy, hasDueCards, busy, money, onPaid, onHelp }: { bills: Line[]; privacy?: Privacy; hasDueCards: boolean; busy: boolean; money: (value: string) => string; onPaid: (line: Line) => void; /** Pays the other person's bill from one's own account. Only in Family. */ onHelp?: (line: Line) => void }) {
+export function OtherBills({ bills, privacy, hasDueCards, busy, money, onPaid, onPart, onHelp }: { bills: Line[]; privacy?: Privacy; hasDueCards: boolean; busy: boolean; money: (value: string) => string; onPaid: (line: Line) => void; /** Asks how much of it was paid. */ onPart: (line: Line) => void; /** Pays the other person's bill from one's own account. Only in Family. */ onHelp?: (line: Line) => void }) {
   const [open, setOpen] = useState(true)
   const [shown, setShown] = useState(ROWS_STEP)
   const title = hasDueCards ? 'Other bills to pay' : 'Still to pay'
@@ -115,10 +115,11 @@ export function OtherBills({ bills, privacy, hasDueCards, busy, money, onPaid, o
             return (
               <li key={line.key} className={line.tone && `tone-${line.tone}`}>
                 <KindIcon type={line.type} />
-                <div className="to-do-text"><strong>{name}</strong><EnteredBy line={line} /><span>{line.description && `${line.type} · `}<i className={line.due && line.due < todayIso() ? 'is-late' : ''}>{line.due ? dueHint(line.due) : 'No due date'}</i></span></div>
+                <div className="to-do-text"><strong>{name}</strong><EnteredBy line={line} /><span>{line.description && !leftAfterPart(line) && `${line.type} · `}<i className={line.due && line.due < todayIso() ? 'is-late' : ''}>{line.due ? dueHint(line.due) : 'No due date'}</i>{leftAfterPart(line) && ` · part paid of ${money(line.amount)}`}</span></div>
                 <b>{money(stillToPay(line).toFixed(2))}</b>
                 {onHelp && line.family?.payable && <div className="to-do-act"><button type="button" className="to-do-main" aria-label={`I paid ${name}`} disabled={busy} onClick={() => onHelp(line)}>I paid this</button></div>}
                 {(statusStep(line)?.forward || (privacy && privateKey(line))) && <div className="to-do-act">
+                  {canPayPart(line) && <button type="button" className="text-btn" aria-label={`Pay part: ${name}`} disabled={busy} onClick={() => onPart(line)}>Pay part</button>}
                   {statusStep(line)?.forward && <button type="button" className="to-do-main" aria-label={`Mark as paid: ${name}`} disabled={busy} onClick={() => onPaid(line)}>Mark paid</button>}
                   <PrivateButton privacy={privacy} id={privateKey(line)} name={name} busy={busy} />
                 </div>}

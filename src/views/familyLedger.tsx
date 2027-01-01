@@ -19,6 +19,7 @@ import * as api from '../services/repository'
 import { loadLedger, type LedgerData } from '../services/screens'
 import { ConfirmList, type InFamily } from './confirmList'
 import { PaidSheet, ownSources, type Payable } from './paidSheet'
+import { PartPaySheet } from './partPaySheet'
 import { EverythingChoice } from './everythingChoice'
 import { Activity, type Filter } from './ledger/activity'
 import { EntrySheet, type EntryStart, type Notice } from './ledger/entrySheet'
@@ -62,6 +63,8 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
   const [everything, setEverything] = useState(true)
   /** What is being paid or confirmed, while the person says from which account. */
   const [asking, setAsking] = useState<{ item: Payable; waiting: boolean; usual: string | null } | null>(null)
+  /** The bill that is being paid in part. */
+  const [parting, setParting] = useState<Line | null>(null)
   /** Both lists of Coming up. Null until they have loaded, and while they cannot be stored yet. */
   const [plans, setPlans] = useState<{ own: Planned[]; theirs: Planned[] } | null>(null)
   const [comingUp, setComingUp] = useState<ComingUpStart | null>(null)
@@ -98,7 +101,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
 
   const accounts = shown?.own.accounts ?? []
   const cards = shown?.own.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner: partner.name, accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, payPart, removePart, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner: partner.name, accounts, cards, notice, setNotice, setError, load })
 
   const loadPlans = async () => {
     try {
@@ -114,6 +117,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
     if (!planning || !shown?.shared.ledger || !plans) return
     setEntry(null)
     setAsking(null)
+    setParting(null)
     setComingUp('list')
     onPlanning()
   }, [planning, shown, plans])
@@ -127,12 +131,12 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       if (event.key === 'Escape') return document.getElementById('party-menu') ? undefined : setEntry(null)
-      if (!ready || entry || comingUp || asking || event.metaKey || event.ctrlKey || event.altKey || (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable))) return
+      if (!ready || entry || comingUp || asking || parting || event.metaKey || event.ctrlKey || event.altKey || (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable))) return
       if (event.key.toLowerCase() === 'n') { event.preventDefault(); newEntry() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ready, entry, comingUp, asking])
+  }, [ready, entry, comingUp, asking, parting])
 
   const both = Boolean(shown?.shared.ledger)
   useEffect(() => {
@@ -312,13 +316,14 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
             else setAsking({ item: { entry: item, mine }, waiting: true, usual: null })
           }}
           onOther={(item) => setAsking({ item: { entry: item, mine: true }, waiting: true, usual: (cards.find((card) => card.id === item.cardId) ?? accounts.find((account) => account.id === item.accountId))?.name || null })}
+          onPart={(item) => setParting(lines.find((line) => line.family?.id === item.id && line.edit) ?? null)}
           onSkip={skipWaiting}
           onEdit={(item: WaitingEntry) => { const line = lines.find((other) => other.family?.id === item.id); if (line?.edit) edit(line); else onMonth(`${item.date.slice(0, 7)}-01`) }}
         />
-        {(bills.length > 0 || waiting.length + ready.length === 0) && <OtherBills privacy={privacy} bills={bills} hasDueCards={lines.some((line) => line.type === 'Card bill due')} busy={statusBusy} money={money} onPaid={stepStatus} onHelp={(line) => setAsking({ item: { mine: false, entry: { id: line.family!.id, table: 'expense', type: line.type, notes: line.description, amount: stillToPay(line).toFixed(2), date: line.due || line.family!.on, accountId: null, cardId: null, investmentId: null, twin: null } }, waiting: false, usual: null })} />}
+        {(bills.length > 0 || waiting.length + ready.length === 0) && <OtherBills privacy={privacy} bills={bills} hasDueCards={lines.some((line) => line.type === 'Card bill due')} busy={statusBusy} money={money} onPaid={stepStatus} onPart={setParting} onHelp={(line) => setAsking({ item: { mine: false, entry: { id: line.family!.id, table: 'expense', type: line.type, notes: line.description, amount: stillToPay(line).toFixed(2), date: line.due || line.family!.on, accountId: null, cardId: null, investmentId: null, twin: null } }, waiting: false, usual: null })} />}
         <Activity
           privacy={privacy} lines={lines.filter((line) => line.recurring !== 'waiting')} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
-          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={() => undefined}
+          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onPart={setParting} onEdit={edit} onDelete={removeLine} onHealth={() => undefined}
           onTakeBack={(line) => void changeStatus(line.key, async () => { await family.takeBack(line.family!.id); return { text: `${line.description || line.type} is back in your ledger. What ${partner.name} entered stays in theirs.` } })}
         />
       </>
@@ -352,6 +357,14 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
           <Banner tone="ok">{notice.text} {notice.undo && <button type="button" className="text-btn" onClick={() => undo(notice)}>Undo</button>}</Banner>
           <button type="button" className="edit-icon" aria-label="Dismiss" onClick={() => setNotice(null)}><Icon name="close" size={18} /></button>
         </div>
+      )}
+      {parting && shown?.shared.ledger && (
+        <PartPaySheet
+          key={parting.key} line={parting} accounts={accounts} currency={currency} money={money}
+          onSave={async (payment) => { await payPart(parting, payment); setParting(null) }}
+          onRemove={(payment) => { setParting(null); removePart(parting, payment) }}
+          onClose={() => setParting(null)}
+        />
       )}
       {asking && shown?.shared.ledger && (
         <PaidSheet

@@ -8,11 +8,12 @@ import { formatDate, monthLabel, todayIso } from '../../lib/format'
 import type { Account, CardRow } from '../../services/repository'
 import * as api from '../../services/repository'
 import type { Payable, Source } from '../paidSheet'
+import type { PartPayment } from '../partPaySheet'
 import { hideAsPaid, payFromOwn, sharesEverything, undoPayFromOwn, whyHidden } from '../../services/family'
 import { isSharedBill } from '../../domain/ledger'
 import { statusStep } from './activity'
 import type { Notice } from './entrySheet'
-import type { Line } from './lines'
+import { leftOn, type Line } from './lines'
 import { ensureAccount } from './saveEntry'
 
 /** Marking entries paid, received or repaid from the list, and answering the recurring ones. Each can be undone. */
@@ -73,6 +74,48 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
     })
   }
 
+  /** Takes back payments of an expense or receivable. `all` is false when others stay. Gives back what to add to the notice, and how to undo it. */
+  const takeBack = async (line: Line, kind: 'expense' | 'receivable', id: string, payments: api.RecordedPayment[], all: boolean) => {
+    const hidden = kind === 'expense' ? await whyHidden(id) : null
+    // With everything shared, it was not hidden.
+    const wasHidden = Boolean(partner && hidden?.asPaid && !hidden.isPrivate && !(await sharesEverything()))
+    await api.deleteRecordedPayments(kind, payments.map((payment) => payment.id))
+    // It stays hidden for as long as some of it is paid.
+    const nowShows = wasHidden && all && isSharedBill(line.draft.type, line.draft.flow)
+    return {
+      shows: nowShows ? ` It now counts as a bill, and ${partner} sees your bills in Family. To hide it, edit it and choose Keep private.` : '',
+      undo: async () => {
+        // First, so that it is not left in Family if a payment fails.
+        if (hidden?.asPaid) await hideAsPaid(id)
+        for (const payment of payments) {
+          if (kind === 'expense') await api.payExpense(id, payment.amount, payment.paymentDate, payment.accountId)
+          else await api.repayReceivable(id, payment.amount, payment.paymentDate, payment.accountId, payment.notes)
+        }
+      },
+    }
+  }
+
+  /** Records part of a bill as paid. It throws, so that the form that asked can say why it failed. */
+  const payPart = async (line: Line, { amount, paymentDate, accountId }: PartPayment) => {
+    const id = line.edit!.id
+    const before = await api.listRecordedPayments('expense', id)
+    await api.payExpense(id, amount, paymentDate, accountId)
+    // It is saved by now, so a failure here must not send the person back to save it twice. It only cannot be undone from the notice.
+    const after = await api.listRecordedPayments('expense', id).catch(() => null)
+    const added = after?.filter((payment) => !before.some((item) => item.id === payment.id)).map((payment) => payment.id)
+    const from = withDigits(accounts.find((account) => account.id === accountId) ?? { name: 'your account' })
+    setNotice({ text: `${line.description || line.type} ${parsePaise(amount) < leftOn(line) ? 'part paid' : 'paid'} from ${from}.`, undo: added && (() => api.deleteRecordedPayments('expense', added)) })
+    await load()
+  }
+
+  /** Takes back one payment of a bill, and keeps the others. */
+  const removePart = (line: Line, payment: api.RecordedPayment) => void changeStatus(line.key, async () => {
+    const id = line.edit!.id
+    const all = (await api.listRecordedPayments('expense', id)).every((other) => other.id === payment.id)
+    const { shows, undo } = await takeBack(line, 'expense', id, [payment], all)
+    return { text: `Payment of ${formatDate(payment.paymentDate)} removed from ${line.description || line.type}.${shows}`, undo }
+  })
+
   /** Settles what is left on an expense or receivable today, or takes its payments back. */
   const stepStatus = (line: Line) => {
     const step = statusStep(line)
@@ -87,19 +130,8 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
     void changeStatus(line.key, async () => {
       const before = await api.listRecordedPayments(kind, edit.id)
       if (!step.forward) {
-        const hidden = kind === 'expense' ? await whyHidden(edit.id) : null
-        // With everything shared, it was not hidden.
-        const wasHidden = Boolean(partner && hidden?.asPaid && !hidden.isPrivate && !(await sharesEverything()))
-        await api.deleteRecordedPayments(kind, before.map((payment) => payment.id))
-        const shows = wasHidden && isSharedBill(line.draft.type, line.draft.flow) ? ` It now counts as a bill, and ${partner} sees your bills in Family. To hide it, edit it and choose Keep private.` : ''
-        return {
-          text: `${line.type} is no longer marked ${line.status}.${shows}`,
-          undo: async () => {
-            // First, so that it is not left in Family if a payment fails.
-            if (hidden?.asPaid) await hideAsPaid(edit.id)
-            for (const payment of before) await record(payment)
-          },
-        }
+        const { shows, undo } = await takeBack(line, kind, edit.id, before, true)
+        return { text: `${line.type} is no longer marked ${line.status}.${shows}`, undo }
       }
       const left = parsePaise(line.amount) - before.reduce((sum, payment) => sum + parsePaise(payment.amount), 0n)
       if (left <= 0n) return null
@@ -178,5 +210,5 @@ export function useStatusChanges({ partner, accounts, cards, notice, setNotice, 
 
   const undo = (last: Notice) => void changeStatus('undo', async () => { await last.undo?.(); return null })
 
-  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo }
+  return { statusBusy: statusBusyKey !== '', updateIncomeStatus, stepStatus, payPart, removePart, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo }
 }
