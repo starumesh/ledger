@@ -4,11 +4,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cardHealth } from '../src/domain/cardHealth'
 import { cardPurchaseBalances } from '../src/domain/cardPurchase'
 import { splitInvested } from '../src/domain/investments'
+import { accountFigures, cardFigures, itemsOf, loanFigures, personFigures } from '../src/domain/itemInsights'
+import { formatPaise } from '../src/domain/money'
 import { waitingEntries } from '../src/domain/recurring'
 import { accountTotals, billedInMonth, withCardStatements } from '../src/domain/statements'
 import { todayIso } from '../src/lib/format'
 import { loadPotData } from '../src/services/potData'
-import { loadInsights, loadInvestmentActivity, loadLedger } from '../src/services/screens'
+import { loadInsights, loadInvestmentActivity, loadItemInsights, loadLedger } from '../src/services/screens'
 import { buildDeck } from '../src/views/ledger/deck'
 import { buildLines } from '../src/views/ledger/lines'
 import { loadReminders } from '../src/views/reminders'
@@ -17,7 +19,7 @@ import { loadReminders } from '../src/views/reminders'
 
 const db = new PGlite()
 const [asha, ravi] = ['1', '2'].map((digit) => `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`)
-const SCREENS = ['ledger_screen', 'reminder_activity', 'balance_activity', 'investment_activity', 'insights_activity']
+const SCREENS = ['ledger_screen', 'reminder_activity', 'balance_activity', 'investment_activity', 'insights_activity', 'item_insights']
 /** While true, the database acts as it does before the file for this has been run. */
 let older = false
 let requests: string[] = []
@@ -176,7 +178,7 @@ beforeAll(async () => {
   `)
   for (const name of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   // A file that runs again puts back older functions, so the later ones that change them run again too.
-  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql', '20270111090000_family_pots.sql', '20270112090000_private_one_entry.sql', '20270113090000_confirmed_card_bills.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
+  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql', '20270111090000_family_pots.sql', '20270112090000_private_one_entry.sql', '20270113090000_confirmed_card_bills.sql', '20270114090000_item_insights.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   await db.exec(`insert into auth.users values ('${asha}', 'a@x.y', '{"username":"asha"}'), ('${ravi}', 'r@x.y', '{"username":"ravi"}'); update account_approvals set approved = true;`)
   await fill(asha, SEED)
   await fill(ravi, SEED + 1)
@@ -248,6 +250,64 @@ describe('one request for each screen', () => {
       })
       expect(next).toEqual(before)
     }
+  })
+
+  it('adds up to the same as Overall for each account, card and person', async () => {
+    // Overall counts what an account paid before it opened, and leaves out what only a statement shows.
+    const opened = new Map((await loadLedger(monthStart(0))).accounts.map((account) => [account.name, account.openingOn]))
+    for (const [start, end] of [[monthStart(1), day(3, 0)], [monthStart(-1), day(0, 0)], [day(-1, 12), day(1, 9)], [monthStart(-11), day(1, 0)]]) {
+      const data = (await loadItemInsights(start, end))!
+      const { breakdown } = await loadInsights(start, end)
+      const rows = (items: { name: string; amount: bigint }[]) => items.filter((item) => item.amount > 0n).map((item) => `${item.name} ${formatPaise(item.amount)}`).sort()
+      expect(rows(itemsOf('people', data, []))).toEqual(breakdown.people.map((item) => `${item.name} ${item.amount}`).sort())
+      expect(rows(itemsOf('cards', data, [])).map((row) => row.replace(/ ••\d+/, '')).sort()).toEqual(breakdown.cards.map((item) => `${item.name} ${item.amount}`).sort())
+      const entered = { ...data, entries: data.entries.filter((entry) => entry.kind !== 'statement-out') }
+      const whole = data.accounts.filter((account) => opened.get(account.name)! <= start)
+      const spent = whole.map((account) => `${account.name} ${formatPaise(accountFigures(entered, [account.id]).spent)}`)
+      expect(spent).toEqual(whole.map((account) => `${account.name} ${breakdown.accounts.find((item) => item.name === account.name)?.amount ?? '0.00'}`))
+    }
+  })
+
+  it('has the balances of the Ledger in Insights by item, and entries that explain them', async () => {
+    for (let months = -19; months <= 0; months += 1) {
+      const [start, end] = [monthStart(months), day(months + 1, 0)]
+      const data = (await loadItemInsights(start, end))!
+      const { deck } = await ledger(start)
+      for (const item of deck) {
+        if (item.kind === 'account') expect(accountFigures(data, [item.source.id]).balance, `${item.source.name}, ${start}`).toBe(item.month.balance)
+        // The Ledger also counts what is dated later this month. This is what is owed today.
+        if (item.kind === 'card' && months < 0) expect(cardFigures(data, [item.source.id]).owed, `card, ${start}`).toBe(item.month.outstanding)
+      }
+      const before = (await loadItemInsights(monthStart(months - 1), day(months, 0)))!
+      for (const { id, balance } of before.accounts) {
+        const now = accountFigures(data, [id])
+        // Entries after today are in the period, but not yet in the balance.
+        const later = accountFigures({ ...data, entries: data.entries.filter((entry) => entry.day > data.asOf) }, [id])
+        const net = (figures: typeof now) => figures.received + figures.movedIn - figures.spent - figures.bills - figures.invested - figures.lent - figures.movedOut
+        if (balance !== null) expect(now.balance, `${id}, ${start}`).toBe(balance + net(now) - net(later))
+      }
+    }
+  }, 60000)
+
+  it('has what is owed on loans and by people, and nothing of anyone else', async () => {
+    const data = (await loadItemInsights(monthStart(-23), day(1, 0)))!
+    const { loans, receivables } = await loadLedger(monthStart(0))
+    expect(formatPaise(loanFigures(data, []).owed)).toBe(loans[0].outstandingPrincipal)
+    expect(loanFigures(data, []).emisLeft).toBe(loans[0].emisRemaining)
+    const { paid, principal, interest } = loanFigures(data, [])
+    expect(paid).toBe(principal + interest)
+    expect(paid).toBeGreaterThan(0n)
+    const today = receivables.filter((item) => item.dateLent <= todayIso())
+    expect(Number(formatPaise(personFigures(data, []).owed))).toBeGreaterThanOrEqual(today.reduce((sum, item) => sum + Number(item.outstanding), 0))
+    const theirs = (await db.query<{ id: string }>(`select id from expenses where user_id = '${ravi}' union all select id from financial_accounts where user_id = '${ravi}'`)).rows.map((row) => row.id)
+    const ids = new Set([...data.entries.map((entry) => entry.id), ...data.accounts.map((account) => account.id)])
+    expect(theirs.filter((id) => ids.has(id))).toEqual([])
+  })
+
+  it('says so when the database has no Insights by item yet', async () => {
+    older = true
+    expect(await loadItemInsights(monthStart(0), day(1, 0))).toBeNull()
+    older = false
   })
 
   it('asks once, and gets one month with the rest added up', async () => {
