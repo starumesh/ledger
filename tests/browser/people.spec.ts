@@ -27,6 +27,7 @@ test('whoever runs the ledger approves someone, and helps them back in', async (
   await page.goto('/#/settings')
   await expect(page.getByRole('link', { name: 'Open People' })).toBeVisible()
   await expect(page.getByText('Email for account help')).toBeHidden()
+  await goTo(page, 'Ledger')
   await page.getByRole('button', { name: /^Reminders, .*to approve/ }).click()
   await page.getByRole('link', { name: 'Open People' }).click()
   const row = page.getByRole('listitem').filter({ has: page.getByText(newcomer, { exact: true }) })
