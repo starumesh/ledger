@@ -8,15 +8,16 @@
  * What a backup holds, in the order it is put back. `source` is the table. A section with a `parent` is part of something
  * else, such as the payments of an expense, and is only added together with it. `same` has the columns that show that an
  * entry was typed in again after it was deleted.
- * A new table with a person's own data has to be listed here. tests/backup.test.ts checks that.
+ * A new table with a person's own data has to be listed here. tests/backup.test.ts checks that. A table that a later file
+ * adds can be listed already, and is left out until it is there.
  */
 create or replace function public.backup_sections()
 returns table (place integer, section text, source text, parent text, parent_column text, same text[])
 language sql
-immutable
+stable
 set search_path = public, pg_temp
 as $fn$
-  values
+  select s.* from (values
     (1, 'categories', 'categories', null, null, null::text[]),
     (2, 'people', 'people', null, null, null),
     (3, 'accounts', 'financial_accounts', null, null, null),
@@ -40,7 +41,10 @@ as $fn$
     -- After the expenses, so that a bill keeps its amount when its purchases are added back.
     (21, 'statements', 'statement_uploads', null, null, null),
     (22, 'coming_up', 'planned_expenses', null, null, array['note', 'month', 'amount']),
-    (23, 'opening_balances', 'month_opening_balances', null, null, null)
+    (23, 'opening_balances', 'month_opening_balances', null, null, null),
+    (24, 'category_limits', 'category_limits', null, null, null)
+  ) as s (place, section, source, parent, parent_column, same)
+  where to_regclass('public.' || s.source) is not null
 $fn$;
 
 /** Everything in the person's ledger. It is text, so that the browser cannot round a figure on its way to the file. */
@@ -100,8 +104,10 @@ declare
   v_columns text[];
   v_ids text[];
   v_has_id boolean;
-  -- Categories in the file that go by another id here, because this ledger already has one of that name.
+  -- Categories in the file that go by another id here, because this ledger already has one of that name or has merged it.
   v_categories jsonb := '{}';
+  -- Those of them that are merged into another one here.
+  v_merged jsonb := '{}';
   -- What was added so far, by section: an object with the new ids as its keys.
   v_new jsonb := '{}';
   v_parents jsonb;
@@ -151,14 +157,17 @@ begin
       end if;
 
       if v_section.section = 'categories' then
-        select coalesce(jsonb_object_agg(f.r ->> 'id', c.id), '{}') into v_categories
+        -- merged_into is read this way because a later file adds it.
+        select coalesce(jsonb_object_agg(f.r ->> 'id', coalesce(c.merged_into, c.id::text)), '{}'), coalesce(jsonb_object_agg(f.r ->> 'id', true) filter (where c.merged_into is not null), '{}')
+          into v_categories, v_merged
         from jsonb_array_elements(v_rows) as f (r)
         cross join lateral (
-          select c.id from public.categories c
-          where c.user_id = v_me and c.kind = f.r ->> 'kind' and lower(trim(c.name)) = lower(trim(f.r ->> 'name'))
-          order by c.name = f.r ->> 'name' desc, c.id limit 1
+          select c.id, to_jsonb(c) ->> 'merged_into' as merged_into, v_own and c.id::text = f.r ->> 'id' as is_it
+          from public.categories c
+          where c.user_id = v_me and ((v_own and c.id::text = f.r ->> 'id') or (c.kind = f.r ->> 'kind' and lower(trim(c.name)) = lower(trim(f.r ->> 'name'))))
+          order by v_own and c.id::text = f.r ->> 'id' desc, c.name = f.r ->> 'name' desc, c.id limit 1
         ) c
-        where not (v_own and exists (select 1 from public.categories k where k.user_id = v_me and k.id::text = f.r ->> 'id'));
+        where not c.is_it or c.merged_into is not null;
         select coalesce(jsonb_agg(f.r || '{"is_system": false}'), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r) where not v_categories ? (f.r ->> 'id');
       elsif v_section.section = 'people' then
         select coalesce(jsonb_agg(f.r), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r)
@@ -166,16 +175,25 @@ begin
       elsif v_section.section = 'opening_balances' and v_in_use and not v_own then
         -- These say what all accounts of the other ledger held together, which is not true of the two combined.
         v_rows := '[]';
+      elsif v_section.section = 'category_limits' then
+        -- Merging a category drops its limit.
+        select coalesce(jsonb_agg(f.r), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r) where not v_merged ? (f.r ->> 'category_id');
       end if;
 
-      if not v_own or ('category_id' = any (v_ids) and v_categories <> '{}') then
+      if not v_own or (v_ids && array['category_id', 'merged_into'] and v_categories <> '{}') then
         select coalesce(jsonb_agg(f.r || coalesce((
           select jsonb_object_agg(e.key, case
-            when e.key = 'category_id' and v_categories ? e.value then v_categories ->> e.value
+            when e.key in ('category_id', 'merged_into') and v_categories ? e.value then v_categories ->> e.value
             when v_own then e.value
             else md5(v_me::text || e.value)::uuid::text end)
           from jsonb_each_text(f.r) e where e.key = any (v_ids) and e.value is not null), '{}')), '[]')
           into v_rows from jsonb_array_elements(v_rows) as f (r);
+      end if;
+
+      if v_section.section = 'category_limits' then
+        -- A limit holds until the next one, so older ones from the file would change the limits a category has here.
+        select coalesce(jsonb_agg(f.r), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r)
+        where not exists (select 1 from public.category_limits l where l.user_id = v_me and l.category_id::text = f.r ->> 'category_id');
       end if;
 
       if v_section.parent is not null then

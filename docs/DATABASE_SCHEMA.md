@@ -221,9 +221,10 @@ By account, card, person and loan, `item_insights` gives every entry of the rang
 
 Settings can download everything in a ledger as one JSON file (`ledger_backup`) and add such a file to a ledger (`import_backup`). Both need `20270118090000_backup.sql`, and are not offered until it has run. The CSV downloads beside them are for spreadsheets and cannot be imported.
 
-- `backup_sections()` lists the tables, in the order they are put back. **A new table with a person's own data has to be added there.** `tests/backup.test.ts` fails until it is listed or left out on purpose. New columns need nothing.
+- `backup_sections()` lists the tables, in the order they are put back. **A new table with a person's own data has to be added there.** `tests/backup.test.ts` fails until it is listed or left out on purpose. New columns need nothing. A table that a later file adds can be listed already: it is left out until it is there, as `category_limits` is.
 - Importing only adds. A row that is there already is never changed, and what belongs to it, such as the payments of an expense, is not added either.
 - A file from the same ledger matches by id, so what was deleted since comes back. A file from another ledger gets ids made from its own and the person's, so importing it twice adds nothing the second time. Only categories and people are matched by name.
+- A category that has been merged here since counts as the one it was merged into. Limits are only added to a category that has none here.
 - An entry is skipped when one just like it was typed in again after the original was deleted. So is an entry to confirm whose recurring entry is still there, because that adds its own.
 - `p_save` false does the whole import and takes it back, which is what the preview shows. Any failure adds nothing.
 - Triggers that date or work out something when a row is added have a `when` that skips them while `ledger.importing` is on.

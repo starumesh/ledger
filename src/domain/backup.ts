@@ -21,6 +21,7 @@ const SHOWN: { sections: string[]; one: string; many: string }[] = [
   { sections: ['coming_up'], one: 'item in Coming up', many: 'items in Coming up' },
   { sections: ['opening_balances'], one: 'month’s opening balance', many: 'months’ opening balances' },
   { sections: ['categories'], one: 'category', many: 'categories' },
+  { sections: ['category_limits'], one: 'category limit', many: 'category limits' },
   { sections: ['people'], one: 'person / vendor', many: 'people / vendors' },
 ]
 

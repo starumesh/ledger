@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest'
 import { listCounts, readBackupHeader } from '../src/domain/backup'
@@ -13,6 +13,8 @@ const card = id('b')
 const trip = id('c')
 const fund = id('d')
 const closedFund = id('d', 1)
+/** Limits and merged categories come with a later database file than the backup, which has to work with and without it. */
+const withLimits = existsSync('supabase/migrations/20270120090000_category_spending.sql')
 const TODAY = '2027-01-01'
 
 let db: PGlite
@@ -89,6 +91,9 @@ async function fillLedger() {
       select id, '${bank}', 20000, 0, 20000, '2026-12-01', 'foreclosure' from loans where name = 'Closed';
     update loan_installments set status = 'foreclosed' where loan_id = (select id from loans where name = 'Closed');
     update loans set status = 'foreclosed', foreclosure_amount = 20000, foreclosure_date = '2026-12-01' where name = 'Closed'`)
+  if (withLimits) await db.exec(`insert into categories (name, kind) values ('Snacks', 'expense');
+    select merge_category((select id from categories where name = 'Snacks'), '${category}');
+    insert into category_limits (category_id, from_month, amount) values ('${category}', '2026-11-01', 9000), ('${category}', '2027-01-01', null)`)
 }
 
 beforeAll(async () => {
@@ -197,7 +202,7 @@ describe('importing a backup', () => {
     await actAs(busy)
     await db.exec(`insert into financial_accounts (name, kind, opening_balance, opening_on) values ('Bank', 'bank', 77, '2026-09-01'); insert into people (name) values ('ravi'); insert into categories (name, kind) values ('pets', 'expense')`)
     const result = await bring(file)
-    expect(result).toMatchObject({ same_ledger: false, in_use: true, added: { accounts: 2, people: 0, categories: 0, opening_balances: 0 } })
+    expect(result).toMatchObject({ same_ledger: false, in_use: true, added: { accounts: 2, people: 0, categories: withLimits ? 1 : 0, opening_balances: 0 } })
     expect(await one(`select opening_balance::text as value from financial_accounts where name = 'Bank' order by opening_balance limit 1`)).toBe('77.00')
     expect(await one(`select count(*)::int as value from expenses e join categories c on c.id = e.category_id and c.user_id = e.user_id where c.name = 'Groceries'`)).toBe(3)
     await actAs(me)
@@ -259,6 +264,46 @@ describe('importing a backup', () => {
     await actAs(fresh)
     expect((await bring(file)).added.expenses).toBe(3005)
   }, 30000)
+})
+
+describe.runIf(withLimits)('category limits and merged categories', () => {
+  const category = (name: string) => `(select id from categories where name = '${name}')`
+  const limits = () => one(`select jsonb_agg(jsonb_build_array(c.name, l.from_month, l.amount) order by c.name, l.from_month) as value from category_limits l join categories c on c.id = l.category_id`)
+
+  it('keeps both in an empty ledger', async () => {
+    const file = await backup()
+    await actAs(fresh)
+    expect((await bring(file)).added.category_limits).toBe(2)
+    expect(await limits()).toEqual([['Groceries', '2026-11-01', 9000], ['Groceries', '2027-01-01', null]])
+    expect(await one(`select t.name as value from categories c join categories t on t.id = c.merged_into where c.name = 'Snacks'`)).toBe('Groceries')
+    expect(added(await bring(file))).toEqual({})
+  })
+
+  it('leaves the limits a category has here', async () => {
+    const file = await backup()
+    await db.exec(`delete from category_limits; insert into category_limits (category_id, from_month, amount) values (${category('Groceries')}, '2026-12-01', 50)`)
+    expect(added(await bring(file))).toEqual({})
+    expect(await limits()).toEqual([['Groceries', '2026-12-01', 50]])
+  })
+
+  it.each([['the same ledger', me], ['another ledger', busy]])('follows a category that is merged by now in %s', async (_, who) => {
+    const file = await backup()
+    await actAs(who)
+    await db.exec(`insert into categories (name, kind) values ('Home food', 'expense'); select merge_category(${category('Groceries')}, ${category('Home food')}); delete from expenses; delete from recurring_rules; delete from categories where name = 'Snacks'`)
+    await bring(file)
+    expect(await limits()).toBeNull()
+    expect(await one(`select count(*)::int as value from expenses where category_id = ${category('Home food')}`)).toBe(3)
+    expect(await one(`select count(*)::int as value from recurring_rules where category_id = ${category('Home food')}`)).toBe(1)
+    expect(await one(`select count(*)::int as value from categories where merged_into = ${category('Home food')}`)).toBe(2)
+    expect(added(await bring(file))).toEqual({})
+  })
+
+  it('keeps a renamed category under its new name', async () => {
+    const file = await backup()
+    await db.exec(`select rename_category(${category('Groceries')}, 'Food shop')`)
+    expect(added(await bring(file))).toEqual({})
+    expect(await one(`select count(*)::int as value from expenses where category_id = ${category('Food shop')}`)).toBe(3)
+  })
 })
 
 describe('what the person reads', () => {
