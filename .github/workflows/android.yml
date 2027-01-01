@@ -138,4 +138,4 @@ jobs:
 
       - name: TEMPORARY show the screens
         if: always()
-        run: for f in test-results/app/*.png; do echo "IMG $f $(convert "$f" -resize 420x -quality 70 jpg:- | base64 -w0)"; done
+        run: for f in test-results/app/*.png; do echo "IMG $f $(base64 -w0 "$f")"; done
