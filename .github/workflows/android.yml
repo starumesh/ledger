@@ -129,6 +129,7 @@ jobs:
           adb shell settings put global hide_error_dialogs 1
           adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
           adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          npx playwright install android
           npx playwright test -c mobile/tests/playwright.config.ts
 
       - name: Keep what the app looked like
