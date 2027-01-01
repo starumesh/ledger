@@ -86,6 +86,9 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          # The two tools below look for phones in different folders unless they are told.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image='system-images;android-36;google_apis;x86_64'
           (yes || true) | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
@@ -94,7 +97,6 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           sleep 15
           cat "$RUNNER_TEMP/emulator.log"
-          df -h /
           pgrep -f 'avd phone' > /dev/null
 
       - name: Set up Java
