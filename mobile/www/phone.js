@@ -3,8 +3,8 @@
   if (window.ledgerPhone) return
   const phone = (method, options) => window.Capacitor?.nativePromise?.('LedgerPhone', method, options) ?? Promise.resolve()
 
-  /** Anything open on top of a screen. All of them close with Escape. */
-  const top = () => document.querySelector('[role="dialog"], .reminders')
+  /** Anything open on top of a screen. All of them close with Escape. One that is only still sliding away does not count. */
+  const top = () => document.querySelector('[role="dialog"]:not(.is-leaving *), .reminders')
   window.ledgerPhone = {
     /** Whether something was open, in which case the back button has done its work. */
     closeTop() {
