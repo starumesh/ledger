@@ -958,7 +958,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-message .banner { margin: 0; }
 .ledger-home .settings-message > .banner { display: block; }
 .settings-disclosure > summary { min-height: 64px; }
-.settings-disclosure > summary > span:not(.kind-icon) { display: grid; gap: 1px; }
+/* Takes the whole row, so a status that gets longer after loading does not stay wrapped at its first width. */
+.settings-disclosure > summary > span:not(.kind-icon) { flex: 1; display: grid; gap: 1px; }
 .settings-disclosure > summary > .kind-icon { display: grid; place-items: center; }
 .settings-disclosure > summary:hover strong { color: var(--accent); }
 .settings-directory .ledger-table { border: 1px solid var(--line); border-radius: var(--radius-control); }
