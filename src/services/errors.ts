@@ -27,6 +27,7 @@ export const RAISED: Record<string, string> = {
   'Cancel your earlier invite first': 'You have already sent an invite. Cancel it before you send another.',
   'Category name is taken': 'You already have a category with that name. Merge the two instead.',
   'Category not found': 'This category could not be found. It may have been merged or renamed. Reload the page and try again.',
+  'A username cannot be changed': 'A username cannot be changed after the account is created.',
   'Choose an end date for this loan': 'Enter the months left on this loan.',
   'Choose a date up to today': 'Choose a date up to today.',
   'Choose a different pot': 'Choose a different pot to move this money to.',

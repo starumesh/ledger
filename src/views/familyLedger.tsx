@@ -250,7 +250,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
       const same = (own: { id: string; name: string }) => item.own ? own.id === item.own : own.name === item.name
       if (isAccount) return openEntry({ draft: { ...emptyDraft('Expense', todayIso()), account: accounts.find(same)?.id ?? '' }, editing: null })
       const card = cards.find(same)
-      openEntry({ draft: { ...emptyDraft('Card expense', todayIso()), card: card?.id ?? '', bank: card?.bank ?? '' }, editing: null })
+      openEntry({ draft: { ...emptyDraft('Card expense'), card: card?.id ?? '', bank: card?.bank ?? '' }, editing: null })
     }
     const deck: DeckCard[] = [
       ...ledger.cards.map((card): DeckCard & { due: bigint } => {

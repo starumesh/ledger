@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { entry, goTo, openLedger, openSection } from './person'
+import { day, entry, goTo, openLedger, openSection } from './person'
 
 test('a card bill is typed on the card, edited and undone', async ({ page }) => {
   await openLedger(page)
@@ -55,10 +55,7 @@ test('a card bill is typed on the card, edited and undone', async ({ page }) => 
   await page.getByRole('button', { name: 'Add entry', exact: true }).click()
   const add = page.getByRole('dialog', { name: 'Add entry' })
   // What is bought on the 1st is still on this month's bill, so on that day the entry is dated the 2nd.
-  const afterBillDay = async () => {
-    const date = add.getByLabel('Date', { exact: true })
-    await date.fill((await date.inputValue()).replace(/-01$/, '-02'))
-  }
+  const afterBillDay = () => add.getByLabel('Date', { exact: true }).fill(day(0).replace(/-01$/, '-02'))
   await add.getByLabel('Entry type').fill('Card expense')
   await add.getByLabel('Amount').fill('30000')
   await add.locator('.entry-field-card select').selectOption({ index: 1 })

@@ -195,9 +195,8 @@ export async function getProfile(): Promise<Profile> {
   }
 }
 
-export async function updateProfile(input: { username: string; displayName: string; preferredCurrency: string; timezone: string }): Promise<void> {
+export async function updateProfile(input: { displayName: string; preferredCurrency: string; timezone: string }): Promise<void> {
   const { error } = await db().from('profiles').update({
-    username: input.username.trim().toLowerCase(),
     display_name: input.displayName.trim(),
     preferred_currency: input.preferredCurrency.trim().toUpperCase(),
     timezone: input.timezone.trim(),
