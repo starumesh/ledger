@@ -10,7 +10,7 @@ The browser is a Vite + React + TypeScript client. PostgreSQL functions in Supab
 | --- | --- |
 | Ledger | One month at a time: projected closing, a stack of credit cards, loans and accounts, what needs confirming, and every entry. Entries are added with +, and statements are read from a PDF or typed in. |
 | Investments | What is held and what it is worth, net worth over time, savings pots for goals, and a guide to common ways to save. |
-| Insights | Income, expenses and invested money for a month, quarter, year or a range of dates, together or by account, card, person and loan. |
+| Insights | Income, expenses and invested money for a month, quarter, year or a range of dates, together or by category, account, card, person and loan. A category can have a monthly limit. |
 | Settings | Accounts, credit cards, people, loans, categories, recurring entries, sharing with Family, what each screen shows, downloads for a spreadsheet, and a full backup that can be imported again. |
 | People | Only for whoever runs the ledger: approving accounts and helping people who cannot sign in. |
 

@@ -12,6 +12,7 @@ import { loadInsights, type InsightsData } from '../services/screens'
 import { Counting } from '../components/counting'
 import { MonthChart, type ChartBar } from '../components/monthChart'
 import type { ItemKind } from '../domain/itemInsights'
+import { CategoryInsights } from './categoryInsights'
 import { ITEM_KINDS, ItemInsights } from './itemInsights'
 import { formatPaise, parsePaise } from '../domain/money'
 
@@ -22,7 +23,7 @@ const INCOME: ChartBar = { colour: 'income', label: 'Income received', tip: 'inc
 const EXPENSES: ChartBar = { colour: 'expense', label: 'Expenses paid', tip: 'expenses' }
 const INVESTED: ChartBar = { colour: 'invested', label: 'Invested', tip: 'invested' }
 
-export function Analytics({ name, period, money, amountsHidden }: { name: string; period: PeriodMode; money: (value: string) => string; amountsHidden: boolean }) {
+export function Analytics({ name, period, category, onCategory, onLimits, money, amountsHidden }: { name: string; /** The category to open, when one was tapped under the bell. */ category: string | null; onCategory: () => void; onLimits: () => void; period: PeriodMode; money: (value: string) => string; amountsHidden: boolean }) {
   const today = todayIso()
   const [opening] = useState(() => {
     const current = currentPeriod(period, today)
@@ -40,9 +41,20 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
   const [breakdown, setBreakdown] = useState<InsightsData['breakdown'] | null>(null)
   const [widgets, setWidgets] = useState<Widgets | null>(null)
   const [error, setError] = useState('')
-  /** The page that shows: everything together, or by account, card, person or loan. */
-  const [page, setPage] = useState<ItemKind | 'overall'>('overall')
+  /** The page that shows: everything together, or by category, account, card, person or loan. */
+  const [page, setPage] = useState<ItemKind | 'overall' | 'categories'>('overall')
+  const [opened, setOpened] = useState({ id: '', times: 0 })
   const [picked, setPicked] = useState<Record<ItemKind, string[]>>({ accounts: [], cards: [], people: [], loans: [] })
+
+  // The bell warns about this month, so that is the period that opens.
+  useEffect(() => {
+    if (!category) return
+    setPage('categories')
+    setMode('month')
+    setMonth(todayIso().slice(0, 7))
+    setOpened((before) => ({ id: category, times: before.times + 1 }))
+    onCategory()
+  }, [category])
 
   useEffect(() => { api.getWidgets().then(setWidgets).catch(() => setWidgets({})) }, [])
 
@@ -100,9 +112,9 @@ export function Analytics({ name, period, money, amountsHidden }: { name: string
         </div>
       </header>
       <div className="insight-pages" role="group" aria-label="Insights by">
-        {[{ kind: 'overall' as const, label: 'Overall' }, ...ITEM_KINDS].map((item) => <button key={item.kind} type="button" aria-pressed={page === item.kind} onClick={() => setPage(item.kind)}>{item.label}</button>)}
+        {[{ kind: 'overall' as const, label: 'Overall' }, { kind: 'categories' as const, label: 'Categories' }, ...ITEM_KINDS].map((item) => <button key={item.kind} type="button" aria-pressed={page === item.kind} onClick={() => setPage(item.kind)}>{item.label}</button>)}
       </div>
-      {page !== 'overall' ? <ItemInsights kind={page} start={start} end={end} picked={picked[page]} onPicked={(next) => setPicked({ ...picked, [page]: next })} chart={chart} money={money} amountsHidden={amountsHidden} /> : <>
+      {page === 'categories' ? <CategoryInsights key={opened.times} start={start} end={end} first={opened.id} chart={chart} money={money} amountsHidden={amountsHidden} onLimits={onLimits} /> : page !== 'overall' ? <ItemInsights kind={page} start={start} end={end} picked={picked[page]} onPicked={(next) => setPicked({ ...picked, [page]: next })} chart={chart} money={money} amountsHidden={amountsHidden} /> : <>
       {error && <Banner tone="error">{error}</Banner>}
       {!report || !totals ? (!error && <div className="skeleton" role="status"><span className="sr-only">Loading insights…</span><i /><i /></div>) : (
         <>

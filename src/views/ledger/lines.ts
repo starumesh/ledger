@@ -177,7 +177,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     const expenseLink = links?.expenses.get(expense.id)
     expenseDraft.investment = expenseLink?.investmentId ?? ''
     expenseDraft.investmentIncluded = !expenseLink ? '' : expenseLink.included ? 'yes' : 'no'
-    expenseDraft.category = expense.categoryName === expense.name ? '' : expense.categoryName
+    expenseDraft.category = !card && expense.categoryName === expense.name ? '' : expense.categoryName
     lines.push({
       key: `expense-${expense.id}`,
       type: card ? 'Card expense' : expense.name,

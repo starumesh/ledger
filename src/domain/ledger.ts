@@ -238,7 +238,7 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
       fields = ['amount', 'date', 'status', 'person', 'account', 'paymentMethod', 'dueDate', 'notes']
       break
     case 'Card Expense':
-      fields = ['amount', 'date', 'status', 'person', 'card', 'billDate', 'dueDate', 'notes']
+      fields = ['amount', 'date', 'status', 'category', 'person', 'card', 'billDate', 'dueDate', 'notes']
       break
     case 'Card Bill Payment':
       fields = ['amount', 'date', 'status', 'card', 'account', 'statementRef', 'notes']

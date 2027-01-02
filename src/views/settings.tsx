@@ -3,7 +3,7 @@ import { AppError, isLinked, plainError } from '../services/errors'
 import { Banner, Button, Field, onSubmit } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
 import { formatDate, parseNonNegativeAmount, parsePositiveAmount, parseRate, todayIso } from '../lib/format'
-import type { Account, CardRow, Category, LoanRow, Person, Profile, Widgets } from '../services/repository'
+import type { Account, CardRow, CategorySetting, LoanRow, Person, Profile, Widgets } from '../services/repository'
 import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { savedLimit } from '../domain/cardHealth'
@@ -19,13 +19,14 @@ import { isCardEmi, type CardEmi } from '../domain/cardEmi'
 import { CardEmiForm, CardEmiTable } from './cardEmis'
 import { RecurringPanel, SourceSelect, readSource } from './recurringPanel'
 import type { FamilyStatus } from '../domain/family'
+import { CategorySettings } from './categorySettings'
 import { FamilyPanel } from './familyPanel'
 import type { PeopleWaiting } from '../services/repository'
 import { DeleteAccount, EmailPanel } from './accountHelp'
 import { waitingText } from './people'
 
 export function Settings({ profile, launch, family, people: toAnswer, onFamily, money, onProfile, onLaunch, onDeleted }: { profile: Profile; launch: LaunchScreen; family: FamilyStatus | null; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onDeleted: () => void; onFamily: () => Promise<void>; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
-  const [categories, setCategories] = useState<Category[]>([])
+  const [categories, setCategories] = useState<CategorySetting[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardRow[]>([])
   const [loans, setLoans] = useState<LoanRow[]>([])
@@ -45,8 +46,6 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
   const [timezone, setTimezone] = useState(profile.timezone)
   const [launchScreen, setLaunchScreen] = useState(launch)
   const [busy, setBusy] = useState(false)
-  const [categoryName, setCategoryName] = useState('')
-  const [categoryKind, setCategoryKind] = useState<'expense' | 'income'>('expense')
   /** False while the last 4 digits cannot be stored yet. Their fields are then left out. */
   const [storesDigits, setStoresDigits] = useState(false)
   /** The same for overdrafts, pockets and wallets. */
@@ -58,7 +57,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
     let active = true
     // Something may have been added while this was on its way. The list read after that is newer, so it stays.
     const unlessNewer = <T,>(loaded: T[]) => (current: T[]) => current.length ? current : loaded
-    Promise.all([api.listCategories(), api.listAccounts(), api.getWidgets(), api.listCards(), api.listLoans(), api.listPeople().catch(() => [] as Person[])])
+    Promise.all([api.listCategorySettings(), api.listAccounts(), api.getWidgets(), api.listCards(), api.listLoans(), api.listPeople().catch(() => [] as Person[])])
       .then(([nextCategories, nextAccounts, nextWidgets, nextCards, nextLoans, nextPeople]) => {
         if (!active) return
         setCategories(unlessNewer(nextCategories))
@@ -124,15 +123,10 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
       setWidgets(stored)
     }).catch(() => undefined)
   }
-  const toggleCategory = (category: Category, enabled: boolean) => {
-    const show = (enabled: boolean) => setCategories((current) => current.map((item) => item.id === category.id ? { ...item, enabled } : item))
-    show(enabled)
-    setError('')
-    api.saveCategory({ id: category.id, name: category.name, kind: category.kind, enabled }).catch((err) => { show(!enabled); setError(plainError(err)) })
-  }
 
   const visibleWidgetCount = WIDGETS.filter((item) => widgetShown(widgets ?? {}, item.key)).length
-  const activeCategoryCount = categories.filter((category) => category.enabled).length
+  const ownCategories = categories.filter((category) => !category.mergedInto)
+  const activeCategoryCount = ownCategories.filter((category) => category.enabled).length
   const goToSection = (id: string) => {
     const section = document.getElementById(id)
     if (section instanceof HTMLDetailsElement) section.open = true
@@ -242,21 +236,9 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-categories">
-        <summary><SectionIcon name="tag" /><span><strong>Categories</strong><small>{activeCategoryCount} active · {categories.length} total</small></span></summary>
+        <summary><SectionIcon name="tag" /><span><strong>Categories</strong><small>{activeCategoryCount} active · {ownCategories.length} total</small></span></summary>
         <div className="settings-disclosure-content">
-        <div className="settings-list">
-        {categories.map((category) => (
-          <label key={category.id} className="settings-list-row">
-            <input type="checkbox" checked={category.enabled} onChange={(event) => toggleCategory(category, event.target.checked)} />
-            <span className="settings-record-name">{category.name}</span><span className="settings-tag">{category.kind}</span>
-          </label>
-        ))}
-        </div>
-        <div className="row">
-          <input className="settings-add-input" placeholder="New category" value={categoryName} onChange={(event) => setCategoryName(event.target.value)} />
-          <select className="settings-add-select" value={categoryKind} onChange={(event) => setCategoryKind(event.target.value as 'expense' | 'income')}><option value="expense">Expense</option><option value="income">Income</option></select>
-          <Button onClick={() => api.saveCategory({ name: categoryName, kind: categoryKind, enabled: true }).then(async () => { setCategoryName(''); setCategories(await api.listCategories()) }).catch((err) => setError(plainError(err)))}>Add</Button>
-        </div>
+        <CategorySettings categories={categories} onCategories={setCategories} onError={setError} onInfo={setInfo} />
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-accounts">
