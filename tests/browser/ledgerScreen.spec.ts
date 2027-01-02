@@ -73,3 +73,35 @@ test('a repeating entry is set up from the form and listed in Settings', async (
   await openSection(page, 'Recurring entries')
   await expect(page.locator('#settings-recurring')).toContainText('Rent')
 })
+
+test('the projected closing follows each change by itself', async ({ page }) => {
+  await openLedger(page)
+  const closing = page.locator('.balance-figure')
+  await expect(closing).toHaveText('₹50,000.00')
+  await addEntry(page, { type: 'Groceries', amount: '450', notes: 'Weekly shop' })
+  await expect(closing).toHaveText('₹49,550.00')
+  await entry(page, 'Weekly shop').getByRole('button', { name: 'Delete' }).click()
+  await entry(page, 'Weekly shop').getByRole('button', { name: 'Confirm delete' }).click()
+  await expect(closing).toHaveText('₹50,000.00')
+
+  // Another month shows its own, and going back shows this one again.
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(page.locator('.balance')).toContainText(/Expected at the end of/)
+  await expect(closing).toHaveText('₹50,000.00')
+  await page.getByRole('button', { name: 'Previous month' }).click()
+  await expect(closing).toHaveText('₹50,000.00')
+  await expect(page.locator('.balance').getByRole('button', { name: 'Calculate' })).toHaveCount(0)
+})
+
+test('the projected closing says so when the latest figures could not be loaded', async ({ page }) => {
+  await openLedger(page)
+  const card = page.locator('.balance')
+  await expect(card).toContainText('₹50,000.00')
+  await page.route('**/rpc/ledger_screen*', (route) => route.abort())
+  await addEntry(page, { type: 'Groceries', amount: '450', notes: 'Weekly shop' })
+  await expect(card).toContainText('may be out of date')
+  await page.unroute('**/rpc/ledger_screen*')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(card).toContainText('₹49,550.00')
+  await expect(card).not.toContainText('may be out of date')
+})

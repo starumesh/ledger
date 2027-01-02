@@ -4,7 +4,7 @@ import { closingShown, nextClosing } from '../src/domain/closing'
 const december = '2026-12-01'
 const january = '2027-01-01'
 
-describe('projected closing on demand', () => {
+describe('figures shown on demand', () => {
   const opened = nextClosing('launch', december, { closing: '100.00' }, false)
 
   it('shows when the app opens and stays while nothing changes', () => {

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ledger</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { display: grid; place-content: center; justify-items: center; min-height: 100vh; margin: 0; padding: 24px; box-sizing: border-box; font: 16px/1.5 system-ui, sans-serif; text-align: center; color: #15273f; background: #f3f5f8; }
+      h1 { margin: 0 0 8px; font-size: 21px; }
+      p { max-width: 30ch; margin: 0 0 24px; }
+      a { padding: 12px 24px; border-radius: 10px; font-weight: 600; text-decoration: none; color: #fff; background: #1d4469; }
+      @media (prefers-color-scheme: dark) { body { color: #e1e8f1; background: #121a25; } a { color: #13202f; background: #a9c8e6; } }
+    </style>
+  </head>
+  <body>
+    <h1>Ledger cannot be reached</h1>
+    <p>Check that this phone is connected to the internet, then try again.</p>
+    <a href="https://starumesh.github.io/ledger/">Try again</a>
+    <script>
+      // Replaces this page, so that the back button does not come back to it.
+      const link = document.querySelector('a')
+      const open = () => location.replace(link.href)
+      link.addEventListener('click', (event) => { event.preventDefault(); open() })
+      window.addEventListener('online', open)
+    </script>
+  </body>
+</html>

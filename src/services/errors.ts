@@ -74,6 +74,7 @@ export const RAISED: Record<string, string> = {
   'You are already sharing with someone': 'You can share with one person at a time. Stop sharing in Settings first.',
   'You can no longer add to this': 'You can no longer add to this. What is shared with you has changed.',
   'You can no longer change this': 'You can no longer change this. It may no longer be shared with you.',
+  'This is not a Ledger backup': 'This is not a Ledger backup, or it was made by a newer version of Ledger. Choose a file that you got with Download backup.',
   'This is already confirmed': 'This is already confirmed. Reload the page to see it.',
   'Choose an account or card of your own': 'Choose an account or card of your own that is turned on in Settings.',
   'This came from the other person': 'This was the other person’s before you paid it, so it cannot be kept from them.',

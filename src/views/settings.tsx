@@ -13,6 +13,7 @@ import { AccountEditor, DigitsInput, SHORT_DIGITS } from './accountEditor'
 import { closesIn, closingMonth, endAfter, lenderOf, readMonths, shortMonth } from '../domain/loanMonths'
 import { WIDGETS, widgetShown } from '../domain/widgets'
 import { ExportPanel } from './exportPanel'
+import { ImportPanel } from './importPanel'
 import type { RecurringRule } from '../domain/recurring'
 import { isCardEmi, type CardEmi } from '../domain/cardEmi'
 import { CardEmiForm, CardEmiTable } from './cardEmis'
@@ -84,6 +85,20 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
     const timer = window.setTimeout(() => setError(''), 10_000)
     return () => window.clearTimeout(timer)
   }, [error])
+
+  /** False while backups cannot be made yet. */
+  const [backups, setBackups] = useState(false)
+  useEffect(() => { void api.canBackUp().then(setBackups) }, [])
+  /** Shows what an import has added to the lists on this page. */
+  const reload = async () => {
+    const [nextCategories, nextAccounts, nextCards, nextLoans, nextPeople, nextRules] = await Promise.all([api.listCategories(), api.listAccounts(), api.listCards(), api.listLoans(), api.listPeople(), api.listRecurring()])
+    setCategories(nextCategories)
+    setAccounts(nextAccounts)
+    setCards(nextCards)
+    setLoans(nextLoans)
+    setPeople(nextPeople)
+    setRules(nextRules)
+  }
 
   const showProfile = () => {
     setUsername(profile.username)
@@ -282,25 +297,15 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-export">
-        <summary><SectionIcon name="download" /><span><strong>Export data</strong><small>Download your entries for Excel or Google Sheets</small></span></summary>
+        <summary><SectionIcon name="download" /><span><strong>Export data</strong><small>{backups ? 'Download a spreadsheet, or a full backup' : 'Download your data for Excel or Google Sheets'}</small></span></summary>
         <div className="settings-disclosure-content">
-          <ExportPanel onError={setError} onInfo={setInfo} />
+          <ExportPanel backups={backups} onError={setError} onInfo={setInfo} />
         </div>
       </details>
       <details className="panel settings-card settings-disclosure" id="settings-import">
-        <summary><SectionIcon name="upload" /><span><strong>Import data</strong><small>Copy entries from an older version of Ledger in this browser</small></span></summary>
+        <summary><SectionIcon name="upload" /><span><strong>Import data</strong><small>{backups ? 'Add what is in a backup, or in an older version of Ledger' : 'Copy entries from an older version of Ledger in this browser'}</small></span></summary>
         <div className="settings-disclosure-content">
-        <p>If this browser still has entries from an older version of Ledger, you can copy them into this account. Entries with the same name, amount and date are skipped.</p>
-        <Button onClick={() => {
-          const raw = window.localStorage.getItem('ledger.v1')
-          if (!raw) {
-            setInfo('No previous ledger data was found in this browser.')
-            return
-          }
-          let parsed: unknown
-          try { parsed = JSON.parse(raw) } catch { setError('The saved browser data could not be read.'); return }
-          api.importLegacyPayload(parsed).then((result) => setInfo(result.message)).catch((err) => setError(plainError(err)))
-        }}>Import from this browser</Button>
+          <ImportPanel backups={backups} onImported={reload} onError={setError} onInfo={setInfo} />
         </div>
       </details>
       {!toAnswer && <details className="panel settings-card settings-disclosure" id="settings-delete">

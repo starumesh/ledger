@@ -199,7 +199,7 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   if (field === 'status') return (
     <Field label="Status">
       <select value={draft.status} onChange={(event) => set({ status: event.target.value })}>
-        {['pending', 'paid', 'partial', 'expected', 'received', 'overdue', 'delayed'].map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
+        {['pending', 'paid', 'partial', 'expected', 'received', 'overdue', 'delayed'].filter((status) => status !== 'partial' || draft.status === 'partial').map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
       </select>
     </Field>
   )

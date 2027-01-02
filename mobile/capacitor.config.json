@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.starumesh.ledger",
+  "appName": "Ledger",
+  "webDir": "www",
+  "server": {
+    "url": "https://starumesh.github.io/ledger/",
+    "errorPath": "offline.html"
+  }
+}

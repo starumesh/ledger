@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { plainError } from '../../services/errors'
 import { usualAccount } from '../../domain/accounts'
 import { emptyDraft } from '../../domain/ledger'
-import { closingShown, nextClosing, type Closing } from '../../domain/closing'
 import type { CardPurchase } from '../../domain/cardPurchase'
 import { Banner, MonthNavigator } from '../../components/ui'
 import { CardDeck, type DeckCard } from '../../components/cardDeck'
@@ -17,6 +16,7 @@ import { plannedDraft, readyToConfirm, type Planned } from '../../domain/comingU
 import { waitingEntries, type WaitingEntry } from '../../domain/recurring'
 import { ConfirmList } from '../confirmList'
 import { PaidSheet, ownSources } from '../paidSheet'
+import { PartPaySheet } from '../partPaySheet'
 import { dueReminders, type Reminder, type UnpaidEmi } from '../../domain/reminders'
 import { EmiPaymentSheet, useNewDay, type Reminders } from '../reminders'
 import { CardHealthSheet } from '../cardHealth'
@@ -68,10 +68,12 @@ const stageOf = (shown: Shown, item: Extract<DeckItem, { kind: 'card' }>) => bil
 
 const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
 
-export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, closing, onClosing, name, partner, currency, money }: { /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; closing: Closing; onClosing: Dispatch<SetStateAction<Closing>>; name: string; /** The name of the person they share with in Family. */ partner?: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, name, partner, currency, money }: { /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; name: string; /** The name of the person they share with in Family. */ partner?: string; currency: string; money: (value: string) => string }) {
   /** Null until the first month has loaded. */
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState('')
+  /** True while the figures on screen are from before a load that failed, so they may miss the latest change. */
+  const [outdated, setOutdated] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
@@ -81,6 +83,8 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   const [entry, setEntry] = useState<(EntryStart & { key: number }) | null>(null)
   /** The repeating entry whose account or card is being asked for. */
   const [asking, setAsking] = useState<WaitingEntry | null>(null)
+  /** The bill that is being paid in part. */
+  const [parting, setParting] = useState<Line | null>(null)
   /** Null until it has loaded, and while it cannot be stored yet. */
   const [plans, setPlans] = useState<Planned[] | null>(null)
   /** What the other person in Family shares from their list. */
@@ -136,11 +140,8 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     return api.listCardEmis().then((data) => { if (turn === newestEmis.current) setEmis(data) }).catch((err) => console.error('Loading card EMIs failed', err))
   }
 
-  /**
-   * `asked` is true when the person taps Calculate. Any other load can only blank the projected closing.
-   * `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date.
-   */
-  const load = (asked = false, revisit = false) => {
+  /** `revisit` is true when only the month on screen changed. After anything else, months seen before may be out of date. */
+  const load = (revisit = false) => {
     const turn = ++newestLoad.current
     setError('')
     if (!revisit) seen.current.clear()
@@ -150,11 +151,11 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       // A slower, older load must not replace the month or the figures now on screen.
       if (turn !== newestLoad.current) return
       seen.current.set(month, data)
-      onClosing((current) => nextClosing(current, month, data.report, asked))
+      setOutdated(false)
       show(data)
     }).catch((err) => {
       if (turn !== newestLoad.current) return
-      onClosing((current) => current === 'launch' ? current : null)
+      setOutdated(true)
       setError(plainError(err))
     })
   }
@@ -165,13 +166,13 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   useEffect(() => {
     const before = seen.current.get(month)
     if (before) show(before)
-    void load(false, true)
+    void load(true)
   }, [month])
   useNewDay(() => void load())
 
   const accounts = shown?.data.accounts ?? []
   const cards = shown?.data.cards ?? []
-  const { statusBusy, updateIncomeStatus, stepStatus, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
+  const { statusBusy, updateIncomeStatus, stepStatus, payPart, removePart, confirmWaiting, payFrom, changeStatus, skipWaiting, putOffPlan, deletePlan, undo } = useStatusChanges({ partner, accounts, cards, notice, setNotice, setError, load })
 
   const privacy = usePrivacy({ partner, loaded: shown, change: async (key, run) => { await changeStatus(key, run); if (key.startsWith('plan-')) await loadPlans() } })
 
@@ -190,7 +191,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         setUploading(false)
         return
       }
-      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || asking || typing || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!shown || comingUp || entry || uploading || payingEmi || healthOf || billOf || asking || parting || typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key.toLowerCase() === 'n') {
         event.preventDefault()
         openEntry(NEW_ENTRY())
@@ -198,11 +199,12 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf, asking])
+  }, [shown, comingUp, entry, uploading, payingEmi, healthOf, billOf, asking, parting])
 
   const closeAll = () => {
     setComingUp(null)
     setEntry(null)
+    setParting(null)
     setPayingEmi(null)
     setHealthOf(null)
     setBillOf(null)
@@ -230,8 +232,9 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     onPlanning()
   }, [planning, shown, plans])
 
+  const lineOf = (waiting: WaitingEntry) => shown?.lines.find((item) => item.key === `${waiting.table}-${waiting.id}`)
   const editWaiting = (waiting: WaitingEntry) => {
-    const line = shown?.lines.find((item) => item.key === `${waiting.table}-${waiting.id}`)
+    const line = lineOf(waiting)
     if (line) edit(line)
   }
 
@@ -280,7 +283,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     return (
       <>
         <div className={`overview${shows('projected') && (deckCards.length > 0 || deck.length === 0) ? '' : ' is-single'}`}>
-          {shows('projected') && <BalanceCard report={data.report} manualOpening={data.opening} lines={lines} month={month} closed={closingShown(closing, month)} shows={shows} money={money} onCalculate={() => load(true)} onEditOpening={() => setOpeningEditor(true)} />}
+          {shows('projected') && <BalanceCard report={data.report} manualOpening={data.opening} lines={lines} month={shown.month} outdated={outdated} shows={shows} money={money} onEditOpening={() => setOpeningEditor(true)} />}
           {deckCards.length > 0
             ? <CardDeck label="Cards, loans and accounts" cards={deckCards} />
             : deck.length === 0 && <div className="deck-empty"><span className="kind-icon"><Icon name="card" size={18} /></span><p>Your cards, loans and accounts will show here.</p><a className="text-btn" href="#/settings">Add them in Settings</a></div>}
@@ -291,13 +294,13 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
               // One without an account is asked about, unless there is only one it can be.
               if (!item.accountId && !item.cardId && ownSources(accounts, cards).length > 1) setAsking(item)
               else confirmWaiting(item)
-            }} onOther={setAsking} onEdit={editWaiting} onSkip={skipWaiting}
+            }} onOther={setAsking} onPart={(item) => setParting(lineOf(item) ?? null)} onEdit={editWaiting} onSkip={skipWaiting}
         />
-        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills privacy={privacy} bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} />}
+        {shows('upcoming') && (bills.length > 0 || (!hasDueCards && !confirming)) && <OtherBills privacy={privacy} bills={bills} hasDueCards={hasDueCards} busy={statusBusy} money={money} onPaid={stepStatus} onPart={setParting} />}
         {openingEditor && <OpeningBalanceForm key={shown.month} month={shown.month} opening={data.opening} suggested={data.report.projection.opening} onError={setError} onSaved={() => { setOpeningEditor(false); void load() }} onClose={() => setOpeningEditor(false)} />}
         <Activity
           privacy={privacy} lines={lines.filter(inActivity)} month={month} filter={filter} search={search} deleting={deleting} statusBusy={statusBusy} money={money}
-          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onEdit={edit} onDelete={removeLine} onHealth={setHealthOf}
+          onFilter={setFilter} onSearch={setSearch} onIncomeStatus={updateIncomeStatus} onStep={stepStatus} onPart={setParting} onEdit={edit} onDelete={removeLine} onHealth={setHealthOf}
         />
       </>
     )
@@ -369,6 +372,14 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
         <ComingUp
           start={comingUp} plans={plans} theirs={theirPlans} partner={partner} privacy={privacy} categories={shown.data.categories} currency={currency} money={money} covered={entry !== null}
           onChanged={loadPlans} onAdd={addPlan} onDelete={deletePlan} onClose={() => setComingUp(null)}
+        />
+      )}
+      {parting && (
+        <PartPaySheet
+          key={parting.key} line={parting} accounts={accounts} currency={currency} money={money}
+          onSave={async (payment) => { await payPart(parting, payment); setParting(null) }}
+          onRemove={(payment) => { setParting(null); removePart(parting, payment) }}
+          onClose={() => setParting(null)}
         />
       )}
       {asking && (
