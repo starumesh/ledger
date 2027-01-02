@@ -917,6 +917,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .settings-card { padding: 14px; }
 .settings-profile-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .settings-profile-heading h2 { margin: 0; font-size: 16px; }
+.settings-profile-heading span { min-width: 0; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.settings-profile-heading strong { color: var(--ink); }
 .settings-profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .settings-profile-actions span { color: var(--muted); font-size: 13.5px; }
 .settings-widgets { min-width: 0; margin: 0; padding: 0; border: 0; }

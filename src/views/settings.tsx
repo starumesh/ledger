@@ -45,7 +45,6 @@ export function Settings({ profile, launch, family, joint, people: toAnswer, onF
   /** Stays on the screen, unlike other errors, because nothing below it is complete. */
   const [loadError, setLoadError] = useState('')
   const [info, setInfo] = useState('')
-  const [username, setUsername] = useState(profile.username)
   const [displayName, setDisplayName] = useState(profile.displayName)
   const [currency, setCurrency] = useState(profile.preferredCurrency)
   const [timezone, setTimezone] = useState(profile.timezone)
@@ -106,14 +105,13 @@ export function Settings({ profile, launch, family, joint, people: toAnswer, onF
   }
 
   const showProfile = () => {
-    setUsername(profile.username)
     setDisplayName(profile.displayName)
     setCurrency(profile.preferredCurrency)
     setTimezone(profile.timezone)
     setLaunchScreen(launch)
   }
-  useEffect(showProfile, [profile.username, profile.displayName, profile.preferredCurrency, profile.timezone, launch])
-  const profileChanged = username !== profile.username || displayName !== profile.displayName || currency !== profile.preferredCurrency || timezone !== profile.timezone || launchScreen !== launch
+  useEffect(showProfile, [profile.id, profile.displayName, profile.preferredCurrency, profile.timezone, launch])
+  const profileChanged = displayName !== profile.displayName || currency !== profile.preferredCurrency || timezone !== profile.timezone || launchScreen !== launch
 
   /** Switches move at once and save on their own. A failed save puts back what is stored. */
   const toggleWidget = (key: string, shown: boolean) => {
@@ -192,7 +190,7 @@ export function Settings({ profile, launch, family, joint, people: toAnswer, onF
         <button type="button" className="edit-icon" aria-label="Dismiss message" onClick={() => { setError(''); setInfo('') }}><Icon name="close" size={18} /></button>
       </div>}
       <form className="panel settings-card settings-profile" id="settings-profile" onSubmit={onSubmit(async () => {
-        await api.updateProfile({ username, displayName, preferredCurrency: currency, timezone })
+        await api.updateProfile({ displayName, preferredCurrency: currency, timezone })
         if (launchScreen !== launch) {
           latestWidgets.current = { ...latestWidgets.current, launchScreen }
           await api.saveLaunchScreen(launchScreen)
@@ -201,9 +199,8 @@ export function Settings({ profile, launch, family, joint, people: toAnswer, onF
         onLaunch(launchScreen)
         setInfo('Profile saved.')
       }, setBusy, setError)}>
-        <div className="settings-profile-heading"><h2>Profile</h2></div>
+        <div className="settings-profile-heading"><h2>Profile</h2><span>Username: <strong>{profile.username}</strong></span></div>
         <div className="settings-profile-fields">
-          <Field label="Username"><input value={username} onChange={(event) => setUsername(event.target.value)} /></Field>
           <Field label="Display name"><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></Field>
           <Field label="Currency"><input value={currency} onChange={(event) => setCurrency(event.target.value)} maxLength={3} /></Field>
           <Field label="Timezone"><input value={timezone} onChange={(event) => setTimezone(event.target.value)} /></Field>
