@@ -72,10 +72,10 @@ begin
   return new;
 end;
 $fn$;
--- The name puts it after expenses_user, which fills in user_id.
+-- The name puts it after expenses_user, which fills in user_id. An import keeps each entry as it was saved.
 drop trigger if exists expenses_with_tag on public.expenses;
 create trigger expenses_with_tag before insert or update of tag_id, recurring_rule_id on public.expenses
-for each row execute function public.start_with_tag();
+for each row when (coalesce(current_setting('ledger.importing', true), '') <> 'on') execute function public.start_with_tag();
 
 -- Changing the tag of a repeating entry also changes the repeat and its later entries that are still to be confirmed, if
 -- they had the same tag until then. Earlier entries stay as they are.

@@ -96,6 +96,19 @@ describe('tags that are stored', () => {
     expect(await one('select tag_id from recurring_rules')).toBeNull()
   })
 
+  it('adds no tag to an entry that an import brings back without one', async () => {
+    const child = await tag('Child')
+    const id = await save({ tag_id: child })
+    await db.query(`select repeat_entry('expense', $1, null, '2027-02-11')`, [id])
+    const addAgain = async () => {
+      await db.exec(`reset role; create temp table kept as select * from expenses where recurring_on = '2027-03-10'; update kept set tag_id = null; delete from expenses where recurring_on = '2027-03-10'; insert into expenses select * from kept; drop table kept;`)
+      return (await repeats()).at(-1)
+    }
+    expect(await addAgain()).toBe(child)
+    await db.exec(`select set_config('ledger.importing', 'on', false)`)
+    try { expect(await addAgain()).toBeNull() } finally { await db.exec(`select set_config('ledger.importing', '', false)`) }
+  })
+
   it('gives a later tag to the next entries of a repeat, and leaves confirmed and earlier ones', async () => {
     const [child, parents] = [await tag('Child'), await tag('Parents')]
     const id = await save({})
