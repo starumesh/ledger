@@ -167,7 +167,7 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
   const together = accounts.filter((account) => account.joint).map((account) => account.name)
   // A database that always shares bills has no choice about them.
   const chosen = (shares ?? []).filter((share) => share.kind !== 'bill').length + (plans ? 1 : 0) + (bills !== false ? 1 : 0)
-  const sharing = !shares ? '' : everything ? ' · you share everything' : chosen ? ` · you share ${chosen} ${chosen === 1 ? 'item' : 'items'}` : ' · you share nothing'
+  const sharing = !shares ? '' : everything ? ', sharing everything' : chosen ? `, sharing ${chosen} ${chosen === 1 ? 'item' : 'items'}` : ', sharing nothing'
   const summary = partner ? `Linked with ${partner.name}${sharing}` : received.length ? 'You have an invite' : sent ? 'Invite sent' : 'Share your ledger with one other person'
 
   return (
