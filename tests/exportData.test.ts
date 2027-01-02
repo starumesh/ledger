@@ -31,6 +31,11 @@ describe('export period', () => {
 })
 
 describe('export rows', () => {
+  it('names who an expense was for', () => {
+    const rows = exportRows(source({ expenses: [expense({}), expense({ id: 'e2' })], tags: new Map([['e2', 'Child']]) }), ALL, TODAY)
+    expect(rows.map((row) => row.Tag)).toEqual(['', 'Child'])
+  })
+
   it('keeps card purchases apart from cash and dates them by purchase', () => {
     const rows = exportRows(source({
       expenses: [expense({ id: 'p1', name: 'Card expense', accountId: null, cardId: 'c1', amount: '1000.00', paymentMethod: 'credit_card', purchaseDate: '2026-11-20', billingDate: '2026-12-10', dueDate: '2026-12-28', status: 'overdue' })],

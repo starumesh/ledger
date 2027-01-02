@@ -429,6 +429,15 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .kind-menu button:hover, .kind-menu button:focus-visible, .kind-menu button[aria-selected=true] { background: var(--tint); }
 .kind-flow { margin-left: auto; color: var(--muted); font-size: 12.5px; }
 .kind-menu .hint { padding: 8px 10px; }
+.kind-input { position: relative; display: block; }
+.field .kind-input.can-tag input { padding-right: 48px; }
+.field .kind-input.tagged input { padding-right: 148px; }
+.kind-tag { position: absolute; top: 50%; right: 4px; display: inline-flex; align-items: center; gap: 6px; max-width: 136px; min-width: 36px; height: 34px; padding: 0 9px; color: var(--muted); background: none; border: 0; border-radius: 8px; font-size: 13px; font-weight: 500; transform: translateY(-50%); cursor: pointer; transition: color .15s ease, background .15s ease; }
+.kind-tag .icon { flex: none; }
+.kind-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind-tag:hover, .kind-tag[aria-expanded=true] { color: var(--ink); background: var(--tint); }
+.kind-input.tagged .kind-tag { color: var(--accent); background: var(--tint); }
+.kind-tag-field { margin-top: 10px; }
 .mobile-list { display: none; }
 
 /* Entry form */
@@ -535,6 +544,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .item-entries small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .item-entries .entry-where { display: none; }
 .stat-row.is-one { grid-template-columns: 1fr; }
+.tag-picker { margin-bottom: 14px; }
 .category-spent { display: grid; gap: 2px; }
 .category-spent > span { color: var(--muted); font-size: 14px; }
 .category-spent > b { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }

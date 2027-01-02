@@ -110,6 +110,8 @@ export async function saveExpense(input: {
   planId?: string
   /** Set when that is in the list of the other person in Family. */
   planIsTheirs?: boolean
+  /** Who it was for. Leave out to keep what is saved, or while the database has no tags yet. */
+  tagId?: string | null
   /** Keeps it out of Family. Leave out to keep what is saved. */
   keepPrivate?: boolean
   /** Pays what is left of it, in the same step. */
@@ -128,6 +130,7 @@ export async function saveExpense(input: {
     notes: input.notes.trim() || null,
     ...(input.investmentId === undefined ? {} : { investment_id: input.investmentId, investment_included: Boolean(input.investmentId && input.investmentIncluded) }),
     ...(input.keepPrivate === undefined ? {} : { family_private: input.keepPrivate }),
+    ...(input.tagId === undefined ? {} : { tag_id: input.tagId }),
   }
   const step = {
     p_id: input.id ?? input.newId ?? crypto.randomUUID(), p_entry: { ...payload, ...(input.purchaseDate ? { purchase_date: input.purchaseDate } : {}) },

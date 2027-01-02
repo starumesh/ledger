@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { AppError, plainError } from '../../services/errors'
-import { NEW_INVESTMENT, PRIVATE_TABLES, defaultStatus, entryOptions, investmentEntry, privateTable, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
+import { NEW_INVESTMENT, PRIVATE_TABLES, canHaveTag, defaultStatus, entryOptions, investmentEntry, privateTable, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
 import { Button, Field, FormError } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
 import { categoryChoices } from '../../domain/categories'
+import { sameName, tagProblem, type Tag } from '../../domain/tags'
 import { canBePlanned, type Planned } from '../../domain/comingUp'
 import { canRepeat, loanAlreadyRepeating, everyLabel, whereToManage, type Cadence } from '../../domain/recurring'
 import { RepeatsField } from '../scheduleFields'
@@ -67,6 +68,35 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
     api.personCategories().then((found) => active && setUsual(found)).catch((err) => console.warn('The usual categories could not be read:', err))
     return () => { active = false }
   }, [])
+  /** Null until they are known, and while they cannot be stored. The field is left out then, and a save keeps what is there. */
+  const [tags, setTags] = useState<Tag[] | null>(null)
+  /** The name of the tag the entry was saved with. */
+  const [savedTag, setSavedTag] = useState('')
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      const found = await api.listTags()
+      const saved = found?.length && editing?.table === 'expense' ? await api.tagOfExpense(editing.id) : null
+      if (!active) return
+      setSavedTag(found?.find((tag) => tag.id === saved)?.name ?? '')
+      setTags(found)
+    }
+    load().catch((err) => console.warn('The tags could not be read:', err))
+    return () => { active = false }
+  }, [editing?.id, editing?.table])
+  /** The id to save for the tag in the form, which is added first when it is new. Undefined leaves the saved one. */
+  const tagToSave = async (): Promise<string | null | undefined> => {
+    if (!tags) return undefined
+    if (!canHaveTag(draft.type, draft.flow)) return null
+    if (draft.tag === undefined) return undefined
+    const name = draft.tag.trim()
+    if (!name) return null
+    const known = tags.find((tag) => sameName(tag.name, name))
+    if (known) return known.id
+    const added = await api.addTag(name)
+    setTags([...tags, added])
+    return added.id
+  }
   const change = (next: EntryDraft) => {
     // A category the person chose themselves stays.
     if (next.person === draft.person || resolveType(next.type, next.flow) !== 'Card Expense' || (draft.category && draft.category !== filledIn)) return setDraft(next)
@@ -121,6 +151,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
         <form className="entry-form" onSubmit={async (event) => {
           event.preventDefault()
           const errors = validateEntry(draft)
+          if (tags && draft.tag?.trim() && canHaveTag(draft.type, draft.flow) && tagProblem(draft.tag)) errors.push(tagProblem(draft.tag))
           if (plan && !draft.date) errors.push('Choose the date.')
           if (draft.status === 'paid' && fields.includes('actualDate') && draft.actualDate > todayIso()) errors.push('The paid date cannot be in the future.')
           if (editing?.table === 'expense' && start.draft.status !== 'paid' && Number(draft.amount) < Number(editing.amountPaid)) errors.push(`You have already paid ${money(editing.amountPaid)} of this, so the amount cannot be less.`)
@@ -150,7 +181,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
               setNewerInvestments(await api.listInvestments())
             }
             api.takeSaveNote()
-            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId, plan)
+            const entry = await saveDraft(saved, categories, accounts, cards, loans, people, editing, investments, newId, plan, await tagToSave())
             let note = api.takeSaveNote()
             if (repeats && entry && 'table' in entry) {
               // The entry is already saved, so a failure here must not send the person back to save it twice.
@@ -172,7 +203,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           }
         }}>
           <FormError errors={formErrors} />
-          <div className="entry-field entry-field-type"><KindField value={draft.type} flow={draft.flow} options={options} onChange={chooseType} /></div>
+          <div className="entry-field entry-field-type"><KindField value={draft.type} flow={draft.flow} options={options} tag={tags && canHaveTag(draft.type, draft.flow) ? { value: draft.tag ?? savedTag, names: tags.map((tag) => tag.name), onChange: (tag) => setDraft({ ...draft, tag }) } : undefined} onChange={chooseType} /></div>
           <div className="entry-primary-grid">
             {primaryFields.map((field) => (
               <div key={field} className={`entry-field entry-field-${field}`}>
@@ -205,7 +236,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
             <label className="manual-opening-toggle"><input type="checkbox" checked={draft.keepPrivate ?? wasPrivate} onChange={(event) => setDraft({ ...draft, keepPrivate: event.target.checked })} />Keep private from {partner}</label>
             {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{partner} does not see this entry{repeat ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</p>}
           </div>}
-          {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
+          {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only{tags && !editedLine.positive ? ', except the tag, which its later entries get too' : ''}. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
           {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
           <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : title}</Button></div>
         </form>

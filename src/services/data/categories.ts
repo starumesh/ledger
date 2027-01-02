@@ -26,7 +26,7 @@ export type CategorySpending = {
 export async function categorySpending(start: string, end: string): Promise<CategorySpending | null> {
   const data = await ask('category_spending', { p_start: start, p_end: end, p_paid_in: INVESTED_NAMES })
   return data && {
-    entries: data.entries.map((row: any): CategoryEntry => ({ id: row.id, day: row.day, amount: paise(row.amount), name: row.name, notes: row.notes ?? '', categoryId: row.category_id, person: row.person, accountId: row.account_id, cardId: row.card_id })),
+    entries: data.entries.map((row: any): CategoryEntry => ({ id: row.id, day: row.day, amount: paise(row.amount), name: row.name, notes: row.notes ?? '', categoryId: row.category_id, person: row.person, accountId: row.account_id, cardId: row.card_id, tagId: row.tag_id ?? null })),
     unlisted: data.unlisted.map((row: any) => ({ day: row.day, amount: paise(row.amount) })),
   }
 }
