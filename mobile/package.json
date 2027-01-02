@@ -1,0 +1,17 @@
+{
+  "name": "ledger-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1"
+  }
+}

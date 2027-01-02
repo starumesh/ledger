@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint'
 
 /** Finds likely mistakes only. Formatting is left alone. */
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'supabase/functions'] },
+  { ignores: ['dist', 'node_modules', 'supabase/functions', 'mobile/node_modules', 'mobile/android', 'mobile/www'] },
   js.configs.recommended,
   { files: ['scripts/**'], languageOptions: { globals: { process: 'readonly', fetch: 'readonly', console: 'readonly' } } },
   ...tseslint.configs.recommended,
