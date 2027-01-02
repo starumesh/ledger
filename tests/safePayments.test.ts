@@ -91,7 +91,7 @@ describe('saving an entry with its payment', () => {
 
   it('locks what is being paid in every function that records a payment', async () => {
     const { rows } = await db.query<{ name: string }>(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~* 'for update' order by 1`)
-    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining(['foreclose_loan', 'prepay_loan', 'record_card_payment', 'record_expense_payment', 'record_installment_payment', 'record_receivable_repayment']))
+    expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining(['close_loan', 'pay_loan_extra', 'remove_loan_payment', 'record_card_payment', 'record_expense_payment', 'record_installment_payment', 'record_receivable_repayment']))
   })
 })
 

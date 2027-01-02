@@ -53,6 +53,8 @@ function from(table: string) {
     select: (list: string) => { columns = list; return query },
     eq: (column: string, value: unknown) => { where.push(`${column} = ${literal(value)}`); return query },
     gt: (column: string, value: unknown) => { where.push(`${column} > ${literal(value)}`); return query },
+    gte: (column: string, value: unknown) => { where.push(`${column} >= ${literal(value)}`); return query },
+    in: (column: string, values: unknown[]) => { where.push(`${column} in (${values.map(literal).join(',')})`); return query },
     lte: (column: string, value: unknown) => { where.push(`${column} <= ${literal(value)}`); return query },
     not: (column: string, operator: string, value: string | null) => { where.push(operator === 'is' ? `${column} is not null` : `${column} not in (${value!.slice(1, -1).split(',').map(literal).join(',')})`); return query },
     order: (column: string, options?: { ascending: boolean }) => { order.push(`${column}${options?.ascending === false ? ' desc' : ''}`); return query },
@@ -154,6 +156,8 @@ let made = 0
   await db.exec(sql.join('\n'))
   const emis = (await db.query<{ id: string; due: string }>(`select id, due_date::text as due from loan_installments where user_id = '${user}' order by due_date limit 5`)).rows
   for (const emi of emis) await db.query(`select record_installment_payment($1, 4568, $2, 'partial', $3)`, [emi.id, emi.due, accounts[0]])
+  const loan = (await db.query<{ id: string }>(`select id from loans where user_id = '${user}'`)).rows[0].id
+  await db.query(`select pay_loan_extra($1, $2, 9000, $3, $4, 4568, null, $5)`, [id(), loan, day(-1, 3), accounts[0], today])
 }
 
 /** Runs the same work against both, and gives back what each came to. */
@@ -178,7 +182,7 @@ beforeAll(async () => {
   `)
   for (const name of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   // A file that runs again puts back older functions, so the later ones that change them run again too.
-  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql', '20270111090000_family_pots.sql', '20270112090000_private_one_entry.sql', '20270113090000_confirmed_card_bills.sql', '20270114090000_item_insights.sql', '20270120090000_category_spending.sql', '20270121090000_expense_tags.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
+  for (const name of ['20261231180000_lighter_loading.sql', '20270103090000_last_four_digits.sql', '20270106090000_loan_account.sql', '20270107090000_entered_card_bills.sql', '20270108090000_account_types_and_transfers.sql', '20270109090000_family_ledger.sql', '20270110090000_family_everything.sql', '20270111090000_family_pots.sql', '20270112090000_private_one_entry.sql', '20270113090000_confirmed_card_bills.sql', '20270114090000_item_insights.sql', '20270116090000_extra_loan_payments.sql', '20270120090000_category_spending.sql', '20270121090000_expense_tags.sql']) await db.exec(readFileSync(`supabase/migrations/${name}`, 'utf8'))
   await db.exec(`insert into auth.users values ('${asha}', 'a@x.y', '{"username":"asha"}'), ('${ravi}', 'r@x.y', '{"username":"ravi"}'); update account_approvals set approved = true;`)
   await fill(asha, SEED)
   await fill(ravi, SEED + 1)
@@ -313,7 +317,7 @@ describe('one request for each screen', () => {
   it('asks once, and gets one month with the rest added up', async () => {
     requests = []
     const data = await loadLedger(monthStart(-3))
-    expect(requests).toEqual(['ledger_screen'])
+    expect(requests).toEqual(['ledger_screen', 'loan_installment_payments'])
     const total = Number((await answer(`select to_jsonb(count(*)) as v from expenses`)).data)
     expect(data.expenses.length).toBeLessThan(total / 8)
     expect(data.purchases.length).toBeLessThan(Number((await answer(`select to_jsonb(count(*)) as v from expenses where payment_method = 'credit_card'`)).data))

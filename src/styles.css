@@ -471,6 +471,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .entry-secondary-grid { padding-top: 14px; }
 .entry-secondary-grid > :last-child { grid-column: 1 / -1; }
 .statement-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; border: 0; }
+.statement-kinds.is-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .statement-kinds label { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-control); font-weight: 500; cursor: pointer; transition: color .15s ease, background .15s ease, border-color .15s ease; }
 .statement-kinds label:has(:checked) { border-color: var(--accent); background: var(--tint); color: var(--accent); }
 .statement-kinds label:has(:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }

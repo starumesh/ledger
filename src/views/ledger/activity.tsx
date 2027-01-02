@@ -50,7 +50,7 @@ const FILTERS: { id: Filter; label: string; test: (line: Line) => boolean }[] = 
 
 function canDelete(line: Line): boolean {
   if (line.family && !line.edit) return line.family.changeable || line.family.helped === true || !line.key.startsWith('family-')
-  return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-') || line.key.startsWith('transfer-')
+  return line.upload !== undefined || line.key.startsWith('expense-') || line.key.startsWith('income-') || line.key.startsWith('receivable-') || line.key.startsWith('card-pay-') || line.key.startsWith('transfer-') || line.key.startsWith('extra-')
 }
 
 function RowTools({ line, privacy, note, confirming, busy, onHealth, onTakeBack, onEdit, onAsk, onCancel, onConfirm }: { line: Line; privacy?: Privacy; note?: string; confirming: boolean; busy: boolean; onHealth?: () => void; onTakeBack?: () => void; onEdit: () => void; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {

@@ -1,4 +1,4 @@
-import type { Account, CardRow, ExpenseRow, IncomeRow, InstallmentRow, ReceivableRow, RepaymentRow } from '../services/repository'
+import type { Account, CardRow, ExpenseRow, IncomeRow, InstallmentRow, LoanExtra, LoanRow, ReceivableRow, RepaymentRow } from '../services/repository'
 import { cardPurchaseBalances, purchaseDateOf } from './cardPurchase'
 import { sectionLabel, type HoldingFigures, type Investment } from './investments'
 import { formatPaise, parsePaise } from './money'
@@ -20,6 +20,9 @@ export type ExportSource = {
   tags?: Map<string, string>
   income: IncomeRow[]
   installments: InstallmentRow[]
+  /** Extra loan payments, and those that closed a loan. */
+  loanExtras?: LoanExtra[]
+  loans?: Pick<LoanRow, 'id' | 'name'>[]
   receivables: ReceivableRow[]
   repayments: RepaymentRow[]
   statements: { id: string; cardId: string; statementDate: string; dueDate: string }[]
@@ -175,8 +178,8 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
   }
   const thisMonthEnd = monthEnd(today.slice(0, 7))
   for (const emi of source.installments) {
-    // The rest of a loan's schedule is not an entry yet.
-    if (emi.dueDate > thisMonthEnd && Number(emi.amountPaid) === 0) continue
+    // The rest of a loan's schedule is not an entry yet, and one left when its loan was closed early is no longer due.
+    if ((emi.dueDate > thisMonthEnd || emi.status === 'foreclosed') && Number(emi.amountPaid) === 0) continue
     rows.push(row({
       Date: emi.dueDate,
       Type: 'Loan EMI',
@@ -188,6 +191,19 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
       'Card / Loan': emi.loanName,
       'Due / expected date': emi.dueDate,
       Notes: `EMI ${emi.installmentNumber}`,
+    }))
+  }
+  for (const extra of source.loanExtras ?? []) {
+    rows.push(row({
+      Date: extra.paymentDate,
+      Type: extra.closes ? 'Loan closing payment' : 'Extra loan payment',
+      Money: 'Out',
+      Amount: extra.amount,
+      'Amount settled': extra.amount,
+      'Settled on': extra.paymentDate,
+      Status: 'paid',
+      Account: accountName(extra.accountId),
+      'Card / Loan': source.loans?.find((loan) => loan.id === extra.loanId)?.name ?? '',
     }))
   }
   const receivableOf = new Map(source.receivables.map((receivable) => [receivable.id, receivable]))
