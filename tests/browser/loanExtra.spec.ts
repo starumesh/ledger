@@ -19,7 +19,9 @@ test('a loan can be paid extra, closed early, and opened again', async ({ page }
   await sheet.getByLabel('Extra amount').fill('20,000')
   await expect(sheet.getByText(/The EMI stays ₹5,000.00. 8 EMIs left instead of 12/)).toBeVisible()
   await sheet.getByText('Lower EMI, same months').click()
-  await expect(sheet.getByText(/The EMI goes from ₹5,000.00 to ₹3,334.00. 12 EMIs left/)).toBeVisible()
+  // This month's EMI was due on the 1st. After that day it is late and keeps its amount, so the other 11 share what is left.
+  const day = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric' })
+  await expect(sheet.getByText(`The EMI goes from ₹5,000.00 to ${day === '1' ? '₹3,334.00' : '₹3,182.00'}. 12 EMIs left`)).toBeVisible()
   await sheet.getByText('Same EMI, fewer months').click()
   await sheet.getByLabel('Extra amount').fill('60000')
   await sheet.getByRole('button', { name: 'Save payment' }).click()
