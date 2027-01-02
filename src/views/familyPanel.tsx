@@ -160,11 +160,12 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
 
   const items: Item[] = [
     ...accounts.filter((account) => !account.joint).map((account): Item => ({ kind: 'account', id: account.id, name: withDigits(account) })),
-    ...cards.map((card): Item => ({ kind: 'card', id: card.id, name: withDigits(card) })),
+    ...cards.filter((card) => !card.joint && !card.wasJoint).map((card): Item => ({ kind: 'card', id: card.id, name: withDigits(card) })),
     ...loans.map((loan): Item => ({ kind: 'loan', id: loan.id, name: withDigits(loan) })),
     ...pots,
   ]
   const together = accounts.filter((account) => account.joint).map((account) => account.name)
+  const sharedCards = cards.filter((card) => card.joint).map((card) => card.name)
   // A database that always shares bills has no choice about them.
   const chosen = (shares ?? []).filter((share) => share.kind !== 'bill').length + (plans ? 1 : 0) + (bills !== false ? 1 : 0)
   const sharing = !shares ? '' : everything ? ', sharing everything' : chosen ? `, sharing ${chosen} ${chosen === 1 ? 'item' : 'items'}` : ', sharing nothing'
@@ -197,6 +198,7 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
           <p>You are linked with <strong>{partner.name}</strong> (username {partner.username}). {everything ? 'They see everything except what you mark as private and any savings pot switched off here.' : 'They see only what you switch on here. Nothing tells them that anything else exists.'} To see what they see, turn on the Family switch at the top of the Ledger, Investments or Insights screen.</p>
           {everything !== null && shares && <EverythingChoice linked checked={everything} disabled={busy} name={partner.name} onChange={(on) => void switchAll(on)} />}
           {together.length > 0 && <p className="hint">{together.join(', ')} {together.length === 1 ? 'is a joint account, so it always shows' : 'are joint accounts, so they always show'} to both of you, with the balance and every entry. You can stop that under Accounts.</p>}
+          {sharedCards.length > 0 && <p className="hint">{sharedCards.join(', ')} {sharedCards.length === 1 ? 'is a shared credit card, so it always shows' : 'are shared credit cards, so they always show'} to both of you, with the bill and every entry. You can stop that under Credit cards.</p>}
           <div className="family-groups">
           {!shares ? <p>Loading what you share…</p> : items.length === 0 ? <p>Add an account, card, loan or savings pot first. Then you can share it here.</p> : GROUPS.map((group) => {
             const inGroup = items.filter((item) => item.kind === group.kind)
@@ -222,7 +224,7 @@ export function FamilyPanel({ status, accounts, cards, loans, onStatus, onError,
           {shares && <p className="hint">{everything ? 'Your loans and Coming up are shared too, but never what you owe on a loan. They can note what they put towards a pot.' : 'Bills are expenses that repeat or are still to pay, from the month you linked. An account or card is shared with all its entries, and a loan with its EMI, never what you owe. They can note what they put towards a pot.'} Only you can pay from your accounts and cards. To keep an entry to yourself, tap the lock beside it.</p>}
           <div className="family-stop">
             {stopping ? <>
-              <p>Stop sharing with {partner.name}? You both stop seeing each other’s items straight away. Your own ledger stays as it is, including anything {partner.name} added to it.{together.length > 0 && ` Joint accounts end too. Each stays with the person who made it, with the same balance.`}</p>
+              <p>Stop sharing with {partner.name}? You both stop seeing each other’s items straight away. Your own ledger stays as it is, including anything {partner.name} added to it.{together.length > 0 && ` Joint accounts end too. Each stays with the person who made it, with the same balance.`}{sharedCards.length > 0 && ' Shared credit cards end too. Each stays with the person who made it, with the same amount owed.'}</p>
               <div className="row">
                 <Button tone="danger" disabled={busy} onClick={() => void run(() => family.stopFamily(), `You no longer share with ${partner.name}.`).then(() => setStopping(false))}>Stop sharing</Button>
                 <Button tone="ghost" disabled={busy} onClick={() => setStopping(false)}>Keep sharing</Button>

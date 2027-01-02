@@ -63,7 +63,7 @@ Family view is the only way one account sees anything of another's money, and it
 - Anything can be private: expenses, income, transfers, money lent, card bill payments, items in Coming up, and a loan with its EMIs. It is not given out at all, whatever else is shared. For an entry that repeats, the lock is for that entry only (`20270112090000_private_one_entry.sql`). One that was private when it was set to repeat starts its new entries private too, which can be changed under Recurring entries, and editing a repeat keeps the locks of the entries it adds again. A shared balance or card bill still counts it, and the private purchases of a card bill are given as one sum.
 - With "Share everything" off, bills are shared from the month their owner agreed, unless they are switched off (`set_family_bills`), as they are for someone who accepts an invite. Not shared: a bill marked private, an expense paid when it was added (until that payment is taken back, which the app says), investments, and accounts and cards that are not selected. `family_ledger` never names those.
 - Either person can pay or confirm what the other has waiting or still to pay, but only from an account or card of their own. `confirm_from_own` and `add_family_plan` check that, and refuse a private item, an investment and a card EMI. The bill, income or item of Coming up then moves to the ledger of whoever paid, and nothing is written to the other person's accounts or cards. Undoing it, or deleting it there, gives it back while the two share. Its owner can take it back at any time with `take_back_entry`, also after they stopped sharing, and whoever paid cannot mark it private. The EMI of a shared loan stays with the loan, and what the other person paid is an entry of their own.
-- Nobody can add to an account or card of the other person, apart from a joint account (below). `add_family_entry` only notes amounts towards a savings pot.
+- Nobody can add to an account or card of the other person, apart from a joint account or a shared card (below). `add_family_entry` only notes amounts towards a savings pot.
 - Each person can remove only what they entered, which includes what they added to the other's account before that was closed, apart from notes of what one paid for the other, which either can remove.
 
 `tests/family.test.ts` and `tests/familyLedger.test.ts` check these limits as two users.
@@ -79,6 +79,17 @@ Two people can use one account. No policy is widened for it: each entry stays a 
 - `stop_joint`, `stop_family` and deleting a profile all end it through `end_joint`. The owner then keeps what the other person moved as monthly amounts in `joint_past`, without details.
 
 `tests/jointAccounts.test.ts` checks this as two partners, a stranger and an account that is not approved.
+
+### Shared credit cards
+
+These follow the rules of joint accounts.
+
+- Clients cannot read or write `card_members`. Every foreign key from an entry to a card goes through it. Only the owner can change the card, enter its bill or say who pays it.
+- The other person's entries are reached only through `security definer` functions that check approval and membership: `my_cards`, `shared_card_dues`, `shared_card_unpaid`, `shared_card_purchases`, `shared_card_payments`, `shared_card_bills`, `shared_card_gaps`, `card_entries`, `card_same_entry`, `joint_status` and `card_totals`. Someone who joins gets amounts only for anything from before their first month.
+- A private purchase gives its amount and dates, never what it was for.
+- `stop_card`, `stop_family` and deleting a profile all end it through `end_card`.
+
+`tests/sharedCards.test.ts` checks this as two partners, a stranger and an account that is not approved.
 
 These also run by themselves with the owner's rights, and nobody can call them directly: `note_payment_changed` clears the marks of an expense when its payment changes, `share_new_item` shares a new account, card or loan of someone who shares everything, `share_new_pot` does so for a savings pot, `note_private_cleared` notes the day of a deleted private repeat on its own rule, and `give_entry_back` returns something when whoever paid it deletes it.
 

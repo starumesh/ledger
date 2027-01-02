@@ -1,6 +1,7 @@
-import type { CardPurchase } from '../../domain/cardPurchase'
+import type { CardPayment, CardPurchase } from '../../domain/cardPurchase'
 import { Icon } from '../../components/icons'
 import { accountMonth, cardMonth, loanMonth, type AccountMonth, type CardMonth, type LoanMonth } from '../../domain/monthCards'
+import { billPaidBy, payerText } from '../../domain/joint'
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import type { CardLimit } from '../../domain/cardHealth'
 import { parsePaise } from '../../domain/money'
@@ -19,22 +20,23 @@ export type DeckItem =
 /** Kept off the name, which is cut short when it is long. */
 const Digits = ({ of: { lastFour } }: { of: Numbered }) => lastFour ? <> <b>••{lastFour}</b></> : null
 
-/** `onBill` is left out while a bill's total cannot be stored. */
-export function CreditCardFace({ card, figures, limit, money, stage, hasBill, onEntries, onHealth, onBill }: { card: CardRow; figures: CardMonth; limit: CardLimit; money: (value: bigint) => string; stage: BillStage; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void }) {
+/** `onBill` is left out while a bill's total cannot be stored, and for a shared card of the other person. `onAdd` is only for a shared card. */
+export function CreditCardFace({ card, accounts, payments, figures, limit, money, stage, hasBill, onEntries, onHealth, onBill, onAdd }: { card: CardRow; accounts: Account[]; payments: CardPayment[]; figures: CardMonth; limit: CardLimit; money: (value: bigint) => string; stage: BillStage; hasBill: boolean; onEntries: () => void; onHealth: () => void; onBill?: () => void; onAdd?: () => void }) {
   const late = figures.due > 0n && figures.dueDate < todayIso()
+  const paidBy = card.joint ? billPaidBy(payments, card.id, figures.billDate, card.joint.name) : ''
   const note = figures.due > 0n
     ? `${dueHint(figures.dueDate)}${figures.due < figures.billed ? `, part paid of ${money(figures.billed)}` : ''}`
-    : figures.billed > 0n ? 'Bill paid' : 'No bill due this month'
+    : figures.billed > 0n ? `Bill paid${paidBy && ` by ${paidBy}`}` : 'No bill due this month'
   return (
     <>
-      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}<Digits of={card} /></span></div><button type="button" className="deck-info" aria-label={`Card health for ${withDigits(card)}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
-      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{onBill && <button type="button" className="deck-bill" onClick={onBill}>{`${hasBill ? 'Edit' : 'Enter'} ${stage}`}</button>}</div>
+      <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.joint && <><i className="joint-tag">Shared</i> </>}{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}<Digits of={card} /></span></div><button type="button" className="deck-info" aria-label={`Card health for ${withDigits(card)}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
+      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{(onBill || onAdd) && <div className="deck-actions">{onBill && <button type="button" className="deck-bill" onClick={onBill}>{`${hasBill ? 'Edit' : 'Enter'} ${stage}`}</button>}{onAdd && <button type="button" className="deck-bill" aria-label={`Add entry to ${card.name}`} onClick={onAdd}>Add entry</button>}</div>}</div>
       <dl>
         <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
         <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>
         <div><dt>Outstanding</dt><dd>{money(figures.outstanding)}</dd></div>
       </dl>
-      {limit.available && <p className="deck-limit">Available{limit.on === todayIso() ? '' : ` on ${formatDate(limit.on)}`}: <b>{money(limit.available.left)}</b></p>}
+      {(limit.available || card.joint) && <p className="deck-limit">{card.joint && `${payerText(card.joint, figures.dueDate, accounts)}.`}{card.joint && limit.available && ' '}{limit.available && <>Available{limit.on === todayIso() ? '' : ` on ${formatDate(limit.on)}`}: <b>{money(limit.available.left)}</b></>}</p>}
     </>
   )
 }

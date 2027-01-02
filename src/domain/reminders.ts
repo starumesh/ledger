@@ -1,5 +1,6 @@
 import { withDigits, type Numbered } from './lastFour'
 import { cardBillsDue, type CardPayment, type CardPurchase } from './cardPurchase'
+import { paysBill, type JointCard } from './joint'
 import { formatPaise, parsePaise } from './money'
 
 /** How many days before its due date a payment starts to show. */
@@ -39,11 +40,14 @@ export function emiFor(emis: UnpaidEmi[], paidOn: string): UnpaidEmi | undefined
   return emis.find((emi) => emi.dueDate.slice(0, 7) === paidOn.slice(0, 7)) ?? [...emis].sort((left, right) => days(left) - days(right))[0]
 }
 
-/** Unpaid card bills and EMIs that are overdue or due within the reminder days, soonest first, whichever month is on screen. */
-export function dueReminders(input: { purchases: CardPurchase[]; cardPayments: CardPayment[]; cards: ({ id: string } & Numbered)[]; emis: UnpaidEmi[]; today: string }): Reminder[] {
+/**
+ * Unpaid card bills and EMIs that are overdue or due within the reminder days, soonest first, whichever month is on screen.
+ * The bill of a shared card only reminds whoever pays it.
+ */
+export function dueReminders(input: { purchases: CardPurchase[]; cardPayments: CardPayment[]; cards: ({ id: string; joint?: JointCard | null } & Numbered)[]; emis: UnpaidEmi[]; today: string }): Reminder[] {
   const until = addDays(input.today, REMINDER_DAYS)
   // Every date starts with an empty month key, so this is every unpaid bill.
-  const bills = cardBillsDue(input.purchases, input.cardPayments, '').map((bill): Reminder => ({
+  const bills = cardBillsDue(input.purchases, input.cardPayments, '').filter((bill) => paysBill(input.cards.find((card) => card.id === bill.cardId)?.joint, bill.dueDate)).map((bill): Reminder => ({
     kind: 'card',
     key: `card-${bill.cardId}-${bill.dueDate}`,
     cardId: bill.cardId,

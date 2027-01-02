@@ -322,6 +322,7 @@ code { font-size: 13px; }
 .deck-main b { font-size: 28px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
 .deck-main em { color: #fff; font-size: 13.5px; font-style: normal; }
 .deck-bill { justify-self: start; margin-top: 10px; }
+.deck-actions { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .deck-main .is-late { justify-self: start; margin-top: 3px; padding: 1px 8px; color: #6d211f; background: #f8dcd9; border-radius: 6px; font-weight: 600; }
 .deck-card .deck-limit { margin: 12px 0 0; color: var(--deck-muted); font-size: 13.5px; }
 .deck-limit b { color: #fff; font-weight: 600; }
@@ -1008,6 +1009,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .joint-fields p { margin: 0; color: var(--muted); font-size: 14px; }
 .settings-record .joint-fields .row { display: flex; }
 .settings-account-editor h3 { grid-column: 1 / -1; margin: 0; }
+.card-shared { display: block; color: var(--muted); font-size: 13px; }
+.ledger-table + .joint-fields { margin-top: 12px; }
 .joint-notes { margin: 4px 0 8px; padding: 0; list-style: none; }
 .joint-notes li + li { border-top: 1px solid var(--line); }
 .joint-notes button { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 11px 0; color: var(--ink); background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }

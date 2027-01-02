@@ -28,6 +28,7 @@ import { currentMonthStart, monthLabel, todayIso, greeting } from '../../lib/for
 import { widgetShown } from '../../domain/widgets'
 import * as api from '../../services/repository'
 import { loadLedger, type LedgerData } from '../../services/screens'
+import type { CardRow } from '../../services/repository'
 import { inActivity, buildLines, stillToPay, type Line } from './lines'
 import { buildDeck, CreditCardFace, LoanFace, AccountFace, type DeckItem } from './deck'
 import { Activity, type Filter } from './activity'
@@ -71,7 +72,7 @@ const stageOf = (shown: Shown, item: Extract<DeckItem, { kind: 'card' }>) => bil
 
 const NEW_ENTRY = (): EntryStart => ({ draft: emptyDraft('Expense', todayIso()), editing: null })
 
-export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, name, partner, jointChanges, jointOpen, onJointOpened, currency, money }: { /** Goes up when the other person changed something on a joint account. */ jointChanges: number; /** The joint account to open, from a note under the bell. */ jointOpen: string | null; onJointOpened: () => void; /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; name: string; /** The name of the person they share with in Family. */ partner?: string; currency: string; money: (value: string) => string }) {
+export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, month, onMonth, name, partner, jointChanges, jointOpen, onJointOpened, currency, money }: { /** Goes up when the other person changed something on a joint account. */ jointChanges: number; /** The joint account or shared card to open, from a note under the bell. */ jointOpen: string | null; onJointOpened: () => void; /** True once Coming up was asked for in the top bar, until it opens. */ planning: boolean; onPlanning: () => void; paying: Reminder | null; onPaying: () => void; onReminders: (reminders: Reminders) => void; month: string; onMonth: (month: string) => void; name: string; /** The name of the person they share with in Family. */ partner?: string; currency: string; money: (value: string) => string }) {
   /** Null until the first month has loaded. */
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState('')
@@ -96,7 +97,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   const [emis, setEmis] = useState<CardEmi[]>([])
   /** What the Coming up pane opened with, or null while it is closed. */
   const [comingUp, setComingUp] = useState<ComingUpStart | null>(null)
-  /** The joint account whose entries are open. */
+  /** The joint account or shared card whose entries are open. */
   const [entriesOf, setEntriesOf] = useState<string | null>(null)
   /** Goes up with each load, so that an open list of entries is read again too. */
   const [loads, setLoads] = useState(0)
@@ -230,6 +231,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
   }
 
   const addTo = (account: string) => openEntry({ draft: { ...emptyDraft('Expense', todayIso()), account }, editing: null })
+  const addToCard = (card: CardRow) => openEntry({ draft: { ...emptyDraft('Card expense'), card: card.id, bank: card.bank }, editing: null })
   /** A card bill is paid through the entry form, filled in from the reminder. An EMI has a form of its own. */
   const payReminder = (reminder: Reminder) => {
     closeAll()
@@ -251,11 +253,11 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     onPlanning()
   }, [planning, shown, plans])
 
-  // A note about a joint account opens it. The account may have been closed since.
+  // A note about a joint account or a shared card opens it. It may have been closed since.
   useEffect(() => {
     if (!jointOpen || shown?.month !== month) return
     closeAll()
-    if (accounts.some((account) => account.id === jointOpen && account.joint)) setEntriesOf(jointOpen)
+    if ([...accounts, ...cards].some((item) => item.id === jointOpen && item.joint)) setEntriesOf(jointOpen)
     onJointOpened()
   }, [jointOpen, shown, month])
 
@@ -301,7 +303,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     const deckCards = deck.filter((item) => deckShows[item.kind]).map((item): DeckCard => {
       const name = withDigits(item.source)
       const entries = () => showActivity('all', name)
-      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} figures={item.month} limit={cardLimit({ card: item.source, purchases: shown.billed, held: shown.held, payments: data.cardPayments, uploads: data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads ? () => setBillOf(item.source.id) : undefined} /> }
+      if (item.kind === 'card') return { key: item.source.id, name, tone: 'credit', body: <CreditCardFace card={item.source} accounts={accounts} payments={data.cardPayments} figures={item.month} limit={cardLimit({ card: item.source, purchases: shown.billed, held: shown.held, payments: data.cardPayments, uploads: data.uploads ?? [], emis, monthKey: month.slice(0, 7), today: todayIso() })} money={paise} stage={stageOf(shown, item)} hasBill={cardUpload(shown, item.source.id) !== undefined} onEntries={item.source.joint || item.source.hasPast ? () => setEntriesOf(item.source.id) : entries} onHealth={() => setHealthOf(item.source.id)} onBill={data.uploads && (!item.source.joint || item.source.joint.mine) ? () => setBillOf(item.source.id) : undefined} onAdd={item.source.joint ? () => addToCard(item.source) : undefined} /> }
       if (item.kind === 'loan') return { key: item.source.id, name, tone: 'loan', body: <LoanFace loan={item.source} lender={accounts.find((account) => account.id === item.source.accountId)?.name ?? item.source.lender} figures={item.month} money={paise} onEntries={entries} onExtra={item.source.status === 'active' ? () => setLoanOf(item.source.id) : undefined} /> }
       return { key: item.source.id, name, tone: 'account', body: <AccountFace account={item.source} figures={item.month} balanceOn={balanceDate(month.slice(0, 7), todayIso())} money={paise} onEntries={item.source.joint || item.month.partnerSpent > 0n ? () => setEntriesOf(item.source.id) : entries} onAdd={item.source.joint ? () => addTo(item.source.id) : undefined} /> }
     })
@@ -334,6 +336,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
     )
   }
   const jointAccount = accounts.find((account) => account.id === entriesOf)
+  const jointCard = cards.find((card) => card.id === entriesOf)
   const healthCard = cards.find((card) => card.id === healthOf)
   const extraLoan = shown?.data.loans.find((loan) => loan.id === loanOf)
   const billCard = shown?.deck.find((item) => item.kind === 'card' && item.source.id === billOf)
@@ -369,7 +372,7 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
       )}
       {uploading && shown && (
         <StatementSheet
-          cards={cards} loans={shown.data.loans} accounts={ownAccounts(accounts)} uploads={shown.data.uploads} entered={shown.data} currency={currency} money={money}
+          cards={ownAccounts(cards)} loans={shown.data.loans} accounts={ownAccounts(accounts)} uploads={shown.data.uploads} entered={shown.data} currency={currency} money={money}
           onClose={() => setUploading(false)}
           onSaved={statementSaved}
         />
@@ -431,7 +434,8 @@ export function Ledger({ planning, onPlanning, paying, onPaying, onReminders, mo
           onClose={() => setAsking(null)}
         />
       )}
-      {jointAccount && <JointEntriesSheet key={jointAccount.id} account={jointAccount} start={month} changes={loads} covered={entry !== null} money={money} onAdd={jointAccount.joint && jointAccount.enabled ? () => addTo(jointAccount.id) : undefined} onClose={() => setEntriesOf(null)} />}
+      {jointAccount && <JointEntriesSheet key={jointAccount.id} kind="account" item={jointAccount} start={month} changes={loads} covered={entry !== null} money={money} onAdd={jointAccount.joint && jointAccount.enabled ? () => addTo(jointAccount.id) : undefined} onClose={() => setEntriesOf(null)} />}
+      {jointCard && <JointEntriesSheet key={jointCard.id} kind="card" item={jointCard} start={month} changes={loads} covered={entry !== null} money={money} onAdd={jointCard.joint && jointCard.enabled ? () => addToCard(jointCard) : undefined} onClose={() => setEntriesOf(null)} />}
       {entry && shown && (
         <EntrySheet
           key={entry.key} start={entry} data={shown.data} editedLine={entry.editing ? shown.lines.find((line) => line.edit === entry.editing) : undefined}

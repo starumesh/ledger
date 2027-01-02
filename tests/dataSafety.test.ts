@@ -56,8 +56,11 @@ describe('what the sign-in screen promises', () => {
     // Joint accounts. The app can call the first ones, which check who is asking and what they share. Nobody can call the second ones directly. tests/jointAccounts.test.ts covers them all.
     const joint = ['my_accounts', 'joint_moves', 'joint_outlook', 'joint_half', 'joint_entries', 'joint_same_entry', 'invite_joint', 'cancel_joint_invite', 'answer_joint_invite', 'stop_joint', 'joint_status', 'joint_notes_seen', 'joint_totals']
     const jointHelpers = ['add_account_owner', 'account_user_moves', 'account_gaps', 'joint_tell', 'note_joint_entry', 'end_joint', 'leave_joint_accounts', 'keep_joint_account']
-    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...limits, ...people, ...helpers, ...bills, ...joint, ...jointHelpers].sort())
-    expect(await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and proname in (${[...helpers, ...bills, ...jointHelpers, 'joint_entry_state'].map((name) => `'${name}'`)}) and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
+    // Shared credit cards, in the same way. tests/sharedCards.test.ts covers them all.
+    const cards = ['my_cards', 'shared_card_dues', 'shared_card_purchases', 'shared_card_payments', 'shared_card_bills', 'shared_card_gaps', 'card_entries', 'card_same_entry', 'invite_card', 'set_card_payer', 'stop_card', 'card_totals']
+    const cardHelpers = ['add_card_owner', 'card_pieces', 'card_paid', 'card_walk', 'check_shared_card_payment', 'check_card_payer', 'end_card', 'keep_shared_card']
+    expect((await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosecdef`)).sort()).toEqual([...accounts, ...family, ...approval, ...help, ...limits, ...people, ...helpers, ...bills, ...joint, ...jointHelpers, ...cards, ...cardHelpers].sort())
+    expect(await names(`select proname as name from pg_proc where pronamespace = 'public'::regnamespace and proname in (${[...helpers, ...bills, ...jointHelpers, ...cardHelpers, 'joint_entry_state', 'card_entry_state'].map((name) => `'${name}'`)}) and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
     expect(await names(`select proname as name from pg_proc where proname = 'username_available' and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))`)).toEqual([])
   })
 

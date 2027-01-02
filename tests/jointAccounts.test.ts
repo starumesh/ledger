@@ -6,7 +6,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const [asha, ravi, stranger, newcomer] = ['1', '2', '3', '4'].map((digit) => `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`)
 const db = new PGlite()
-const FILE = 'supabase/migrations/20270122090000_joint_accounts.sql'
+/** The later one changes functions of the first, so both run again, in order. */
+const FILES = ['20270122090000_joint_accounts.sql', '20270124090000_shared_cards.sql']
 
 async function as<T = Record<string, any>>(user: string, sql: string, params: unknown[] = []): Promise<T[]> {
   await db.exec(`select set_config('request.jwt.claim.sub', '${user}', false); set role authenticated;`)
@@ -59,7 +60,7 @@ beforeAll(async () => {
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to authenticated, anon;`)
   for (const file of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
-  await db.exec(readFileSync(FILE, 'utf8'))
+  for (const file of FILES) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
 }, 60000)
 afterAll(() => db.close())
 

@@ -97,6 +97,8 @@ async function fillLedger() {
     insert into category_limits (category_id, from_month, amount) values ('${category}', '2026-11-01', 9000), ('${category}', '2027-01-01', null)`)
   // What someone who no longer shares the account had spent from it.
   await db.exec(`insert into joint_past (account_id, name, kind, amount, day) values ('${bank}', 'Ravi', 'spent', 600, '2026-12-28')`)
+  // And on a credit card that is no longer shared.
+  await db.exec(`insert into card_past (card_id, name, kind, amount, day, billed_on, due_on) values ('${card}', 'Ravi', 'bought', 400, '2026-12-28', '2027-01-05', '2027-01-25')`)
   // The rent had no tag before its repeat got one.
   if (withTags) await db.exec(`insert into tags (id, name) values ('${id('5')}', 'Child'); update expenses set tag_id = '${id('5')}' where name = 'Food'; update recurring_rules set tag_id = '${id('5')}'`)
 }
@@ -109,7 +111,7 @@ beforeAll(async () => {
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid; $$;`)
   for (const file of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // Pasted in by hand, so it can be run again.
-  for (const file of ['20270118090000_backup.sql', '20270122090000_joint_accounts.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  for (const file of ['20270118090000_backup.sql', '20270122090000_joint_accounts.sql', '20270124090000_shared_cards.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   await db.exec(`alter table account_approvals alter approved set default true;
     insert into auth.users values ('${me}', 'a@example.com', '{"username":"usera"}'), ('${fresh}', 'b@example.com', '{"username":"userb"}'), ('${busy}', 'c@example.com', '{"username":"userc"}');
     grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated; set role authenticated;`)
@@ -122,7 +124,7 @@ afterEach(() => db.exec('rollback'))
 describe('what a backup holds', () => {
   it('covers every table with a person’s own data', async () => {
     /** Who someone is, how they sign in, and what two people agreed to share. None of it is part of the ledger itself. */
-    const LEFT_OUT = ['account_admins', 'account_approvals', 'account_emails', 'account_members', 'account_tries', 'dashboard_preferences', 'family_confirms', 'family_links', 'family_payments', 'family_shares', 'help_requests', 'joint_invites', 'joint_notes', 'profiles', 'temporary_passwords']
+    const LEFT_OUT = ['account_admins', 'account_approvals', 'account_emails', 'account_members', 'account_tries', 'card_members', 'dashboard_preferences', 'family_confirms', 'family_links', 'family_payments', 'family_shares', 'help_requests', 'joint_invites', 'joint_notes', 'profiles', 'temporary_passwords']
     const tables = await one<string[]>(`select jsonb_agg(relname::text) as value from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'`)
     const covered = await one<string[]>('select jsonb_agg(source) as value from backup_sections()')
     expect([...covered!, ...LEFT_OUT].sort()).toEqual(tables!.sort())

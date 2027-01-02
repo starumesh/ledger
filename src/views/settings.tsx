@@ -9,6 +9,8 @@ import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { savedLimit } from '../domain/cardHealth'
 import { accountType } from '../domain/accounts'
 import { ownAccounts, type JointStatus } from '../domain/joint'
+import { JointCardFields, cardInviteProblem, type CardInvite } from './joint'
+import { inviteCard } from '../services/joint'
 import { savedDigits } from '../domain/lastFour'
 import { AccountEditor, DigitsInput, SHORT_DIGITS } from './accountEditor'
 import { closesIn, closingMonth, endAfter, lenderOf, readMonths, shortMonth } from '../domain/loanMonths'
@@ -152,11 +154,12 @@ export function Settings({ profile, launch, family, joint, people: toAnswer, onF
     setError(problem ?? '')
     setInfo(problem ? '' : message)
   }
-  /** Stopping Family also ends joint accounts. */
+  /** Stopping Family also ends joint accounts and shared cards. */
   const familyChanged = async () => {
     await onFamily()
     await onJoint()
     setAccounts(await api.listAccounts())
+    setCards(await api.listCards())
   }
   const invited = (account: Account) => joint?.sent.some((item) => item.account === account.id)
 
@@ -300,6 +303,9 @@ export function Settings({ profile, launch, family, joint, people: toAnswer, onF
         storesDigits={storesDigits}
         storesSource={storesSource}
         accounts={ownAccounts(accounts)}
+        allAccounts={accounts}
+        joint={joint?.cardsSent ? joint : null}
+        onJoint={onJoint}
         emis={(rules ?? []).filter(isCardEmi)}
         onEmis={async (message) => { setInfo(message); setRules(await api.listRecurring()) }}
         cards={cards}
@@ -374,11 +380,16 @@ export function Trash({ label, confirm, onAsk, onConfirm }: { label: string; con
   )
 }
 
-function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, cards, loans, people, confirm, onConfirm, onError, onInfo, onCards, onLoans, onPeople }: {
+function Directory({ money, storesDigits, storesSource, accounts, allAccounts, joint, onJoint, emis, onEmis, cards, loans, people, confirm, onConfirm, onError, onInfo, onCards, onLoans, onPeople }: {
   money: (value: string) => string
   storesDigits: boolean
   storesSource: boolean
+  /** One's own. */
   accounts: Account[]
+  allAccounts: Account[]
+  /** Null while cards cannot be shared yet. */
+  joint: JointStatus | null
+  onJoint: () => Promise<void>
   emis: CardEmi[]
   /** After a card EMI is added, changed or deleted. */
   onEmis: (message: string) => Promise<void>
@@ -401,6 +412,8 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
   const [cardDue, setCardDue] = useState('1')
   const [cardLimit, setCardLimit] = useState('')
   const [editCard, setEditCard] = useState('')
+  /** Null while the card being added or changed is not to be shared. */
+  const [cardInvite, setCardInvite] = useState<CardInvite | null>(null)
   const [personName, setPersonName] = useState('')
   const [editPerson, setEditPerson] = useState('')
   const [loanName, setLoanName] = useState('')
@@ -419,15 +432,32 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
   const lenderSource = pickedLender ?? (sources.length === 1 ? sources[0] : '')
   const source = readSource(lenderSource)
   const fail = (err: unknown) => onError(blockedDelete(err))
+  const cardChanged = async (message: string) => {
+    setEditCard('')
+    setAddingCard(false)
+    setCardInvite(null)
+    onCards(await api.listCards())
+    if (joint) await onJoint()
+    onInfo(message)
+  }
+  /** Only the one who made a shared card can change it. */
+  const changes = (card: CardRow) => editCard === card.id && (!card.joint || card.joint.mine)
   /** The limit can be left blank. It is then saved as zero, which stands for not entered. */
   const saveCard = (card?: CardRow) => {
     const creditLimit = parseNonNegativeAmount(cardLimit.replace(/[,\s]/g, ''))
     if (!creditLimit) { onError('Enter a valid credit limit, or leave it blank.'); return }
     const lastFour = storesDigits ? savedDigits(cardDigits) : undefined
     if (storesDigits && lastFour === undefined) { onError(SHORT_DIGITS); return }
+    if (cardInvite && cardInviteProblem(cardInvite)) { onError(cardInviteProblem(cardInvite)); return }
     onError('')
-    api.saveCard({ id: card?.id, name: cardName, bank: cardBank, creditLimit, billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: card?.enabled ?? true, lastFour })
-      .then(async () => { if (card) setEditCard(''); else setAddingCard(false); onCards(await api.listCards()); onInfo(card ? 'Credit card updated.' : 'Credit card added.') })
+    const saved = api.saveCard({ id: card?.id, name: cardName, bank: cardBank, creditLimit, billingDay: Number(cardBill), dueDay: Number(cardDue), enabled: card?.enabled ?? true, lastFour })
+    saved
+      .then(async (id) => {
+        let problem = ''
+        if (cardInvite) await inviteCard(id, cardInvite.username, cardInvite.payer).catch((err) => { problem = `The card is saved, but the invite was not sent. ${plainError(err)}` })
+        await cardChanged(problem ? '' : cardInvite ? 'Card saved. If this person uses Ledger, they’ll see your invite.' : card ? 'Credit card updated.' : 'Credit card added.')
+        if (problem) onError(problem)
+      })
       .catch(fail)
   }
   const saveLoan = (loan?: LoanRow) => {
@@ -475,18 +505,19 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
           <tbody>
             {cards.map((card) => (
               <tr key={card.id}>
-                <td>{editCard === card.id ? <input className="inline-input" aria-label="Card name" value={cardName} onChange={(event) => setCardName(event.target.value)} /> : card.name}</td>
-                {storesDigits && <td>{editCard === card.id ? <DigitsInput inline value={cardDigits} onChange={setCardDigits} /> : card.lastFour ?? '—'}</td>}
-                <td>{editCard === card.id ? <input className="inline-input" aria-label="Bank" value={cardBank} onChange={(event) => setCardBank(event.target.value)} /> : (card.bank === card.name ? '—' : card.bank)}</td>
-                <td>{editCard === card.id ? <input className="inline-input" aria-label="Bill day" inputMode="numeric" value={cardBill} onChange={(event) => setCardBill(event.target.value)} /> : card.billingDay}</td>
-                <td>{editCard === card.id ? <input className="inline-input" aria-label="Due day" inputMode="numeric" value={cardDue} onChange={(event) => setCardDue(event.target.value)} /> : card.dueDay}</td>
-                <td>{editCard === card.id ? <input className="inline-input" aria-label="Credit limit" inputMode="decimal" placeholder="Optional" value={cardLimit} onChange={(event) => setCardLimit(event.target.value)} /> : savedLimit(card.creditLimit) === null ? '—' : money(card.creditLimit)}</td>
+                <td>{changes(card) ? <input className="inline-input" aria-label="Card name" value={cardName} onChange={(event) => setCardName(event.target.value)} /> : <>{card.name}{card.joint ? <small className="card-shared">Shared with {card.joint.name}</small> : joint?.cardsSent?.some((item) => item.card === card.id) ? <small className="card-shared">Invite sent</small> : card.wasJoint && <small className="card-shared">Was shared, closed</small>}</>}</td>
+                {storesDigits && <td>{changes(card) ? <DigitsInput inline value={cardDigits} onChange={setCardDigits} /> : card.lastFour ?? '—'}</td>}
+                <td>{changes(card) ? <input className="inline-input" aria-label="Bank" value={cardBank} onChange={(event) => setCardBank(event.target.value)} /> : (card.bank === card.name ? '—' : card.bank)}</td>
+                <td>{changes(card) ? <input className="inline-input" aria-label="Bill day" inputMode="numeric" value={cardBill} onChange={(event) => setCardBill(event.target.value)} /> : card.billingDay}</td>
+                <td>{changes(card) ? <input className="inline-input" aria-label="Due day" inputMode="numeric" value={cardDue} onChange={(event) => setCardDue(event.target.value)} /> : card.dueDay}</td>
+                <td>{changes(card) ? <input className="inline-input" aria-label="Credit limit" inputMode="decimal" placeholder="Optional" value={cardLimit} onChange={(event) => setCardLimit(event.target.value)} /> : savedLimit(card.creditLimit) === null ? '—' : money(card.creditLimit)}</td>
                 <td>
                   <div className="row-actions">
-                    {editCard === card.id
+                    {changes(card)
                       ? <button type="button" className="edit-icon" aria-label="Save card" onClick={() => saveCard(card)}><Icon name="check" size={18} /></button>
-                      : <Pencil label="Edit card" onClick={() => { setEditCard(card.id); setCardName(card.name); setCardDigits(card.lastFour ?? ''); setCardBank(card.bank === card.name ? '' : card.bank); setCardBill(String(card.billingDay)); setCardDue(String(card.dueDay)); setCardLimit(savedLimit(card.creditLimit) === null ? '' : card.creditLimit) }} />}
-                    <Trash label="Delete card" confirm={confirm === card.id} onAsk={() => onConfirm(card.id)} onConfirm={() => api.deleteCard(card.id).then(async () => { onConfirm(''); onCards(await api.listCards()); onInfo('Credit card deleted.') }).catch(fail)} />
+                      : editCard === card.id ? <button type="button" className="edit-icon" aria-label="Close" onClick={() => setEditCard('')}><Icon name="close" size={18} /></button>
+                      : <Pencil label="Edit card" onClick={() => { setEditCard(card.id); setAddingCard(false); setCardInvite(null); setCardName(card.name); setCardDigits(card.lastFour ?? ''); setCardBank(card.bank === card.name ? '' : card.bank); setCardBill(String(card.billingDay)); setCardDue(String(card.dueDay)); setCardLimit(savedLimit(card.creditLimit) === null ? '' : card.creditLimit) }} />}
+                    {!card.joint && <Trash label="Delete card" confirm={confirm === card.id} onAsk={() => onConfirm(card.id)} onConfirm={() => api.deleteCard(card.id).then(async () => { onConfirm(''); onCards(await api.listCards()); onInfo('Credit card deleted.') }).catch(fail)} />}
                   </div>
                 </td>
               </tr>
@@ -502,15 +533,16 @@ function Directory({ money, storesDigits, storesSource, accounts, emis, onEmis, 
                 <td>
                   <div className="row-actions">
                     <button type="button" className="edit-icon" aria-label="Save card" onClick={() => saveCard()}><Icon name="check" size={18} /></button>
-                    <button type="button" className="edit-icon" aria-label="Cancel" onClick={() => setAddingCard(false)}><Icon name="close" size={18} /></button>
+                    <button type="button" className="edit-icon" aria-label="Cancel" onClick={() => { setAddingCard(false); setCardInvite(null) }}><Icon name="close" size={18} /></button>
                   </div>
                 </td>
               </tr>
             )}
-            <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setEditCard(''); setCardName(''); setCardDigits(''); setCardBank(''); setCardBill('1'); setCardDue('1'); setCardLimit('') }}><Icon name="plus" size={18} />Add credit card</button></td></tr>
+            <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setCardInvite(null); setEditCard(''); setCardName(''); setCardDigits(''); setCardBank(''); setCardBill('1'); setCardDue('1'); setCardLimit('') }}><Icon name="plus" size={18} />Add credit card</button></td></tr>
           </tbody>
         </table>
       </div>
+      {joint && (addingCard || cards.some((card) => card.id === editCard)) && <JointCardFields key={editCard} card={cards.find((card) => card.id === editCard) ?? null} accounts={allAccounts} status={joint} invite={cardInvite} onInvite={setCardInvite} onChanged={cardChanged} onError={onError} />}
       <h3>People / Vendors <span>{people.length}</span></h3>
       <div className="ledger-table">
         <table>
