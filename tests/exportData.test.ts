@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXPORT_COLUMNS, exportRange, exportRows, toCsv, type ExportSource } from '../src/domain/exportData'
+import { EXPORT_COLUMNS, INVESTMENT_COLUMNS, POT_COLUMNS, exportRange, exportRows, investmentRows, potRows, toCsv, type ExportSource } from '../src/domain/exportData'
 
 const TODAY = '2026-12-26'
 const ALL = { start: '', end: '' }
@@ -91,9 +91,35 @@ describe('export rows', () => {
 describe('export file', () => {
   it('quotes text and stops notes from running as formulas', () => {
     const [row] = exportRows(source({ expenses: [expense({ notes: '=1+1, "two"' })] }), ALL, TODAY)
-    const csv = toCsv([row])
+    const csv = toCsv([row], EXPORT_COLUMNS)
     expect(csv.startsWith(`\uFEFF${EXPORT_COLUMNS.join(',')}\r\n`)).toBe(true)
     expect(csv).toContain(`"'=1+1, ""two"""`)
     expect(csv).toContain(',32000.00,')
+  })
+})
+
+describe('investments and savings pots', () => {
+  const investment = { id: 'fund', kind: 'other' as const, section: 'Gold', name: '=Coins', institution: 'Locker', invested: '1000.00', currentValue: '1200.00', valuedOn: '2026-12-01', valuedAt: '', units: '12.5', annualRate: '', monthlyAmount: '', startedOn: '', maturesOn: '', maturityAmount: '', notes: '', enabled: true }
+  const holdings = [
+    { investment, figures: { invested: 150000n, value: 170000n, valued: true, since: 50000n } },
+    { investment: { ...investment, id: 'old', name: 'Old', currentValue: null, enabled: false }, figures: { invested: 90000n, value: 90000n, valued: false, since: 0n } },
+  ]
+  const book = {
+    pots: [{ id: 'trip', name: 'Trip', icon: 'plane' as const, target: '5000.00', targetDate: '2027-03-31', status: 'saving' as const, keepSaving: false, createdOn: '2026-10-01', endedOn: '' }],
+    moves: [{ id: 'm', potId: 'trip', kind: 'in' as const, accountId: 'bank', amount: '800.00', otherPotId: null, investmentName: '', on: '2026-11-01' }],
+    links: new Map([['fund', 'trip'], ['old', 'trip']]),
+  }
+
+  it('lists what each investment stands at today', () => {
+    const rows = investmentRows(holdings, book)
+    expect(rows[0]).toMatchObject({ Kind: 'Gold', Status: 'open', Invested: '1500.00', 'Current value': '1700.00', 'Gain or loss': '200.00', 'Savings pot': 'Trip' })
+    expect(rows[1]).toMatchObject({ Status: 'closed', Invested: '900.00', 'Current value': '', 'Gain or loss': '' })
+    expect(toCsv(rows, INVESTMENT_COLUMNS).split('\r\n')[1]).toMatch(/^'=Coins,Gold,Locker,open,1500\.00/)
+  })
+
+  it('lists what each pot holds, without closed investments', () => {
+    const rows = potRows(book, holdings, [{ id: 'bank', name: 'Bank' }])
+    expect(rows[0]).toMatchObject({ Saved: '2500.00', 'Left to save': '2500.00', 'Set aside in accounts': 'Bank 800.00', Investments: '=Coins 1700.00' })
+    expect(toCsv([], POT_COLUMNS)).toContain('Left to save')
   })
 })

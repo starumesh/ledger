@@ -139,7 +139,7 @@ A pot tracks progress towards a goal by tagging money and investments the person
 
 ## Coming up
 
-`planned_expenses` is a plain list of expenses the person expects later. A row needs only a note and a month. The day, category and amount can be empty. It is never an entry, so no report, balance or export reads it. Family shows the ones that are shared. `src/domain/comingUp.ts` has the rules:
+`planned_expenses` is a plain list of expenses the person expects later. A row needs only a note and a month. The day, category and amount can be empty. It is never an entry, so no report, balance or spreadsheet export reads it. Family shows the ones that are shared. `src/domain/comingUp.ts` has the rules:
 
 - A row shows under To confirm from its day, or from the 1st when only the month is known. It leaves when its month ends, and never sooner than 7 days after its date. `put_off` keeps it out of To confirm.
 - `add_planned_expense(p_plan, p_id, p_entry, p_paid_on, p_account_id)` saves the expense with `save_expense` and deletes the row in one step. Trying again with the same `p_id` adds nothing, and a second device is refused.
@@ -216,6 +216,19 @@ By account, card, person and loan, `item_insights` gives every entry of the rang
 - `financial_accounts.kind` is `bank` (shown as Savings), `overdraft`, `pocket`, `wallet`, `cash` or `upi`. `upi` is only kept for accounts that already have it.
 - An overdraft can have a negative `opening_balance`. `overdraft_limit` is only shown. It never counts as money.
 - `account_transfers` holds money moved between two accounts of one person. It changes what each account holds, and is neither spending nor income. `cash_position_base`, `account_statement_gaps`, `account_activity` and `family_account_balance` all count it, as `accountMovements` does in the app.
+
+## Backups
+
+Settings can download everything in a ledger as one JSON file (`ledger_backup`) and add such a file to a ledger (`import_backup`). Both need `20270118090000_backup.sql`, and are not offered until it has run. The CSV downloads beside them are for spreadsheets and cannot be imported.
+
+- `backup_sections()` lists the tables, in the order they are put back. **A new table with a person's own data has to be added there.** `tests/backup.test.ts` fails until it is listed or left out on purpose. New columns need nothing. A table that a later file adds can be listed already: it is left out until it is there, as `category_limits` and `tags` are.
+- Importing only adds. A row that is there already is never changed, and what belongs to it, such as the payments of an expense, is not added either.
+- A file from the same ledger matches by id, so what was deleted since comes back. A file from another ledger gets ids made from its own and the person's, so importing it twice adds nothing the second time. Only categories, tags and people are matched by name.
+- A category that has been merged here since counts as the one it was merged into. Limits are only added to a category that has none here.
+- An entry is skipped when one just like it was typed in again after the original was deleted. So is an entry to confirm whose recurring entry is still there, because that adds its own.
+- `p_save` false does the whole import and takes it back, which is what the preview shows. Any failure adds nothing.
+- Triggers that date or work out something when a row is added have a `when` that skips them while `ledger.importing` is on.
+- Left out: Family and what is shared with it, sign-in details, the contact email, the profile, and which parts of the screens show.
 
 ## Row level security
 

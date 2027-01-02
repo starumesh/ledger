@@ -44,7 +44,7 @@ Restart `npm run dev` after changing env vars.
 
 ## 4. Migrations
 
-`Deploy to GitHub Pages` brings the database and the functions up to date before each publish, once it has an access token. For a project with real data, first check that there is a recent backup under Database → Backups, or export the entries from Settings in the app.
+`Deploy to GitHub Pages` brings the database and the functions up to date before each publish, once it has an access token. For a project with real data, first check that there is a recent backup under Database → Backups, or use Download backup in Settings in the app, under Export data. That covers only your own ledger.
 
 1. In Supabase, open [Access tokens](https://supabase.com/dashboard/account/tokens) and generate a new one. Limit it to this project, and give it **Database** (read and write), **Edge Functions** (read and write) and **Project settings** (read only).
 2. In GitHub, open Settings → Secrets and variables → Actions, and add it as a repository secret named `SUPABASE_ACCESS_TOKEN`.
