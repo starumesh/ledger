@@ -11,7 +11,7 @@ The browser is a Vite + React + TypeScript client. PostgreSQL functions in Supab
 | Ledger | One month at a time: projected closing, a stack of credit cards, loans and accounts, what needs confirming, and every entry. Entries are added with +, and statements are read from a PDF or typed in. |
 | Investments | What is held and what it is worth, net worth over time, savings pots for goals, and a guide to common ways to save. |
 | Insights | Income, expenses and invested money for a month, quarter, year or a range of dates, together or by account, card, person and loan. |
-| Settings | Accounts, credit cards, people, loans, categories, recurring entries, sharing with Family, what each screen shows, export and import. |
+| Settings | Accounts, credit cards, people, loans, categories, recurring entries, sharing with Family, what each screen shows, downloads for a spreadsheet, and a full backup that can be imported again. |
 | People | Only for whoever runs the ledger: approving accounts and helping people who cannot sign in. |
 
 The bell lists card bills and EMIs that are due. The icon of Ledger in the top bar opens **Coming up**, a list of expenses expected later. With Family, two people see one shared ledger, with a color for who entered each entry. Each shares everything or only some accounts, cards, loans and savings pots, and can mark any entry as private. Either can pay or confirm what the other has waiting, from their own accounts and cards only. Each person can switch back to their own ledger.
@@ -102,6 +102,7 @@ Add the deployed Pages URL to the Supabase Auth site's URL and redirect allow li
 - `src/components` parts that several screens use
 - `supabase/migrations` schema, functions, and RLS
 - `supabase/functions/username-signup` and `username-login` server-side username accounts
+- `mobile` the Android app, which shows the live site. See [mobile/README.md](mobile/README.md)
 - `scripts` what the publish workflow runs to update the database
 - `docs` setup, schema, and security notes
 

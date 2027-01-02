@@ -137,7 +137,10 @@ describe('recording them', () => {
     const { payment } = await extra(id, '20000', 'months')
     await db.exec(`select change_loan('${id}', 'Car', 'Bank', 6000, 0, null, '${today}')`)
     await takeBack(payment)
-    expect((await rows(id)).map((row) => row.emi)).toEqual(Array(10).fill('6000.00'))
+    // An EMI that was due before today keeps its amount, and the last one is what is left.
+    const all = await rows(id)
+    expect(all.filter((row) => row.due >= today).slice(0, -1).every((row) => row.emi === '6000.00')).toBe(true)
+    expect(all.reduce((sum, row) => sum + Number(row.emi), 0)).toBe(60000)
   })
 
   it('closes a loan, and opens it again as it was', async () => {

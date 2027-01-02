@@ -86,6 +86,15 @@ export function stillToPay(line: Line): number {
   return Math.max(0, Number(line.amount) - paid)
 }
 
+/** The same in paise. */
+export const leftOn = (line: Line): bigint => parsePaise(stillToPay(line).toFixed(2))
+
+/** True for one's own bill that money can be put towards. Card bills and EMIs have their own forms. */
+export const canPayPart = (line: Line): boolean => line.edit?.table === 'expense' && line.draft.paymentMethod !== 'credit_card' && stillToPay(line) > 0
+
+/** What is left on something part paid, or an empty text. */
+export const leftAfterPart = (line: Line): string => stillToPay(line) > 0 && stillToPay(line) < Number(line.amount) ? stillToPay(line).toFixed(2) : ''
+
 export function pendingDues(lines: Line[]): number {
   return lines.reduce((sum, line) => sum + stillToPay(line), 0)
 }
@@ -240,6 +249,7 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       person: '',
       who: called(loans, emi.loanId) || emi.loanName,
       amount: emi.emiAmount,
+      settled: emi.amountPaid,
       bill: '',
       due: emi.dueDate,
       doneOn: emi.status === 'paid' ? emi.paymentDate ?? undefined : undefined,
