@@ -40,7 +40,7 @@ export type InFamily = { tone: Tone; by: string; theirs: boolean; place: string 
  * Recurring entries that added themselves and wait for the person to say that they went through, and expenses from
  * Coming up whose time has come. Those are not entries until the person adds them.
  */
-export function ConfirmList({ entries, plans, expenses, planActions, accounts, cards, investments, busy, money, family, privacy, onConfirm, onOther, onEdit, onSkip }: {
+export function ConfirmList({ entries, plans, expenses, planActions, accounts, cards, investments, busy, money, family, privacy, onConfirm, onOther, onPart, onEdit, onSkip }: {
   entries: WaitingEntry[]
   plans: Planned[]
   /** The entries to look for the same expense in. */
@@ -57,6 +57,8 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
   onConfirm: (entry: WaitingEntry) => void
   /** Confirms it from another account or card. Leave out where onConfirm asks for that. */
   onOther?: (entry: WaitingEntry) => void
+  /** Asks how much of it was paid. */
+  onPart: (entry: WaitingEntry) => void
   onEdit: (entry: WaitingEntry) => void
   onSkip: (entry: WaitingEntry) => void
 }) {
@@ -123,6 +125,7 @@ export function ConfirmList({ entries, plans, expenses, planActions, accounts, c
               <b className={entry.table === 'income' ? 'amount-pos' : ''}>{entry.table === 'income' ? '+' : ''}{money(entry.amount)}</b>
               {openRow === entry.id && <div className="to-do-more">
                 {onOther && <button type="button" className="text-btn" aria-label={`Confirm ${name} from another account`} disabled={busy} onClick={() => onOther(entry)}>{entry.table === 'income' ? 'Other account' : 'Paid another way'}</button>}
+                {entry.table === 'expense' && !entry.cardId && <button type="button" className="text-btn" aria-label={`Pay part: ${name}`} disabled={busy} onClick={() => onPart(entry)}>Pay part</button>}
                 {!entry.twin && skip('Skip')}
                 <button type="button" className="text-btn" aria-label={`Edit ${name}`} disabled={busy} onClick={() => onEdit(entry)}>Edit</button>
               </div>}

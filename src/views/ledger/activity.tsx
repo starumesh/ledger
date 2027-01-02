@@ -3,7 +3,7 @@ import { KindIcon } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { dueHint, formatDate, monthLabel, todayIso } from '../../lib/format'
 import { PrivateButton, privateKey, type Privacy } from './privacy'
-import { lineDate, deleteNote, stillToPay, type Line } from './lines'
+import { canPayPart, leftAfterPart, lineDate, deleteNote, stillToPay, type Line } from './lines'
 
 const TABLE_COLUMNS = [
   { id: 'type', label: 'Type' },
@@ -90,12 +90,13 @@ export function statusStep(line: Line): StatusStep | null {
   return null
 }
 
-function LineStatus({ line, busy, onChange, onStep }: { line: Line; busy: boolean; onChange: (line: Line, status: 'expected' | 'received' | 'delayed') => void; onStep: (line: Line) => void }) {
+function LineStatus({ line, busy, onChange, onStep, onPart }: { line: Line; busy: boolean; onPart: (line: Line) => void; onChange: (line: Line, status: 'expected' | 'received' | 'delayed') => void; onStep: (line: Line) => void }) {
   const step = statusStep(line)
   return (
     <span className="status-cell">
       <StatusValue line={line} busy={busy} onChange={onChange} />
       {step && <button type="button" className={`edit-icon status-step${step.forward ? '' : ' is-back'}`} aria-label={`${step.label}: ${line.description || line.type}`} title={step.label} disabled={busy} onClick={() => onStep(line)}><Icon name={step.forward ? 'arrow' : 'undo'} size={17} /></button>}
+      {canPayPart(line) && <button type="button" className="edit-icon status-step" aria-label={`Pay part: ${line.description || line.type}`} title="Pay part" disabled={busy} onClick={() => onPart(line)}><Icon name="part" size={17} /></button>}
     </span>
   )
 }
@@ -138,7 +139,7 @@ function ColumnGear({ open, columns, onToggle, onColumn }: { open: boolean; colu
 }
 
 /** The month's entries, with their filter, search and columns. */
-export function Activity({ privacy, lines, month, filter, search, deleting, statusBusy, money, onFilter, onSearch, onIncomeStatus, onStep, onEdit, onDelete, onHealth, onTakeBack }: {
+export function Activity({ privacy, lines, month, filter, search, deleting, statusBusy, money, onFilter, onSearch, onIncomeStatus, onStep, onPart, onEdit, onDelete, onHealth, onTakeBack }: {
   lines: Line[]
   month: string
   filter: Filter
@@ -152,6 +153,8 @@ export function Activity({ privacy, lines, month, filter, search, deleting, stat
   onSearch: (search: string) => void
   onIncomeStatus: (line: Line, status: 'expected' | 'received' | 'delayed') => void
   onStep: (line: Line) => void
+  /** Asks how much of a bill was paid. */
+  onPart: (line: Line) => void
   onEdit: (line: Line) => void
   onDelete: (line: Line) => Promise<void>
   /** Only in Family. */
@@ -184,7 +187,8 @@ export function Activity({ privacy, lines, month, filter, search, deleting, stat
   const query = search.trim().toLowerCase()
   const activeFilter = FILTERS.find((item) => item.id === filter) ?? FILTERS[0]
   const shown = lines.filter((line) => activeFilter.test(line) && (!query || [line.type, line.by ?? '', line.description, line.person, line.who, line.amount, ...(line.figures ?? []).map((figure) => figure.amount)].some((text) => text.toLowerCase().includes(query))))
-  const described = (line: Line) => [line.description, ...(line.figures ?? []).map((figure) => `${figure.label} ${money(figure.amount)}`)].filter(Boolean).join(' · ')
+  const left = (line: Line) => leftAfterPart(line) && `${money(leftAfterPart(line))} left to pay`
+  const described = (line: Line) => [line.description, left(line), ...(line.figures ?? []).map((figure) => `${figure.label} ${money(figure.amount)}`)].filter(Boolean).join(' · ')
   const signed = (line: Line) => `${line.positive ? '+' : ''}${money(line.amount)}`
   const tools = (line: Line) => {
     const card = line.billCard
@@ -227,7 +231,7 @@ export function Activity({ privacy, lines, month, filter, search, deleting, stat
                     amount: signed(line),
                     bill: line.bill ? formatDate(line.bill) : '—',
                     due: date ? <span className={late ? 'is-late' : ''} title={late ? dueHint(line.due) : date.means}>{formatDate(date.on)}</span> : '—',
-                    status: <LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} />,
+                    status: <LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} onPart={onPart} />,
                   }
                   return <tr key={line.key} className={line.tone && `tone-${line.tone}`}>
                     {shared && <td className="col-by"><EnteredBy line={line} /></td>}
@@ -243,10 +247,10 @@ export function Activity({ privacy, lines, month, filter, search, deleting, stat
               <KindIcon type={line.type} />
               <div className="mobile-main">
                 <strong>{line.figures ? line.type : line.description || line.type} <EnteredBy line={line} /></strong>
-                <span>{[line.figures ? '' : line.description ? line.type : '', line.who, line.person, line.figures ? described(line) : ''].filter(Boolean).join(' · ')}</span>
+                <span>{[line.figures ? '' : line.description ? line.type : '', line.who, line.person, line.figures ? described(line) : left(line)].filter(Boolean).join(' · ')}</span>
               </div>
               <b className={line.positive ? 'amount-pos' : ''}>{signed(line)}</b>
-              <div className="mobile-foot"><LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} />{lineDate(line) && <span>{lineDate(line)!.means} {formatDate(lineDate(line)!.on)}</span>}{tools(line)}</div>
+              <div className="mobile-foot"><LineStatus line={line} busy={statusBusy} onChange={onIncomeStatus} onStep={onStep} onPart={onPart} />{lineDate(line) && <span>{lineDate(line)!.means} {formatDate(lineDate(line)!.on)}</span>}{tools(line)}</div>
             </li>)}
           </ul>
         </>

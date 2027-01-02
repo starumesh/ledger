@@ -154,6 +154,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           if (tags && draft.tag?.trim() && canHaveTag(draft.type, draft.flow) && tagProblem(draft.tag)) errors.push(tagProblem(draft.tag))
           if (plan && !draft.date) errors.push('Choose the date.')
           if (draft.status === 'paid' && fields.includes('actualDate') && draft.actualDate > todayIso()) errors.push('The paid date cannot be in the future.')
+          if (editing?.table === 'expense' && start.draft.status !== 'paid' && Number(draft.amount) < Number(editing.amountPaid)) errors.push(`You have already paid ${money(editing.amountPaid)} of this, so the amount cannot be less.`)
           const repeats = repeat && repeatable
           if (repeats && repeatUntil && repeatUntil < (draft.dueDate || draft.date)) errors.push('Choose an end date after the date of this entry.')
           setFormErrors(errors)
