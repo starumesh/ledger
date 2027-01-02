@@ -21,6 +21,7 @@ import { BrandMark } from './components/ui'
 import { Icon, type IconName } from './components/icons'
 import { currentMonthStart, formatMoney } from './lib/format'
 import type { Closing } from './domain/closing'
+import { limitState, type LimitStatus } from './domain/categories'
 import { launchPeriod, type LaunchScreen } from './domain/launch'
 import { sessionAllowsApp } from './domain/authRules'
 import { isSupabaseConfigured } from './services/supabaseClient'
@@ -90,6 +91,9 @@ function SignedApp() {
   const [netWorth, setNetWorth] = useState<Closing>('launch')
   const [month, setMonth] = useState(currentMonthStart())
   const [reminders, setReminders] = useState<Reminders | null>(null)
+  /** The categories that are close to this month's limit or over it. */
+  const [limits, setLimits] = useState<LimitStatus[]>([])
+  const [openCategory, setOpenCategory] = useState<string | null>(null)
   /** The reminder whose payment is being recorded. The Ledger has the forms for it. */
   const [paying, setPaying] = useState<Reminder | null>(null)
   /** Whether Coming up can be stored yet. Its button is left out until then. */
@@ -133,6 +137,8 @@ function SignedApp() {
       setNetWorth('launch')
       setProfile(null)
       setReminders(null)
+      setLimits([])
+      setOpenCategory(null)
       setPaying(null)
       setCanPlan(false)
       setPlanning(false)
@@ -188,6 +194,15 @@ function SignedApp() {
     return () => { active = false }
   }
   useEffect(checkReminders, [profile?.id, view])
+
+  const checkLimits = () => {
+    if (!profile) return
+    let active = true
+    api.limitStatus(currentMonthStart()).then((next) => active && setLimits(next.filter((item) => limitState(item.spent, item.limit) !== 'ok'))).catch((error) => console.error('Loading the limits failed', error))
+    return () => { active = false }
+  }
+  // Reminders are looked up again after each change in the Ledger, which can also have brought a category over its limit.
+  useEffect(checkLimits, [profile?.id, reminders])
   useNewDay(checkReminders)
 
   useEffect(() => {
@@ -289,7 +304,7 @@ function SignedApp() {
             })}
           </nav>
           <div className="topbar-tools">
-            <ReminderBell reminders={reminders} invites={family?.partner ? [] : family?.received ?? []} onAnswered={answered} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
+            <ReminderBell reminders={reminders} limits={limits} onLimit={(id) => { setShown('mine'); setOpenCategory(id); go('insights') }} invites={family?.partner ? [] : family?.received ?? []} onAnswered={answered} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
             <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
             {family?.partner && view !== 'settings' && view !== 'people' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => changeScreen(() => setShown(on ? 'family' : 'mine'), on)} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
@@ -306,7 +321,7 @@ function SignedApp() {
         </> : <>
           {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} name={name} partner={family?.partner?.name} currency={profile.preferredCurrency} money={money} />}
           {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
-          {view === 'insights' && <Analytics name={name} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
+          {view === 'insights' && <Analytics name={name} category={openCategory} onCategory={() => setOpenCategory(null)} onLimits={() => void checkLimits()} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         </>}
         {/* The key starts it afresh for another person, so that nobody sees what was read for someone else. */}
         {view === 'settings' && <Settings key={profile.id} profile={profile} launch={launch} family={family} people={people} onDeleted={() => { setDeleted(true); void api.forgetSession() }} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}

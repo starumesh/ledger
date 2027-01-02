@@ -10,8 +10,8 @@ import type { Account, CardRow, LoanRow, ReceivableRow } from '../../services/re
 import { holdingsFor, holdingDay, alreadyIncluded } from './holdings'
 import type { EditTarget } from './lines'
 
-export const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'category', 'paymentMethod', 'tenure', 'rate', 'loanType'])
-export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
+export const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'paymentMethod', 'tenure', 'rate', 'loanType'])
+export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'category', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
 
 export function KindField({ value, flow, options, onChange }: { value: string; flow: Flow; options: EntryOption[]; onChange: (type: string, flow?: Flow) => void }) {
   const [openList, setOpenList] = useState(false)
@@ -169,7 +169,7 @@ function CardField({ draft, cards, onChange }: {
   )
 }
 
-export function DraftField({ field, draft, cards, loans, people, peopleNames, accounts, investments, currency, editing, onChange }: {
+export function DraftField({ field, draft, cards, loans, people, peopleNames, accounts, investments, categories, usualFor, currency, editing, onChange }: {
   field: FieldKey
   draft: EntryDraft
   cards: CardRow[]
@@ -178,6 +178,10 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   peopleNames: string[]
   accounts: Account[]
   investments: Investment[]
+  /** The names a card purchase can be sorted under. */
+  categories: string[]
+  /** The person or vendor that the category was filled in for, if it was. */
+  usualFor: string
   currency: string
   editing: EditTarget | null
   onChange: (next: EntryDraft) => void
@@ -228,7 +232,16 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   if (field === 'bank') return <Field label="Bank"><input value={draft.bank} onChange={(event) => set({ bank: event.target.value })} /></Field>
   if (field === 'notes') return <Field label="What’s this for? (optional)"><input value={draft.notes} onChange={(event) => set({ notes: event.target.value })} /></Field>
   if (field === 'statementRef') return <Field label="Statement reference"><input value={draft.statementRef} onChange={(event) => set({ statementRef: event.target.value })} /></Field>
-  if (field === 'category') return <Field label="Category"><input value={draft.category} onChange={(event) => set({ category: event.target.value })} /></Field>
+  if (field === 'category') return (
+    <Field label="Category (optional)">
+      <select value={draft.category} onChange={(event) => set({ category: event.target.value })}>
+        <option value="">No category</option>
+        {draft.category && !categories.includes(draft.category) && <option value={draft.category}>{draft.category}</option>}
+        {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>
+      {usualFor && <p className="hint">Filled in because you last chose it for {usualFor}.</p>}
+    </Field>
+  )
   if (field === 'paymentMethod') return <Field label="Payment method"><input value={draft.paymentMethod} onChange={(event) => set({ paymentMethod: event.target.value })} /></Field>
   if (field === 'account' || field === 'toAccount') return (
     <Field label={field === 'toAccount' ? 'To' : canonicalType(draft.type) === 'Transfer' && !draft.flow ? 'From' : 'Account'}>

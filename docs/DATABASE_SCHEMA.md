@@ -7,7 +7,8 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | Table | Purpose |
 |---|---|
 | `profiles` | Username, email copy, display name, currency (INR), timezone (`Asia/Kolkata`). No password column. |
-| `categories` | Income and expense categories. System rows can be disabled, not deleted. |
+| `categories` | Income and expense categories. System rows can be disabled, not deleted. `merged_into` is set on one that was merged into another, and on the earlier name of a renamed one. Entries saved under it go to the category it points to. |
+| `category_limits` | The monthly limit of a category from a month on, until a later row. A null amount means none. Never shared with Family. |
 | `financial_accounts` | Savings, overdraft, pocket, wallet, cash and older UPI accounts, with an opening balance on an opening date. |
 | `account_transfers` | Money moved between two accounts of one person. |
 | `month_opening_balances` | An opening balance typed in for a month, used in place of the one worked out. |
@@ -189,6 +190,11 @@ Each screen makes one request for its entries, from `src/services/screens.ts`. T
 | `investment_activity(p_paid_in, p_returns)` | Investments |
 | `insights_activity(p_start, p_end, p_paid_in)` | Insights breakdowns |
 | `item_insights(p_start, p_end, p_today, p_paid_in)` | Insights by account, card, person and loan |
+| `category_spending(p_start, p_end, p_paid_in)` | Every expense that counts as spending, and what statements show beyond the entries |
+| `category_limit_status(p_month, p_paid_in, p_without)` | The categories with a limit in a month, and what was spent in each |
+| `person_categories(p_paid_in)` | The category last used with each person or vendor |
+| `set_entry_category(p_ids, p_category)` | Sorts entries into a category, and their repeats that had none |
+| `rename_category(p_id, p_name)`, `merge_category(p_from, p_into)` | Rename a category, or move all of one into another |
 
 - Card purchases come one by one for the bills that touch the month, and as one total for each other bill. Account movements come as one total for each account and month. The same code in `src/domain` then works out balances, bills and card health from them.
 - `tests/screens.test.ts` loads every screen this way and by reading every entry, from the same random entries, and compares what they show. A change to one side has to be made on the other.
@@ -214,6 +220,14 @@ By account, card, person and loan, `item_insights` gives every entry of the rang
 - Money moved between two picked accounts is neither in nor out.
 - What was spent with a person is an expense on its own date, paid or not. Money lent to them is separate.
 - Until `20270114090000_item_insights.sql` has run, these four pages say that they are not available yet.
+
+By category, `category_expenses` decides what counts as spending, for the page and the limits alike:
+
+- An expense counts whole on its own date, paid or not, and a card purchase on the day it was bought. So a total can differ from cash expenses paid under Overall, which go by the day of the payment.
+- Card bill payments, EMIs, investments, transfers, money lent and repeats still to be confirmed do not count.
+- What a statement shows beyond the entries has no category. It is shown apart, outside the total.
+- A limit is for one calendar month. It warns from 80% and never stops an entry.
+- Until `20270120090000_category_spending.sql` has run, the page says that it is not available yet, and no category can be renamed or merged.
 
 ## Accounts and transfers
 

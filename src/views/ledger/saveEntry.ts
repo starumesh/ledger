@@ -100,7 +100,8 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
       planId: plan?.id,
       planIsTheirs: plan?.theirs,
       name: name || card.name,
-      categoryId: null,
+      // Its name says only that it is a card purchase, so without a category it stays unsorted.
+      categoryId: await categoryId(draft.category, 'expense', categories),
       accountId: null,
       cardId: card.id,
       personName: draft.person || null,

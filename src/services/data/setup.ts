@@ -6,6 +6,9 @@ import { getProfile } from './account'
 
 export type Category = { id: string; name: string; kind: 'income' | 'expense'; enabled: boolean; isSystem: boolean }
 
+/** `mergedInto` is the category it was merged into, or null. It is missing while categories cannot be merged yet. */
+export type CategorySetting = Category & { mergedInto?: string | null }
+
 export type Account = {
   id: string
   name: string
@@ -46,6 +49,15 @@ export async function listCategories(): Promise<Category[]> {
   const { data, error } = await db().from('categories').select('id, name, kind, enabled, is_system').order('kind').order('name')
   if (error) throw mapSupabaseError(error)
   return (data ?? []).map(toCategory)
+}
+
+/** The categories for Settings, which also has to know the merged ones. */
+export async function listCategorySettings(): Promise<CategorySetting[]> {
+  await settingsSaves
+  // Every column, because the one for merged categories is missing until its migration has been applied.
+  const { data, error } = await db().from('categories').select('*').order('kind').order('name')
+  if (error) throw mapSupabaseError(error)
+  return (data ?? []).map((row) => ({ ...toCategory(row), mergedInto: row.merged_into }))
 }
 
 export function saveCategory(input: { id?: string; name: string; kind: 'income' | 'expense'; enabled: boolean }): Promise<void> {
