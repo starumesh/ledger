@@ -25,7 +25,9 @@ Someone who cannot sign in asks for help, and whoever runs the ledger emails the
 
 Sessions are persisted by the Supabase client and restored with `getSession`. App sections render only when a session has a user id. Sign-out calls `signOut`.
 
-The unique index on `lower(username)` still rejects a second profile with the same name.
+The unique index on `lower(username)` still rejects a second profile with the same name, also when two people sign up at the same moment.
+
+A username cannot be changed after sign-up. Settings only shows it, and the trigger `profiles_keep_username` refuses a change from `authenticated`. Whoever runs the ledger can correct one in the SQL editor.
 
 ## Authorization
 

@@ -6,7 +6,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 
 | Table | Purpose |
 |---|---|
-| `profiles` | Username, email copy, display name, currency (INR), timezone (`Asia/Kolkata`). No password column. |
+| `profiles` | Username (one account each, fixed after sign-up), email copy, display name, currency (INR), timezone (`Asia/Kolkata`). No password column. |
 | `categories` | Income and expense categories. System rows can be disabled, not deleted. `merged_into` is set on one that was merged into another, and on the earlier name of a renamed one. Entries saved under it go to the category it points to. |
 | `category_limits` | The monthly limit of a category from a month on, until a later row. A null amount means none. Never shared with Family. |
 | `tags` | Who expenses were for, such as Child. `expenses.tag_id` and `recurring_rules.tag_id` point to it. Deleting one clears both. Never shared with Family. |
