@@ -20,29 +20,30 @@ as $fn$
   select s.* from (values
     (1, 'categories', 'categories', null, null, null::text[]),
     (2, 'people', 'people', null, null, null),
-    (3, 'accounts', 'financial_accounts', null, null, null),
-    (4, 'cards', 'credit_cards', null, null, null),
-    (5, 'pots', 'savings_pots', null, null, null),
-    (6, 'investments', 'investments', null, null, null),
-    (7, 'investment_values', 'investment_values', 'investments', 'investment_id', null),
-    (8, 'pot_history', 'pot_moves', 'pots', 'pot_id', null),
-    (9, 'recurring', 'recurring_rules', null, null, null),
-    (10, 'expenses', 'expenses', null, null, array['name', 'amount', 'billing_date', 'purchase_date', 'payment_method', 'account_id', 'card_id', 'person_name']),
-    (11, 'expense_payments', 'expense_payments', 'expenses', 'expense_id', null),
-    (12, 'income', 'income_entries', null, null, array['source', 'expected_amount', 'expected_date', 'account_id']),
-    (13, 'loans', 'loans', null, null, null),
-    (14, 'loan_emis', 'loan_installments', 'loans', 'loan_id', null),
-    (15, 'loan_payments', 'loan_installment_payments', 'loans', 'loan_id', null),
-    (16, 'card_payments', 'card_statements', null, null, array['card_id', 'statement_date', 'due_date', 'total_due']),
-    (17, 'card_payment_parts', 'card_statement_payments', 'card_payments', 'statement_id', null),
-    (18, 'money_lent', 'receivables', null, null, array['person_name', 'amount_lent', 'date_lent', 'account_id']),
-    (19, 'repayments', 'receivable_repayments', 'money_lent', 'receivable_id', null),
-    (20, 'transfers', 'account_transfers', null, null, array['from_account_id', 'to_account_id', 'amount', 'moved_on']),
+    (3, 'tags', 'tags', null, null, null),
+    (4, 'accounts', 'financial_accounts', null, null, null),
+    (5, 'cards', 'credit_cards', null, null, null),
+    (6, 'pots', 'savings_pots', null, null, null),
+    (7, 'investments', 'investments', null, null, null),
+    (8, 'investment_values', 'investment_values', 'investments', 'investment_id', null),
+    (9, 'pot_history', 'pot_moves', 'pots', 'pot_id', null),
+    (10, 'recurring', 'recurring_rules', null, null, null),
+    (11, 'expenses', 'expenses', null, null, array['name', 'amount', 'billing_date', 'purchase_date', 'payment_method', 'account_id', 'card_id', 'person_name']),
+    (12, 'expense_payments', 'expense_payments', 'expenses', 'expense_id', null),
+    (13, 'income', 'income_entries', null, null, array['source', 'expected_amount', 'expected_date', 'account_id']),
+    (14, 'loans', 'loans', null, null, null),
+    (15, 'loan_emis', 'loan_installments', 'loans', 'loan_id', null),
+    (16, 'loan_payments', 'loan_installment_payments', 'loans', 'loan_id', null),
+    (17, 'card_payments', 'card_statements', null, null, array['card_id', 'statement_date', 'due_date', 'total_due']),
+    (18, 'card_payment_parts', 'card_statement_payments', 'card_payments', 'statement_id', null),
+    (19, 'money_lent', 'receivables', null, null, array['person_name', 'amount_lent', 'date_lent', 'account_id']),
+    (20, 'repayments', 'receivable_repayments', 'money_lent', 'receivable_id', null),
+    (21, 'transfers', 'account_transfers', null, null, array['from_account_id', 'to_account_id', 'amount', 'moved_on']),
     -- After the expenses, so that a bill keeps its amount when its purchases are added back.
-    (21, 'statements', 'statement_uploads', null, null, null),
-    (22, 'coming_up', 'planned_expenses', null, null, array['note', 'month', 'amount']),
-    (23, 'opening_balances', 'month_opening_balances', null, null, null),
-    (24, 'category_limits', 'category_limits', null, null, null)
+    (22, 'statements', 'statement_uploads', null, null, null),
+    (23, 'coming_up', 'planned_expenses', null, null, array['note', 'month', 'amount']),
+    (24, 'opening_balances', 'month_opening_balances', null, null, null),
+    (25, 'category_limits', 'category_limits', null, null, null)
   ) as s (place, section, source, parent, parent_column, same)
   where to_regclass('public.' || s.source) is not null
 $fn$;
@@ -104,9 +105,10 @@ declare
   v_columns text[];
   v_ids text[];
   v_has_id boolean;
-  -- Categories in the file that go by another id here, because this ledger already has one of that name or has merged it.
-  v_categories jsonb := '{}';
-  -- Those of them that are merged into another one here.
+  -- Categories and tags in the file that go by another id here, because this ledger already has one of that name or has
+  -- merged that category.
+  v_here jsonb := '{}';
+  -- The categories of them that are merged into another one here.
   v_merged jsonb := '{}';
   -- What was added so far, by section: an object with the new ids as its keys.
   v_new jsonb := '{}';
@@ -159,7 +161,7 @@ begin
       if v_section.section = 'categories' then
         -- merged_into is read this way because a later file adds it.
         select coalesce(jsonb_object_agg(f.r ->> 'id', coalesce(c.merged_into, c.id::text)), '{}'), coalesce(jsonb_object_agg(f.r ->> 'id', true) filter (where c.merged_into is not null), '{}')
-          into v_categories, v_merged
+          into v_here, v_merged
         from jsonb_array_elements(v_rows) as f (r)
         cross join lateral (
           select c.id, to_jsonb(c) ->> 'merged_into' as merged_into, v_own and c.id::text = f.r ->> 'id' as is_it
@@ -168,7 +170,12 @@ begin
           order by v_own and c.id::text = f.r ->> 'id' desc, c.name = f.r ->> 'name' desc, c.id limit 1
         ) c
         where not c.is_it or c.merged_into is not null;
-        select coalesce(jsonb_agg(f.r || '{"is_system": false}'), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r) where not v_categories ? (f.r ->> 'id');
+        select coalesce(jsonb_agg(f.r || '{"is_system": false}'), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r) where not v_here ? (f.r ->> 'id');
+      elsif v_section.section = 'tags' then
+        select v_here || coalesce(jsonb_object_agg(f.r ->> 'id', t.id), '{}') into v_here
+        from jsonb_array_elements(v_rows) as f (r) join public.tags t on t.user_id = v_me and lower(trim(t.name)) = lower(trim(f.r ->> 'name'))
+        where not (v_own and exists (select 1 from public.tags k where k.user_id = v_me and k.id::text = f.r ->> 'id'));
+        select coalesce(jsonb_agg(f.r), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r) where not v_here ? (f.r ->> 'id');
       elsif v_section.section = 'people' then
         select coalesce(jsonb_agg(f.r), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r)
         where not exists (select 1 from public.people p where p.user_id = v_me and lower(trim(p.name)) = lower(trim(f.r ->> 'name')));
@@ -180,10 +187,10 @@ begin
         select coalesce(jsonb_agg(f.r), '[]') into v_rows from jsonb_array_elements(v_rows) as f (r) where not v_merged ? (f.r ->> 'category_id');
       end if;
 
-      if not v_own or (v_ids && array['category_id', 'merged_into'] and v_categories <> '{}') then
+      if not v_own or (v_ids && array['category_id', 'merged_into', 'tag_id'] and v_here <> '{}') then
         select coalesce(jsonb_agg(f.r || coalesce((
           select jsonb_object_agg(e.key, case
-            when e.key in ('category_id', 'merged_into') and v_categories ? e.value then v_categories ->> e.value
+            when e.key in ('category_id', 'merged_into', 'tag_id') and v_here ? e.value then v_here ->> e.value
             when v_own then e.value
             else md5(v_me::text || e.value)::uuid::text end)
           from jsonb_each_text(f.r) e where e.key = any (v_ids) and e.value is not null), '{}')), '[]')

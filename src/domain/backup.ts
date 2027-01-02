@@ -22,6 +22,7 @@ const SHOWN: { sections: string[]; one: string; many: string }[] = [
   { sections: ['opening_balances'], one: 'month’s opening balance', many: 'months’ opening balances' },
   { sections: ['categories'], one: 'category', many: 'categories' },
   { sections: ['category_limits'], one: 'category limit', many: 'category limits' },
+  { sections: ['tags'], one: 'tag', many: 'tags' },
   { sections: ['people'], one: 'person / vendor', many: 'people / vendors' },
 ]
 

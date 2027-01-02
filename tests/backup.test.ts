@@ -13,8 +13,9 @@ const card = id('b')
 const trip = id('c')
 const fund = id('d')
 const closedFund = id('d', 1)
-/** Limits and merged categories come with a later database file than the backup, which has to work with and without it. */
+/** These come with later database files than the backup, which has to work with and without them. */
 const withLimits = existsSync('supabase/migrations/20270120090000_category_spending.sql')
+const withTags = existsSync('supabase/migrations/20270121090000_expense_tags.sql')
 const TODAY = '2027-01-01'
 
 let db: PGlite
@@ -94,6 +95,8 @@ async function fillLedger() {
   if (withLimits) await db.exec(`insert into categories (name, kind) values ('Snacks', 'expense');
     select merge_category((select id from categories where name = 'Snacks'), '${category}');
     insert into category_limits (category_id, from_month, amount) values ('${category}', '2026-11-01', 9000), ('${category}', '2027-01-01', null)`)
+  // The rent had no tag before its repeat got one.
+  if (withTags) await db.exec(`insert into tags (id, name) values ('${id('5')}', 'Child'); update expenses set tag_id = '${id('5')}' where name = 'Food'; update recurring_rules set tag_id = '${id('5')}'`)
 }
 
 beforeAll(async () => {
@@ -303,6 +306,32 @@ describe.runIf(withLimits)('category limits and merged categories', () => {
     await db.exec(`select rename_category(${category('Groceries')}, 'Food shop')`)
     expect(added(await bring(file))).toEqual({})
     expect(await one(`select count(*)::int as value from expenses where category_id = ${category('Food shop')}`)).toBe(3)
+  })
+})
+
+describe.runIf(withTags)('tags', () => {
+  const tagged = () => one(`select jsonb_agg(jsonb_build_array(e.name, t.name) order by e.name, e.billing_date) as value from expenses e left join tags t on t.id = e.tag_id where e.name in ('Food', 'Rent')`)
+  const same = [['Food', 'Child'], ['Rent', null], ['Rent', null]]
+
+  it('keeps which entries have one and which do not', async () => {
+    const file = await backup()
+    await actAs(fresh)
+    expect((await bring(file)).added.tags).toBe(1)
+    expect(await tagged()).toEqual(same)
+    expect(await one(`select t.name as value from recurring_rules r join tags t on t.id = r.tag_id`)).toBe('Child')
+  })
+
+  it('uses a tag of the same name that is here', async () => {
+    const file = await backup()
+    await actAs(busy)
+    await db.exec(`insert into tags (name) values ('child ')`)
+    expect((await bring(file)).added.tags).toBe(0)
+    expect(await tagged()).toEqual(same.map(([name, tag]) => [name, tag && 'child ']))
+    await actAs(me)
+    await db.exec(`delete from tags; insert into tags (name) values ('CHILD'); delete from expenses; delete from recurring_rules`)
+    await bring(file)
+    expect(await tagged()).toEqual(same.map(([name, tag]) => [name, tag && 'CHILD']))
+    expect(added(await bring(file))).toEqual({})
   })
 })
 
