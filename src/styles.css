@@ -383,6 +383,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .to-do-pages span { margin-left: auto; color: var(--muted); font-size: 13px; }
 .to-do .to-do-twin { flex: 1 0 100%; margin: -4px 0 8px; padding-left: 40px; color: var(--pending); font-size: 13px; }
 .to-do-twin .text-btn { padding: 0; color: inherit; font-size: inherit; text-decoration: underline; }
+.to-do li .to-do-act .text-btn { min-height: 32px; white-space: nowrap; font-size: 14px; }
+.part-paid h3 { margin: 0; font-size: 14px; }
+.part-paid ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.part-paid li { display: flex; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); font-size: 14px; }
+.part-paid li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .entry-repeat { margin-top: 14px; }
 .entry-repeat .hint { margin: 6px 0 0; }
 
