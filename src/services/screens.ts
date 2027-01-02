@@ -3,7 +3,7 @@ import { INVESTED_NAMES, RETURN_NAMES, investedPayments, investmentEntries, type
 import type { EntryKind, ItemData } from '../domain/itemInsights'
 import type { Numbered } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
-import { accountMovements, type AccountMovement, type Transfer } from '../domain/monthCards'
+import { accountMovements, monthEnd, type AccountMovement, type Transfer } from '../domain/monthCards'
 import type { RecurringMarks } from '../domain/recurring'
 import { REMINDER_DAYS, addDays, type UnpaidEmi } from '../domain/reminders'
 import type { StatementUpload } from '../domain/statements'
@@ -11,7 +11,7 @@ import { todayIso } from '../lib/format'
 import { mapSupabaseError } from './errors'
 import { listAddedBy } from './family'
 import * as api from './repository'
-import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanRow, Person, ReceivableRow, Report, Widgets } from './repository'
+import type { Account, CardRow, Category, EmiTrackerRow, ExpenseRow, IncomeRow, LoanExtra, LoanRow, Person, ReceivableRow, Report, Widgets } from './repository'
 
 /*
  * What each screen needs, in one request. The database gives the entries of the month on screen and adds up everything
@@ -50,6 +50,8 @@ export type LedgerData = {
   transfers: Transfer[] | null
   emis: EmiTrackerRow[]
   unpaidEmis: UnpaidEmi[]
+  /** Extra loan payments made in the month, and those that closed a loan. */
+  loanExtras?: LoanExtra[]
   /** At least those of the month, and those not fully repaid. */
   receivables: ReceivableRow[]
   /** Everyone money was ever lent to. */
@@ -100,9 +102,13 @@ function toAddedBy(expenses: Row[], income: Row[]): Map<string, string> {
 export async function loadLedger(month: string): Promise<LedgerData> {
   const today = todayIso()
   const through = addDays(today, REMINDER_DAYS)
-  const data = await ask('ledger_screen', { p_month: month, p_today: today, p_through: through })
-  if (!data) return loadWholeLedger(month, through)
+  const [data, loanExtras] = await Promise.all([
+    ask('ledger_screen', { p_month: month, p_today: today, p_through: through }),
+    api.listLoanExtras(month, monthEnd(month.slice(0, 7))),
+  ])
+  if (!data) return { ...await loadWholeLedger(month, through), loanExtras }
   return {
+    loanExtras,
     report: data.report,
     expenses: toExpenses(data.expenses),
     income: toIncomes(data.income),

@@ -54,6 +54,10 @@ export type Line = {
   figures?: { label: string; amount: string }[]
 }
 
+export const LOAN_EXTRA = 'Extra loan payment'
+const DELETED_LOAN = 'Deleted loan'
+export const LOAN_CLOSING = 'Loan closing payment'
+
 const UNPAID = new Set(['pending', 'partial', 'overdue', 'upcoming'])
 
 /** What Activity lists. An entry that added itself is only under To confirm until the person confirms it. */
@@ -65,8 +69,9 @@ export function lineDate(line: Line): { on: string; means: 'Due' | 'Expected' | 
   return line.due ? { on: line.due, means: line.positive || line.type === 'Receivable' ? 'Expected' : 'Due' } : null
 }
 
-/** Said before a line is deleted, when that has to do with a card bill. */
-export function deleteNote({ billAfter }: Line, money: (value: string) => string): string | undefined {
+/** Said before a line is deleted, when that changes a card bill or a loan. */
+export function deleteNote({ key, type, who, billAfter }: Line, money: (value: string) => string): string | undefined {
+  if (key.startsWith('extra-')) return who === DELETED_LOAN ? 'The loan stays deleted.' : type === LOAN_CLOSING ? 'This opens the loan again, with the EMIs it had.' : 'This adds the amount back to the loan, and its EMIs change back.'
   if (!billAfter) return undefined
   const amount = money(billAfter.amount)
   if (billAfter.change === 'lowers') return `This also takes ${amount} off the card bill.`
@@ -235,6 +240,8 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     })
   }
   for (const emi of emis) {
+    // One left when its loan was closed early is no longer due.
+    if (emi.status === 'foreclosed') continue
     lines.push({
       key: `emi-${emi.id}`,
       type: 'Loan EMI',
@@ -324,6 +331,27 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       edit: { table: 'card-payment', id: payment.id },
       locked: null,
       draft: paymentDraft,
+    })
+  }
+  for (const extra of data.loanExtras ?? []) {
+    const type = extra.closes ? LOAN_CLOSING : LOAN_EXTRA
+    lines.push({
+      key: `extra-${extra.id}`,
+      type,
+      description: `Paid from ${called(accounts, extra.accountId) || 'a deleted account'}`,
+      person: '',
+      who: called(loans, extra.loanId) || DELETED_LOAN,
+      amount: extra.amount,
+      bill: '',
+      due: '',
+      doneOn: extra.paymentDate,
+      status: 'paid',
+      sortAt: extra.createdAt,
+      positive: false,
+      edit: null,
+      locked: null,
+      loanId: extra.loanId,
+      draft: emptyDraft('Loan EMI', extra.paymentDate),
     })
   }
   for (const transfer of data.transfers ?? []) {

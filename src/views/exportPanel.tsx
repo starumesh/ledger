@@ -30,13 +30,13 @@ function saveFile(name: string, text: string, type: string) {
 }
 
 async function entriesFile(range: { start: string; end: string }): Promise<File> {
-  const [expenses, income, receivables, statements, cardPayments, accounts, cards, installments, uploads, expensePayments, loanPayments, accountRepayments, transfers, marks] = await Promise.all([
+  const [expenses, income, receivables, statements, cardPayments, accounts, cards, installments, uploads, expensePayments, loanPayments, accountRepayments, transfers, marks, loanExtras, loans] = await Promise.all([
     api.listExpenses(), api.listIncome(), api.listReceivables(), api.listStatementRows(), api.listStatementPayments(), api.listAccounts(), api.listCards(), api.listInstallments(),
-    api.listStatementUploads(), api.listExpensePayments(), api.listLoanPayments(), api.listReceivableRepayments(), api.listTransfers(), api.listRecurringMarks(),
+    api.listStatementUploads(), api.listExpensePayments(), api.listLoanPayments(), api.listReceivableRepayments(), api.listTransfers(), api.listRecurringMarks(), api.listLoanExtras(), api.listLoans(),
   ])
   const repayments = await Promise.all(receivables.filter((item) => Number(item.amountRepaid) > 0).map((item) => api.listRepayments(item.id)))
   const movements = accountMovements({ expenses, income, receivables, expensePayments, cardPayments, loanPayments, repayments: accountRepayments, transfers: transfers ?? [] })
-  const rows = exportRows({ transfers: transfers ?? [], uploads: uploads ?? [], movements, expenses, waiting: new Set([...marks?.expenses ?? []].flatMap(([id, waits]) => waits ? [id] : [])), income, receivables, statements, cardPayments, accounts, cards, installments, repayments: repayments.flat() }, range, todayIso())
+  const rows = exportRows({ transfers: transfers ?? [], uploads: uploads ?? [], movements, expenses, waiting: new Set([...marks?.expenses ?? []].flatMap(([id, waits]) => waits ? [id] : [])), income, receivables, statements, cardPayments, accounts, cards, installments, loanExtras, loans, repayments: repayments.flat() }, range, todayIso())
   return { name: range.start ? `ledger-${range.start}-to-${range.end}.csv` : `ledger-all-to-${todayIso()}.csv`, text: toCsv(rows, EXPORT_COLUMNS), rows: rows.length }
 }
 
