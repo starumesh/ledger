@@ -502,7 +502,7 @@ as $fn$
     when p_row is null then null
     when p_table = 'card_statement_payments' then jsonb_build_object('kind', 'bill-paid', 'name', null, 'amount', (p_row ->> 'amount')::numeric, 'day', p_row ->> 'payment_date', 'private', coalesce((p_row ->> 'family_private')::boolean, false))
     when p_row ->> 'payment_method' = 'credit_card' and not (coalesce((p_row ->> 'to_confirm')::boolean, false) and p_row ->> 'recurring_rule_id' is not null) then
-      jsonb_build_object('kind', 'bought', 'name', case when not coalesce((p_row ->> 'family_private')::boolean, false) then p_row ->> 'name' end, 'amount', (p_row ->> 'amount')::numeric,
+      jsonb_build_object('kind', 'bought', 'name', case when coalesce((p_row ->> 'family_private')::boolean, false) then null when p_row ->> 'name' = 'Card expense' then coalesce(nullif(trim(p_row ->> 'notes'), ''), p_row ->> 'name') else p_row ->> 'name' end, 'amount', (p_row ->> 'amount')::numeric,
         'day', coalesce(p_row ->> 'purchase_date', p_row ->> 'billing_date'), 'private', coalesce((p_row ->> 'family_private')::boolean, false))
   end;
 $fn$;

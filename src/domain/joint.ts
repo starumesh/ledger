@@ -118,7 +118,7 @@ export function entryTitle(entry: JointEntry): string {
     case 'moved-out': return 'Moved out'
     case 'past': return entry.income ? 'Received while this was joint' : 'Spent while this was joint'
     case 'statement': return 'Account statement, not itemised'
-    case 'bought': return name || 'Purchase'
+    case 'bought': return (name === 'Card expense' ? entry.note.trim() || name : name) || 'Purchase'
     case 'bill-paid': return 'Bill payment'
     case 'past-bought': return 'Bought while this was shared'
     case 'past-paid': return 'Bill paid while this was shared'

@@ -30,7 +30,7 @@ export function CreditCardFace({ card, accounts, payments, figures, limit, money
   return (
     <>
       <header><Icon name="card" /><div><strong>{card.name}</strong><span>{card.joint && <><i className="joint-tag">Shared</i> </>}{card.bank === card.name ? 'Credit card' : `${card.bank} credit card`}<Digits of={card} /></span></div><button type="button" className="deck-info" aria-label={`Card health for ${withDigits(card)}`} title="Card health" onClick={onHealth}><Icon name="info" size={18} /></button><button type="button" onClick={onEntries}>Entries</button></header>
-      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{onBill && <button type="button" className="deck-bill" onClick={onBill}>{`${hasBill ? 'Edit' : 'Enter'} ${stage}`}</button>}{onAdd && <button type="button" className="deck-bill" aria-label={`Add entry to ${card.name}`} onClick={onAdd}>Add entry</button>}</div>
+      <div className="deck-main"><span>Due this month</span><b><Counting paise={figures.due} show={money} /></b><em className={late ? 'is-late' : ''}>{note}</em>{(onBill || onAdd) && <div className="deck-actions">{onBill && <button type="button" className="deck-bill" onClick={onBill}>{`${hasBill ? 'Edit' : 'Enter'} ${stage}`}</button>}{onAdd && <button type="button" className="deck-bill" aria-label={`Add entry to ${card.name}`} onClick={onAdd}>Add entry</button>}</div>}</div>
       <dl>
         <div><dt>Bill date</dt><dd>{formatDate(figures.billDate)}</dd></div>
         <div><dt>Due date</dt><dd>{formatDate(figures.dueDate)}</dd></div>

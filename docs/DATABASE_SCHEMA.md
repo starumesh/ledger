@@ -30,6 +30,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `savings_pots` / `pot_moves` | Goals, and the money tagged for them. |
 | `planned_expenses` | The Coming up list. |
 | `dashboard_preferences` | Which parts of the screens show, the launch screen, and everyday spending. |
+| `card_members` / `card_past` | Who uses each credit card and who pays its bill, and amounts left by someone who stopped. |
 | `account_members` / `joint_invites` / `joint_notes` / `joint_past` | Who uses each account, invites to a joint one, what the bell says about it, and monthly amounts left by someone who stopped. |
 | `family_links` / `family_shares` / `family_payments` | Two linked people, what each shares, and notes of what they paid towards it. |
 | `account_approvals` | Whether each account may be used. |
@@ -256,6 +257,18 @@ Two people can use one account (`20270122090000_joint_accounts.sql`). The accoun
 - When it ends, the owner keeps the other person's entries as one amount in and one out for each month in `joint_past`. The other person gets a closed account of the same name (`joint_from`) that holds their own entries.
 - In a backup, a joint account of someone else comes back as a closed account of the same name, and `joint_history` holds what the other person had moved on one's own.
 - Until the file has run, nothing about joint accounts shows in the app.
+
+## Shared credit cards
+
+Two people can use one credit card (`20270124090000_shared_cards.sql`). It works like a joint account: the card is a row of whoever made it, and each purchase and payment is a row of whoever added it.
+
+- `card_members` has one row for the owner and one for the partner, with the month they joined and who pays the bill (`payer`, and `pay_account` for a joint account). `my_cards()` gives the cards someone can use.
+- `card_walk()` works out what is owed on each bill from the entries of both, the entered bills and the payments, oldest bill first. Every figure of a shared card comes from it: `card_activity`, `card_overview`, the projected closing, Coming up, net worth and Family.
+- The bill counts for whoever pays it, and for both when a joint account pays. Net worth counts half for each in that case. A bill due before the card was shared stays with the owner.
+- `check_shared_card_payment` is a trigger on payments. It locks the card, then refuses a payment of more than what is left, so that two people cannot both pay one bill.
+- `invite_card`, `set_card_payer` and `stop_card` change the sharing. Invites and notes are in `joint_invites` and `joint_notes`, with `card_id`.
+- When it ends, the owner keeps the other person's purchases and payments as amounts in `card_past`, so the amount owed stays the same. The other person gets a closed card of the same name (`joint_from`) that holds their own entries.
+- Until the file has run, nothing about shared cards shows in the app.
 
 ## Backups
 

@@ -100,7 +100,7 @@ export function JointEntriesSheet({ kind, item, start, changes, covered, money, 
                 const late = entry.waiting && !entry.income && entry.on < todayIso()
                 return (
                   <li key={`${entry.kind}-${entry.id}`}>
-                    <div><strong>{entryTitle(entry)}</strong>{entry.note && entry.note.trim().toLowerCase() !== entry.name.trim().toLowerCase() && <span>{entry.note}</span>}
+                    <div><strong>{entryTitle(entry)}</strong>{entry.note && ![entry.name.trim().toLowerCase(), entryTitle(entry).toLowerCase()].includes(entry.note.trim().toLowerCase()) && <span>{entry.note}</span>}
                       <span>{[entryBy(entry), formatDate(entry.on)].filter(Boolean).join(' · ')}{entry.waiting && <i className={late ? 'is-late' : undefined}> · {entry.income ? 'Expected' : late ? 'Overdue' : 'To pay'}</i>}{entry.private && entry.mine && ' · Private'}</span></div>
                     <b className={entry.income ? 'amount-pos' : undefined}>{entry.income && kind === 'account' ? '+' : ''}{money(entry.amount)}</b>
                   </li>
@@ -228,7 +228,7 @@ export function JointCardFields({ card, accounts, status, invite, onInvite, onCh
     const payer = together.pays === 'account' ? accounts.find((account) => account.id === together.account)?.name ?? 'a joint account' : ''
     return (
       <div className="joint-fields">
-        <strong>Shared with {together.name}</strong>
+        <strong>{card.name} is shared with {together.name}</strong>
         {stopping ? <>
           <p>{together.mine
             ? `Stop sharing ${card.name} with ${together.name}? It stays in your ledger with the same amount owed, for you to pay. What ${together.name} added becomes one amount for each month, without details.`

@@ -54,7 +54,7 @@ describe('entries on a shared card', () => {
     expect(noteText({ ...note, kind: 'bill-paid', name: null, action: 'changed', was: '700.00' }, money)).toBe('changed a bill payment from ₹700.00 to ₹800.00 on Regalia')
     expect(noteText({ ...note, name: null, private: true }, money)).toBe('added a private entry of ₹800.00 on Regalia')
     const entry: JointEntry = { id: 'e', mine: false, by: 'Ravi', kind: 'bought', name: '', note: '', amount: '1.00', on: '2027-01-02', income: false, waiting: false, private: true }
-    expect([entryTitle(entry), entryTitle({ ...entry, private: false }), entryTitle({ ...entry, private: false, kind: 'past-bought' })]).toEqual(['Private', 'Purchase', 'Bought while this was shared'])
+    expect([entryTitle(entry), entryTitle({ ...entry, private: false }), entryTitle({ ...entry, private: false, name: 'Card expense', note: 'Petrol' }), entryTitle({ ...entry, private: false, kind: 'past-bought' })]).toEqual(['Private', 'Purchase', 'Petrol', 'Bought while this was shared'])
   })
 
   it('leave the card itself to whoever made it', () => {

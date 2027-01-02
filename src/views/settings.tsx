@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AppError, isLinked, plainError } from '../services/errors'
 import { Banner, Button, Field, onSubmit } from '../components/ui'
 import { Icon, type IconName } from '../components/icons'
@@ -440,9 +440,6 @@ function Directory({ money, storesDigits, storesSource, accounts, allAccounts, j
     if (joint) await onJoint()
     onInfo(message)
   }
-  const sharing = (card: CardRow | null) => joint && (
-    <tr className="card-sharing"><td colSpan={storesDigits ? 7 : 6}><JointCardFields card={card} accounts={allAccounts} status={joint} invite={cardInvite} onInvite={setCardInvite} onChanged={cardChanged} onError={onError} /></td></tr>
-  )
   /** Only the one who made a shared card can change it. */
   const changes = (card: CardRow) => editCard === card.id && (!card.joint || card.joint.mine)
   /** The limit can be left blank. It is then saved as zero, which stands for not entered. */
@@ -507,8 +504,7 @@ function Directory({ money, storesDigits, storesSource, accounts, allAccounts, j
           <thead><tr><th>Name</th>{storesDigits && <th>Last 4</th>}<th>Bank</th><th>Bill day</th><th>Due day</th><th>Limit</th><th className="actions-head"></th></tr></thead>
           <tbody>
             {cards.map((card) => (
-              <Fragment key={card.id}>
-              <tr>
+              <tr key={card.id}>
                 <td>{changes(card) ? <input className="inline-input" aria-label="Card name" value={cardName} onChange={(event) => setCardName(event.target.value)} /> : <>{card.name}{card.joint ? <small className="card-shared">Shared with {card.joint.name}</small> : joint?.cardsSent?.some((item) => item.card === card.id) ? <small className="card-shared">Invite sent</small> : card.wasJoint && <small className="card-shared">Was shared, closed</small>}</>}</td>
                 {storesDigits && <td>{changes(card) ? <DigitsInput inline value={cardDigits} onChange={setCardDigits} /> : card.lastFour ?? '—'}</td>}
                 <td>{changes(card) ? <input className="inline-input" aria-label="Bank" value={cardBank} onChange={(event) => setCardBank(event.target.value)} /> : (card.bank === card.name ? '—' : card.bank)}</td>
@@ -525,8 +521,6 @@ function Directory({ money, storesDigits, storesSource, accounts, allAccounts, j
                   </div>
                 </td>
               </tr>
-              {editCard === card.id && sharing(card)}
-              </Fragment>
             ))}
             {addingCard && (
               <tr>
@@ -544,11 +538,11 @@ function Directory({ money, storesDigits, storesSource, accounts, allAccounts, j
                 </td>
               </tr>
             )}
-            {addingCard && sharing(null)}
             <tr><td colSpan={storesDigits ? 7 : 6}><button type="button" className="add-row" onClick={() => { setAddingCard(true); setCardInvite(null); setEditCard(''); setCardName(''); setCardDigits(''); setCardBank(''); setCardBill('1'); setCardDue('1'); setCardLimit('') }}><Icon name="plus" size={18} />Add credit card</button></td></tr>
           </tbody>
         </table>
       </div>
+      {joint && (addingCard || cards.some((card) => card.id === editCard)) && <JointCardFields key={editCard} card={cards.find((card) => card.id === editCard) ?? null} accounts={allAccounts} status={joint} invite={cardInvite} onInvite={setCardInvite} onChanged={cardChanged} onError={onError} />}
       <h3>People / Vendors <span>{people.length}</span></h3>
       <div className="ledger-table">
         <table>
