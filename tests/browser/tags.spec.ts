@@ -8,8 +8,13 @@ test('a tag can be added, filtered by in Insights, added later, renamed and dele
     const sheet = page.getByRole('dialog', { name: 'Add entry' })
     await sheet.getByLabel('Entry type').fill(type)
     await sheet.getByLabel('Amount').fill(amount)
-    await expect(sheet.getByLabel('Tag (optional)')).toBeVisible()
-    if (tag) await sheet.getByLabel('Tag (optional)').fill(tag)
+    if (tag) {
+      await sheet.getByRole('button', { name: 'Add a tag' }).click()
+      await sheet.getByLabel('Tag', { exact: true }).fill(tag)
+      await sheet.getByLabel('Tag', { exact: true }).press('Enter')
+      await expect(sheet.getByRole('button', { name: `Tag: ${tag}` })).toBeVisible()
+      await expect(sheet.getByLabel('Tag', { exact: true })).toBeHidden()
+    }
     await sheet.getByRole('button', { name: 'Add entry' }).click()
     await expect(sheet).toBeHidden()
   }
@@ -36,11 +41,14 @@ test('a tag can be added, filtered by in Insights, added later, renamed and dele
   await goTo(page, 'Ledger')
   await entry(page, 'Groceries').getByRole('button', { name: /^Edit/ }).click()
   const edit = page.getByRole('dialog', { name: 'Edit entry' })
-  await edit.getByLabel('Tag (optional)').fill('child')
+  await edit.getByRole('button', { name: 'Add a tag' }).click()
+  await edit.getByLabel('Tag', { exact: true }).fill('child')
   await edit.getByRole('button', { name: 'Save changes' }).click()
   await expect(edit).toBeHidden()
   await entry(page, 'Groceries').getByRole('button', { name: /^Edit/ }).click()
-  await expect(edit.getByLabel('Tag (optional)')).toHaveValue('Child')
+  await edit.getByRole('button', { name: 'Tag: Child' }).click()
+  await edit.getByRole('button', { name: 'Remove the tag' }).click()
+  await expect(edit.getByRole('button', { name: 'Add a tag' })).toBeVisible()
   await edit.getByRole('button', { name: 'Cancel' }).click()
 
   await page.getByRole('link', { name: 'Settings', exact: true }).filter({ visible: true }).click()

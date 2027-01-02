@@ -73,7 +73,6 @@ export type FieldKey =
   | 'tenure'
   | 'rate'
   | 'person'
-  | 'tag'
   | 'receivable'
   | 'source'
   | 'actualDate'
@@ -269,7 +268,6 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
     default:
       fields = ['amount', 'date', 'status', 'account', 'paymentMethod', 'dueDate', 'notes']
   }
-  if (canHaveTag(type, flow)) fields = [...fields, 'tag']
   const invests = investmentEntry(type, flow)
   // The holding says where the money goes or comes from, so a person or a typed source is not asked for as well.
   const named = INVESTMENT_RETURN_ENTRIES.some((name) => name.toLowerCase() === type.trim().toLowerCase())

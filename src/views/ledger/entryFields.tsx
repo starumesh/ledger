@@ -3,7 +3,7 @@ import { NEW_INVESTMENT, canonicalType, investmentEntry, paidOn, type EntryDraft
 import { withDigits } from '../../domain/lastFour'
 import { cardCycle } from '../../domain/cardPurchase'
 import { Field } from '../../components/ui'
-import { Icon, kindIcon } from '../../components/icons'
+import { Icon, kindIcon, type IconName } from '../../components/icons'
 import { INVESTMENT_KINDS, WITHDRAWAL_ENTRY, investmentKindOf, type Investment } from '../../domain/investments'
 import { formatDate, todayIso } from '../../lib/format'
 import type { Account, CardRow, LoanRow, ReceivableRow } from '../../services/repository'
@@ -11,10 +11,14 @@ import { holdingsFor, holdingDay, alreadyIncluded } from './holdings'
 import type { EditTarget } from './lines'
 
 export const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'paymentMethod', 'tenure', 'rate', 'loanType'])
-export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'category', 'tag', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
+export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'category', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
 
-export function KindField({ value, flow, options, onChange }: { value: string; flow: Flow; options: EntryOption[]; onChange: (type: string, flow?: Flow) => void }) {
+export type TagChoice = { value: string; names: string[]; onChange: (tag: string) => void }
+
+export function KindField({ value, flow, options, tag, onChange }: { value: string; flow: Flow; options: EntryOption[]; /** Left out for an entry that can't have a tag. */ tag?: TagChoice; onChange: (type: string, flow?: Flow) => void }) {
   const [openList, setOpenList] = useState(false)
+  const [tagging, setTagging] = useState(false)
+  const tagName = tag?.value.trim() ?? ''
   // What is being typed. Null while the field shows the chosen type.
   const [text, setText] = useState<string | null>(null)
   const chosen = useRef({ name: value, flow })
@@ -31,17 +35,25 @@ export function KindField({ value, flow, options, onChange }: { value: string; f
   return (
     <>
       <Field label="Entry type">
-        <input
-          role="combobox"
-          aria-expanded={openList}
-          aria-autocomplete="list"
-          placeholder="Rent, Electricity, Salary…"
-          value={text ?? value}
-          onFocus={begin}
-          onClick={begin}
-          onChange={(event) => { setText(event.target.value); setOpenList(true); if (event.target.value.trim()) onChange(event.target.value); else onChange(chosen.current.name, chosen.current.flow) }}
-          onBlur={() => { setText(null); closing.current = window.setTimeout(() => setOpenList(false), 150) }}
-        />
+        <span className={`kind-input${tag ? ' can-tag' : ''}${tagName ? ' tagged' : ''}`}>
+          <input
+            role="combobox"
+            aria-label="Entry type"
+            aria-expanded={openList}
+            aria-autocomplete="list"
+            placeholder="Rent, Electricity, Salary…"
+            value={text ?? value}
+            onFocus={begin}
+            onClick={begin}
+            onChange={(event) => { setText(event.target.value); setOpenList(true); if (event.target.value.trim()) onChange(event.target.value); else onChange(chosen.current.name, chosen.current.flow) }}
+            onBlur={() => { setText(null); closing.current = window.setTimeout(() => setOpenList(false), 150) }}
+          />
+          {tag && (
+            <button type="button" className="kind-tag" aria-expanded={tagging} aria-label={tagName ? `Tag: ${tagName}` : 'Add a tag'} title={tagName ? `Tag: ${tagName}` : 'Add a tag'} onMouseDown={(event) => event.preventDefault()} onClick={() => { setOpenList(false); setTagging(!tagging) }}>
+              <Icon name="tag" size={18} />{tagName && <span>{tagName}</span>}
+            </button>
+          )}
+        </span>
         {openList && (
           <ul className="kind-menu" role="listbox">
             {shown.map((option) => (
@@ -53,38 +65,44 @@ export function KindField({ value, flow, options, onChange }: { value: string; f
           </ul>
         )}
       </Field>
+      {tag && tagging && <div className="kind-tag-field"><NameField id="tag" words={TAG_WORDS} label="Tag" icon="tag" value={tag.value} names={tag.names} onChange={tag.onChange} onDone={() => setTagging(false)} /></div>}
     </>
   )
 }
 
 const PERSON_WORDS = { first: 'No saved names yet. Type one to save it with this entry.', added: 'name', hint: 'Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.' }
-const TAG_WORDS = { first: 'No tags yet. Type one, such as Child or Parents.', added: 'tag', hint: 'Who this was for. You can filter by it in Insights, and add or change it later.' }
+const TAG_WORDS = { first: 'Any text, such as Child. You can filter by it in Insights.', added: 'tag', hint: '' }
 
-/** A name to choose from a list or to type. `id` keeps the lists of two such fields apart. */
-function NameField({ id, label, value, names, words, onChange }: { id: string; label: string; value: string; names: string[]; words: typeof PERSON_WORDS; onChange: (name: string) => void }) {
-  const [openList, setOpenList] = useState(false)
+/**
+ * A name to choose from a list or to type. `id` keeps the lists of two such fields apart.
+ * One with `onDone` is opened for a single choice: it takes the cursor at once, and calls that when it can close.
+ */
+function NameField({ id, label, value, names, words, icon = 'person', onChange, onDone }: { id: string; label: string; value: string; names: string[]; words: typeof PERSON_WORDS; icon?: IconName; onChange: (name: string) => void; onDone?: () => void }) {
+  const [openList, setOpenList] = useState(onDone !== undefined)
   // Every name shows until something is typed, even when the field already holds one.
   const [typed, setTyped] = useState(false)
   const [active, setActive] = useState(-1)
   const query = typed ? value.trim().toLowerCase() : ''
   const shown = names.filter((name) => name.toLowerCase().includes(query)).sort((left, right) => left.localeCompare(right))
   const begin = () => { if (!openList) { setTyped(false); setActive(-1); setOpenList(true) } }
-  const choose = (name: string) => { onChange(name); setOpenList(false) }
-  return (
-    <Field label={label}>
+  const choose = (name: string) => { onChange(name); setOpenList(false); onDone?.() }
+  const field = (
+    <>
       <input
         role="combobox"
+        aria-label={onDone && label}
         aria-expanded={openList}
         aria-controls={`${id}-options`}
         aria-autocomplete="list"
         aria-activedescendant={openList && shown[active] ? `${id}-option-${active}` : undefined}
         autoComplete="off"
+        autoFocus={onDone !== undefined}
         value={value}
         placeholder={names.length ? `Choose or type a ${words.added}` : `Type a ${words.added}`}
         onFocus={begin}
         onClick={begin}
         onChange={(event) => { onChange(event.target.value); setTyped(true); setActive(-1); setOpenList(true) }}
-        onBlur={() => setOpenList(false)}
+        onBlur={() => { setOpenList(false); onDone?.() }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
@@ -93,20 +111,28 @@ function NameField({ id, label, value, names, words, onChange }: { id: string; l
           } else if (event.key === 'Enter' && openList && shown[active]) {
             event.preventDefault()
             choose(shown[active])
+          } else if (onDone && (event.key === 'Enter' || event.key === 'Escape')) {
+            // Neither saves nor closes the whole form.
+            event.preventDefault()
+            event.stopPropagation()
+            onDone()
           }
         }}
       />
       {openList && (
         <ul className="kind-menu" role="listbox" id={`${id}-options`} onMouseDown={(event) => event.preventDefault()}>
           {shown.map((name, index) => (
-            <li key={name}><button type="button" role="option" id={`${id}-option-${index}`} aria-selected={index === active} tabIndex={-1} ref={(node) => { if (index === active) node?.scrollIntoView({ block: 'nearest' }) }} onClick={() => choose(name)}><Icon name="person" size={18} />{name}</button></li>
+            <li key={name}><button type="button" role="option" id={`${id}-option-${index}`} aria-selected={index === active} tabIndex={-1} ref={(node) => { if (index === active) node?.scrollIntoView({ block: 'nearest' }) }} onClick={() => choose(name)}><Icon name={icon} size={18} />{name}</button></li>
           ))}
+          {onDone && value.trim() && <li><button type="button" tabIndex={-1} onClick={() => choose('')}><Icon name="close" size={18} />Remove the {words.added}</button></li>}
           {shown.length === 0 && <li className="hint">{names.length === 0 && !value.trim() ? words.first : `“${value.trim()}” will be saved as a new ${words.added}.`}</li>}
         </ul>
       )}
-      <p className="hint">{words.hint}</p>
-    </Field>
+      {words.hint && <p className="hint">{words.hint}</p>}
+    </>
   )
+  // The icon that opens it already says what it is, so it shows no label of its own.
+  return onDone ? <div className="field">{field}</div> : <Field label={label}>{field}</Field>
 }
 
 function HoldingField({ draft, investments, editing, onChange }: { draft: EntryDraft; investments: Investment[]; editing: boolean; onChange: (next: EntryDraft) => void }) {
@@ -173,14 +199,13 @@ function CardField({ draft, cards, onChange }: {
   )
 }
 
-export function DraftField({ field, draft, cards, loans, people, peopleNames, tagNames, accounts, investments, categories, usualFor, currency, editing, onChange }: {
+export function DraftField({ field, draft, cards, loans, people, peopleNames, accounts, investments, categories, usualFor, currency, editing, onChange }: {
   field: FieldKey
   draft: EntryDraft
   cards: CardRow[]
   loans: LoanRow[]
   people: ReceivableRow[]
   peopleNames: string[]
-  tagNames: string[]
   accounts: Account[]
   investments: Investment[]
   /** The names a card purchase can be sorted under. */
@@ -220,7 +245,6 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ta
     const required = canonicalType(draft.type) === 'Receivable'
     return <NameField id="person" words={PERSON_WORDS} label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'} value={draft.person} names={names} onChange={(person) => set({ person })} />
   }
-  if (field === 'tag') return <NameField id="tag" words={TAG_WORDS} label="Tag (optional)" value={draft.tag ?? ''} names={tagNames} onChange={(tag) => set({ tag })} />
   if (field === 'receivable') return (
     <Field label="Receivable">
       <select value={draft.receivable} onChange={(event) => set({ receivable: event.target.value })}>

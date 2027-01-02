@@ -97,9 +97,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
     setTags([...tags, added])
     return added.id
   }
-  const change = (edited: EntryDraft) => {
-    // The fields are shown the saved tag, which is not a change until someone makes one.
-    const next = draft.tag === undefined && edited.tag === savedTag ? { ...edited, tag: undefined } : edited
+  const change = (next: EntryDraft) => {
     // A category the person chose themselves stays.
     if (next.person === draft.person || resolveType(next.type, next.flow) !== 'Card Expense' || (draft.category && draft.category !== filledIn)) return setDraft(next)
     const category = usual[next.person.trim().toLowerCase()] ?? ''
@@ -124,7 +122,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
     setDraft({ ...draft, type, flow, category, investment: holding, investmentName: keepsHolding ? draft.investmentName : '', investmentIncluded: keepsHolding ? draft.investmentIncluded : '', status: sameKind ? draft.status : defaultStatus(type, flow) })
   }
 
-  const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => (field !== 'investment' || investments !== null) && (field !== 'tag' || tags !== null) && (field !== 'actualDate' || draft.status !== 'paid' || leftToPay(draft, editing) > 0n))
+  const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => (field !== 'investment' || investments !== null) && (field !== 'actualDate' || draft.status !== 'paid' || leftToPay(draft, editing) > 0n))
   const repeatable = !plan && marks !== null && canRepeat(draft.type, draft.flow) && !editedLine?.recurring
   const repeatingLoan = repeat && repeatEvery === 'monthly' ? loanAlreadyRepeating(loans, draft) : undefined
   /** Null until it is known, and while it cannot be stored. */
@@ -204,11 +202,11 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           }
         }}>
           <FormError errors={formErrors} />
-          <div className="entry-field entry-field-type"><KindField value={draft.type} flow={draft.flow} options={options} onChange={chooseType} /></div>
+          <div className="entry-field entry-field-type"><KindField value={draft.type} flow={draft.flow} options={options} tag={tags && canHaveTag(draft.type, draft.flow) ? { value: draft.tag ?? savedTag, names: tags.map((tag) => tag.name), onChange: (tag) => setDraft({ ...draft, tag }) } : undefined} onChange={chooseType} /></div>
           <div className="entry-primary-grid">
             {primaryFields.map((field) => (
               <div key={field} className={`entry-field entry-field-${field}`}>
-                <DraftField field={field} draft={{ ...draft, tag: draft.tag ?? savedTag }} cards={cards} loans={loans} people={people} peopleNames={peopleNames} tagNames={(tags ?? []).map((tag) => tag.name)} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
+                <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
               </div>
             ))}
           </div>
@@ -217,7 +215,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
               <summary>Additional details</summary>
               <div className="entry-secondary-grid">
                 {extraFields.map((field) => (
-                  <DraftField key={field} field={field} draft={{ ...draft, tag: draft.tag ?? savedTag }} cards={cards} loans={loans} people={people} peopleNames={peopleNames} tagNames={(tags ?? []).map((tag) => tag.name)} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
+                  <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
                 ))}
               </div>
             </details>

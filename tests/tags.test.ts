@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { CategoryEntry } from '../src/domain/categories'
-import { canHaveTag, visibleFields } from '../src/domain/ledger'
+import { canHaveTag } from '../src/domain/ledger'
 import { NO_TAG, entriesTagged, tagProblem, tagTotals } from '../src/domain/tags'
 
 describe('tags in Insights', () => {
@@ -30,8 +30,8 @@ describe('tags in Insights', () => {
 })
 
 it('offers a tag only on what counts as spending', () => {
-  expect(['Expense', 'Groceries', 'Card expense'].map((type) => [canHaveTag(type), visibleFields(type, 'pending').includes('tag')])).toEqual(Array(3).fill([true, true]))
-  expect(['SIP', 'Salary', 'Transfer', 'Loan EMI', 'Card bill payment', 'Receivable', 'Refund'].filter((type) => canHaveTag(type) || visibleFields(type, 'pending').includes('tag'))).toEqual([])
+  expect(['Expense', 'Groceries', 'Card expense'].map((type) => canHaveTag(type))).toEqual([true, true, true])
+  expect(['SIP', 'Salary', 'Transfer', 'Loan EMI', 'Card bill payment', 'Receivable', 'Refund'].filter((type) => canHaveTag(type))).toEqual([])
 })
 
 describe('tags that are stored', () => {
