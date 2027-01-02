@@ -197,6 +197,7 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
   }
 
   const pots = potData === 'failed' ? null : potData
+  const together = (pots?.accounts ?? []).filter((account) => account.enabled && account.joint)
   const potOf = (id: string) => pots?.book.pots.find((pot) => pot.id === pots.book.links.get(id))?.name ?? ''
   const add = (kind: InvestmentKind, section = '', pot: Pot | null = null) => setSheet({ kind, section, pot, editing: null })
   const about = (id: GuideId) => setGuide({ view: 'page', id })
@@ -233,7 +234,7 @@ export function Investments({ money, amountsHidden, wealth: shown, onWealth, net
             </article>
             {sections.length > 0 && <BreakdownPanel title="Where it is" empty="" rows={sections.map((section) => ({ name: section.label, amount: formatPaise(section.value) }))} money={money} />}
           </div>}
-          {data.stored && <NetWorth points={data.netWorth} shown={closingShown(netWorth, NET_WORTH)} calculating={calculating} amountsHidden={amountsHidden} money={money} onCalculate={() => void calculate()} />}
+          {data.stored && <NetWorth points={data.netWorth} joint={together.length > 0 && pots ? { names: together.map((account) => account.name), balance: sum(together.map((account) => pots.balances.get(account.id) ?? 0n)) } : null} shown={closingShown(netWorth, NET_WORTH)} calculating={calculating} amountsHidden={amountsHidden} money={money} onCalculate={() => void calculate()} />}
           {data.stored && held.length === 0 && (
             <div className="panel invest-start">
               <h2>Which of these do you hold?</h2>

@@ -1,6 +1,7 @@
 import { readLaunchScreen, type LaunchScreen } from '../../domain/launch'
 import { mapSupabaseError } from '../errors'
 import type { AccountKind } from '../../domain/accounts'
+import type { Joint } from '../../domain/joint'
 import { db } from './client'
 import { getProfile } from './account'
 
@@ -19,6 +20,10 @@ export type Account = {
   lastFour?: string | null
   /** How far below zero an overdraft may go. Null when that is not known. */
   overdraftLimit?: string | null
+  /** Set while two people use it. */
+  joint?: Joint | null
+  /** True for what is left of a joint account that someone stopped using. */
+  wasJoint?: boolean
 }
 
 /** Which parts of the screens show, plus the launch screen, which is kept with them. */
@@ -79,16 +84,22 @@ export const toAccount = (row: any): Account => ({
   enabled: row.enabled,
   lastFour: row.last_four,
   overdraftLimit: row.overdraft_limit == null ? null : String(row.overdraft_limit),
+  ...(row.joint ? { joint: row.joint as Joint } : {}),
+  ...(row.was_joint ? { wasJoint: true } : {}),
 })
 
+/** One's own accounts, and the joint ones of someone else. */
 export async function listAccounts(): Promise<Account[]> {
+  const all = await db().rpc('account_rows')
+  if (!all.error) return (all.data as unknown[]).map(toAccount)
+  if (!['PGRST202', '42883'].includes(all.error.code)) throw mapSupabaseError(all.error)
   // Every column, because the last 4 digits are missing until their migration has been applied.
   const { data, error } = await db().from('financial_accounts').select('*').order('name')
   if (error) throw mapSupabaseError(error)
   return (data ?? []).map(toAccount)
 }
 
-export async function saveAccount(input: { id?: string; name: string; kind: Account['kind']; openingBalance: string; openingOn: string; enabled: boolean; /** Left as it is when undefined. */ lastFour?: string | null; /** Left as it is when undefined. */ overdraftLimit?: string | null }): Promise<void> {
+export async function saveAccount(input: { id?: string; name: string; kind: Account['kind']; openingBalance: string; openingOn: string; enabled: boolean; /** Left as it is when undefined. */ lastFour?: string | null; /** Left as it is when undefined. */ overdraftLimit?: string | null }): Promise<string> {
   const payload = {
     name: input.name.trim(),
     kind: input.kind,
@@ -101,8 +112,9 @@ export async function saveAccount(input: { id?: string; name: string; kind: Acco
   const query = input.id
     ? db().from('financial_accounts').update(payload).eq('id', input.id)
     : db().from('financial_accounts').insert(payload)
-  const { error } = await query
+  const { data, error } = await query.select('id').single()
   if (error) throw mapSupabaseError(error)
+  return data.id as string
 }
 
 let hasLastFour = false

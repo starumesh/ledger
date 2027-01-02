@@ -277,9 +277,9 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
     <Field label={field === 'toAccount' ? 'To' : canonicalType(draft.type) === 'Transfer' && !draft.flow ? 'From' : 'Account'}>
       <select value={draft[field]} onChange={(event) => set({ [field]: event.target.value })}>
         <option value="">{accounts.some((account) => account.enabled) ? 'Choose an account' : 'No active accounts'}</option>
-        {accounts.filter((account) => account.enabled || account.id === draft[field]).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.enabled ? '' : ' (disabled)'}</option>)}
+        {accounts.filter((account) => account.enabled || account.id === draft[field]).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.joint ? ' (joint)' : ''}{account.enabled ? '' : ' (disabled)'}</option>)}
       </select>
-      {field === 'toAccount' && <p className="hint">Moves money between your own accounts. It is not counted as spending or income.</p>}
+      {field === 'toAccount' && <p className="hint">Moves money between your accounts. It is not counted as spending or income.</p>}
       {!accounts.some((account) => account.enabled) && <p className="hint">Add or enable an account in Settings first.</p>}
     </Field>
   )

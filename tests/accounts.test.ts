@@ -27,7 +27,7 @@ it('works out what an overdraft owes and has left', () => {
 it('moves money between accounts without calling it spent or received', () => {
   const account = { id: 'a', openingBalance: '100.00', openingOn: '2026-12-01' }
   const movements = [{ accountId: 'a', kind: 'moved-out' as const, amount: '30.00', date: '2026-12-05' }, { accountId: 'a', kind: 'moved-in' as const, amount: '5.00', date: '2026-12-06' }]
-  expect(accountMonth(account, movements, '2026-12', '2026-12-20')).toEqual({ spent: 0n, received: 0n, lent: 0n, movedIn: 500n, movedOut: 3000n, balance: 7500n })
+  expect(accountMonth(account, movements, '2026-12', '2026-12-20')).toEqual({ spent: 0n, partnerSpent: 0n, received: 0n, lent: 0n, movedIn: 500n, movedOut: 3000n, balance: 7500n })
   // A bank statement lists it all the same.
   expect(accountTotals(movements, account, '2026-12')).toEqual({ spent: 3000n, received: 500n })
 })

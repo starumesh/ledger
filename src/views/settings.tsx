@@ -8,6 +8,7 @@ import * as api from '../services/repository'
 import { PERIODS, readLaunchScreen, type LaunchScreen } from '../domain/launch'
 import { savedLimit } from '../domain/cardHealth'
 import { accountType } from '../domain/accounts'
+import { ownAccounts, type JointStatus } from '../domain/joint'
 import { savedDigits } from '../domain/lastFour'
 import { AccountEditor, DigitsInput, SHORT_DIGITS } from './accountEditor'
 import { closesIn, closingMonth, endAfter, lenderOf, readMonths, shortMonth } from '../domain/loanMonths'
@@ -27,7 +28,7 @@ import type { PeopleWaiting } from '../services/repository'
 import { DeleteAccount, EmailPanel } from './accountHelp'
 import { waitingText } from './people'
 
-export function Settings({ profile, launch, family, people: toAnswer, onFamily, money, onProfile, onLaunch, onDeleted }: { profile: Profile; launch: LaunchScreen; family: FamilyStatus | null; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onDeleted: () => void; onFamily: () => Promise<void>; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
+export function Settings({ profile, launch, family, joint, people: toAnswer, onFamily, onJoint, money, onProfile, onLaunch, onDeleted }: { profile: Profile; launch: LaunchScreen; family: FamilyStatus | null; /** Null while joint accounts cannot be stored yet. */ joint: JointStatus | null; onJoint: () => Promise<void>; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onDeleted: () => void; onFamily: () => Promise<void>; money: (value: string) => string; onProfile: () => Promise<void>; onLaunch: (screen: LaunchScreen) => void }) {
   const [categories, setCategories] = useState<CategorySetting[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardRow[]>([])
@@ -145,6 +146,22 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
   useEffect(() => { if (rules && window.location.hash.endsWith('/recurring')) goToSection('settings-recurring') }, [rules !== null])
   useEffect(() => { if (family && window.location.hash.endsWith('/family')) goToSection('settings-family') }, [family !== null, rules !== null])
 
+  const accountSaved = async (message: string, problem?: string) => {
+    setEditingAccount('')
+    setAddingAccount(false)
+    setAccounts(await api.listAccounts())
+    await onJoint()
+    setError(problem ?? '')
+    setInfo(problem ? '' : message)
+  }
+  /** Stopping Family also ends joint accounts. */
+  const familyChanged = async () => {
+    await onFamily()
+    await onJoint()
+    setAccounts(await api.listAccounts())
+  }
+  const invited = (account: Account) => joint?.sent.some((item) => item.account === account.id)
+
   return (
     <section className="settings-page">
       <header className="settings-heading">
@@ -252,13 +269,13 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
         <div className="settings-record-grid">
           {accounts.map((account) => <article className={`settings-record${editingAccount === account.id ? ' is-editing' : ''}${account.enabled ? '' : ' is-archived'}`} key={account.id}>
             {editingAccount === account.id ? (
-              <AccountEditor account={account} storesDigits={storesDigits} storesTypes={storesTypes} onCancel={() => setEditingAccount('')} onError={setError} onSaved={async () => { setError(''); setEditingAccount(''); setAccounts(await api.listAccounts()); setInfo('Account updated.') }} />
+              <AccountEditor account={account} storesDigits={storesDigits} storesTypes={storesTypes} onCancel={() => setEditingAccount('')} onError={setError} joint={joint} onSaved={(message = 'Account updated.', problem) => accountSaved(message, problem)} />
             ) : <>
               <span className="kind-icon"><Icon name={accountType(account.kind).icon} size={18} /></span>
-              <div><strong>{account.name}</strong><span>{accountType(account.kind).label}{account.lastFour ? ` ••${account.lastFour}` : ''} · opening balance on {formatDate(account.openingOn)}{account.enabled ? '' : ' · disabled'}</span></div>
+              <div><strong>{account.name}</strong><span>{accountType(account.kind).label}{account.lastFour ? ` ••${account.lastFour}` : ''} · opening balance on {formatDate(account.openingOn)}{account.enabled ? '' : account.wasJoint ? ' · was joint, closed' : ' · disabled'}{account.joint ? ` · joint with ${account.joint.name}` : invited(account) ? ' · invite sent' : ''}</span></div>
               <b>{money(account.openingBalance)}</b>
               <Pencil label={`Edit ${account.name}`} onClick={() => { setAddingAccount(false); setEditingAccount(account.id) }} />
-              <Trash label={`Delete ${account.name}`} confirm={confirm === account.id} onAsk={() => setConfirm(account.id)} onConfirm={() => api.deleteAccount(account.id).then(async () => { setConfirm(''); setAccounts(await api.listAccounts()); setInfo('Account deleted.') }).catch(async (err) => {
+              {!account.joint && <Trash label={`Delete ${account.name}`} confirm={confirm === account.id} onAsk={() => setConfirm(account.id)} onConfirm={() => api.deleteAccount(account.id).then(async () => { setConfirm(''); setAccounts(await api.listAccounts()); setInfo('Account deleted.') }).catch(async (err) => {
                 if (isLinked(err)) {
                   try {
                     await api.saveAccount({ id: account.id, name: account.name, kind: account.kind, openingBalance: account.openingBalance, openingOn: account.openingOn, enabled: false })
@@ -267,17 +284,17 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
                     setInfo('This account has transaction history, so it was disabled instead of deleted. Edit it to enable it again.')
                   } catch (archiveError) { setError(blockedDelete(archiveError)) }
                 } else setError(blockedDelete(err))
-              })} />
+              })} />}
             </>}
           </article>)}
         </div>
         {addingAccount ? (
-          <AccountEditor account={null} storesDigits={storesDigits} storesTypes={storesTypes} onCancel={() => setAddingAccount(false)} onError={setError} onSaved={async () => { setError(''); setAddingAccount(false); setAccounts(await api.listAccounts()); setInfo('Account added.') }} />
+          <AccountEditor account={null} storesDigits={storesDigits} storesTypes={storesTypes} onCancel={() => setAddingAccount(false)} onError={setError} joint={joint} onSaved={(message = 'Account added.', problem) => accountSaved(message, problem)} />
         ) : <button type="button" className="add-row" onClick={() => { setEditingAccount(''); setAddingAccount(true) }}><Icon name="plus" size={18} />Add account</button>}
         </div>
       </details>
       {rules && <RecurringPanel rules={rules} partner={family?.partner?.name} onChanged={async () => setRules(await api.listRecurring())} accounts={accounts} cards={cards} money={money} onError={setError} onInfo={setInfo} />}
-      {family && <FamilyPanel status={family} accounts={accounts} cards={cards} loans={loans} onStatus={onFamily} onError={setError} onInfo={setInfo} />}
+      {family && <FamilyPanel status={family} accounts={accounts} cards={cards} loans={loans} onStatus={familyChanged} onError={setError} onInfo={setInfo} />}
       <details className="panel settings-card settings-disclosure" id="settings-directory">
         <summary><SectionIcon name="card" /><span><strong>Credit cards, people / vendors & loans</strong><small>{count(cards.length, 'credit card', 'credit cards')} · {count(people.length, 'person / vendor', 'people / vendors')} · {count(loans.length, 'loan', 'loans')}</small></span></summary>
         <div className="settings-disclosure-content">
@@ -285,7 +302,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
         money={money}
         storesDigits={storesDigits}
         storesSource={storesSource}
-        accounts={accounts}
+        accounts={ownAccounts(accounts)}
         emis={(rules ?? []).filter(isCardEmi)}
         onEmis={async (message) => { setInfo(message); setRules(await api.listRecurring()) }}
         cards={cards}
