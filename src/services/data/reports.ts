@@ -39,6 +39,10 @@ export type Report = {
     lending: string
     repayments: string
     closing: string
+    /** What the other person's entries on joint accounts add to it. Missing without a joint account. */
+    joint?: string
+    /** What the person moved this month on a joint account they have since left, which is added back. */
+    jointLeft?: string
   }
   emiSummary: {
     countDue: number

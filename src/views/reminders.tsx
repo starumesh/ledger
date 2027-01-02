@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { AppError, plainError } from '../services/errors'
 import { Button, Field, FormError } from '../components/ui'
 import { Icon } from '../components/icons'
+import { usualAccount } from '../domain/accounts'
+import type { JointNote, JointStatus } from '../domain/joint'
 import { withDigits } from '../domain/lastFour'
 import { formatPaise, parsePaise } from '../domain/money'
 import type { LimitStatus } from '../domain/categories'
 import type { FamilyInvite } from '../domain/family'
 import { InviteList } from './familyPanel'
+import { JointInvites, JointNotes } from './joint'
 import { REMINDER_DAYS, dueReminders, type Reminder, type UnpaidEmi } from '../domain/reminders'
 import { withCardStatements } from '../domain/statements'
 import { widgetShown } from '../domain/widgets'
@@ -38,8 +41,19 @@ export function useNewDay(onNewDay: () => void) {
  * The bell in the top bar. Its number is how many payments and invites need attention, and its list opens on a tap.
  * An invite, or someone waiting for whoever runs this ledger, still shows when payment reminders are off.
  */
-export function ReminderBell({ reminders: listed, invites, people, limits, onLimit, onAnswered, money, onPay }: { reminders: Reminders | null; /** The categories that are close to this month's limit or over it. */ limits: LimitStatus[]; onLimit: (categoryId: string) => void; invites: FamilyInvite[]; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onAnswered: (accepted: boolean) => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
+export function ReminderBell({ reminders: listed, invites, people, limits, joint, onJointAnswered, onJointSeen, onJointOpen, onLimit, onAnswered, money, onPay }: { /** Null while joint accounts cannot be stored yet. */ joint: JointStatus | null; onJointAnswered: (accepted: boolean) => Promise<void>; onJointSeen: (ids: string[]) => void; onJointOpen: (note: JointNote) => void; reminders: Reminders | null; /** The categories that are close to this month's limit or over it. */ limits: LimitStatus[]; onLimit: (categoryId: string) => void; invites: FamilyInvite[]; /** Null for everyone who does not run this ledger. */ people: PeopleWaiting | null; onAnswered: (accepted: boolean) => Promise<void>; money: (value: string) => string; onPay: (reminder: Reminder) => void }) {
   const [open, setOpen] = useState(false)
+  /** What was new when the bell was opened. It stays marked until the bell is closed. */
+  const [fresh, setFresh] = useState<Set<string>>(new Set())
+  const notes = joint?.notes ?? []
+  const unseen = notes.filter((note) => !note.seen)
+  useEffect(() => {
+    if (!open) return setFresh(new Set())
+    if (unseen.length === 0) return
+    const ids = unseen.map((note) => note.id)
+    setFresh((before) => new Set([...before, ...ids]))
+    onJointSeen(ids)
+  }, [open, unseen.length])
   const area = useRef<HTMLDivElement>(null)
   const bell = useRef<HTMLButtonElement>(null)
 
@@ -62,9 +76,11 @@ export function ReminderBell({ reminders: listed, invites, people, limits, onLim
   const due = reminders?.length ?? 0
   const shownLimits = off ? [] : limits
   const waiting = people ? waitingText(people) : ''
-  const count = due + shownLimits.length + invites.length + (people ? people.accounts + people.help : 0)
-  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, shownLimits.length > 0 && `${shownLimits.length} ${shownLimits.length === 1 ? 'category' : 'categories'} near or over the limit`, invites.length > 0 && `${invites.length} ${invites.length === 1 ? 'invite' : 'invites'}`, waiting].filter(Boolean).join(', ')
-  if (off && invites.length === 0 && !waiting) return null
+  const jointInvites = joint?.received ?? []
+  const invited = invites.length + jointInvites.length
+  const count = due + shownLimits.length + invited + unseen.length + (people ? people.accounts + people.help : 0)
+  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, shownLimits.length > 0 && `${shownLimits.length} ${shownLimits.length === 1 ? 'category' : 'categories'} near or over the limit`, invited > 0 && `${invited} ${invited === 1 ? 'invite' : 'invites'}`, unseen.length > 0 && `${unseen.length} new on joint accounts`, waiting].filter(Boolean).join(', ')
+  if (off && invited === 0 && notes.length === 0 && !waiting) return null
   return (
     <div className="reminder-bell" ref={area}>
       <button ref={bell} type="button" className="tool-btn" aria-label={label} title="Reminders" aria-expanded={open} aria-controls="reminder-list" onClick={() => setOpen(!open)}>
@@ -73,7 +89,10 @@ export function ReminderBell({ reminders: listed, invites, people, limits, onLim
       </button>
       {open && (
         <section className="reminders" id="reminder-list" aria-label="Reminders">
-          {invites.length > 0 && <><h2>{invites.length === 1 ? 'Invite' : 'Invites'}</h2><InviteList invites={invites} onAnswered={onAnswered} /></>}
+          {invited > 0 && <h2>{invited === 1 ? 'Invite' : 'Invites'}</h2>}
+          {invites.length > 0 && <InviteList invites={invites} onAnswered={onAnswered} />}
+          {jointInvites.length > 0 && <JointInvites invites={jointInvites} onAnswered={async (accepted) => { await onJointAnswered(accepted); if (accepted) setOpen(false) }} />}
+          {notes.length > 0 && <><h2>Joint accounts</h2><JointNotes notes={notes} fresh={fresh} money={money} onOpen={(note) => { setOpen(false); onJointOpen(note) }} /></>}
           {waiting && <><h2>People</h2><p>{waiting}. <a className="text-btn" href="#/people" onClick={() => setOpen(false)}>Open People</a></p></>}
           {!off && <h2>Reminders</h2>}
           {off ? null : !reminders ? <p>Checking what is due…</p> : due === 0 ? <p>No card bills or EMIs are due in the next {REMINDER_DAYS} days.</p> : (
@@ -124,7 +143,7 @@ export function EmiPaymentSheet({ emi, name, from, accounts, currency, onClose, 
   const left = parsePaise(emi.emiAmount) - parsePaise(emi.amountPaid)
   const [amount, setAmount] = useState(formatPaise(left))
   const [date, setDate] = useState(todayIso())
-  const [accountId, setAccountId] = useState((active.find((account) => account.id === from) ?? active[0])?.id ?? '')
+  const [accountId, setAccountId] = useState((active.find((account) => account.id === from) ?? usualAccount(accounts))?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 

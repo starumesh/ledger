@@ -10,7 +10,7 @@ import { sameName, tagProblem, type Tag } from '../../domain/tags'
 import { canBePlanned, type Planned } from '../../domain/comingUp'
 import { canRepeat, loanAlreadyRepeating, everyLabel, whereToManage, type Cadence } from '../../domain/recurring'
 import { RepeatsField } from '../scheduleFields'
-import { todayIso } from '../../lib/format'
+import { formatDate, todayIso } from '../../lib/format'
 import * as api from '../../services/repository'
 import type { LedgerData } from '../../services/screens'
 import type { EditTarget, Line } from './lines'
@@ -20,11 +20,16 @@ import { DraftField, KindField, OPTIONAL, fieldHint } from './entryFields'
 import { LimitNote } from './limitNote'
 import { leaveRef } from '../../components/leaving'
 import { isPrivateEntry } from '../../services/family'
+import { movesAtOnce } from '../../domain/joint'
+import { sameJointEntry } from '../../services/joint'
 
 export type Notice = { text: string; undo?: () => Promise<void> }
 
 /** What the form opens with. `editing` is null for a new entry. `plan` is what a new one comes from in Coming up. */
 export type EntryStart = { draft: EntryDraft; editing: EditTarget | null; plan?: Planned }
+
+/** On a phone the end of the form can be out of view, behind its buttons. */
+const bringIntoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: 'center' })
 
 /** The form for adding or editing an entry. It starts from `start` once, so it needs a new key to start over. */
 export function EntrySheet({ start, data, editedLine, canChoose, currency, money, partner, onStart, onSaved, onClose }: {
@@ -46,6 +51,8 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const [draft, setDraft] = useState(start.draft)
   const [formErrors, setFormErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  /** The other person's entry on a joint account that looks the same. Saving once more adds this one too. */
+  const [twin, setTwin] = useState<{ of: string; text: string } | null>(null)
   const [repeat, setRepeat] = useState(false)
   const [repeatUntil, setRepeatUntil] = useState('')
   const [repeatEvery, setRepeatEvery] = useState<Cadence>('monthly')
@@ -147,6 +154,9 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const becomesAnother = editing !== null && savedTable !== null && table !== null && savedTable !== table
   const canBePrivate = Boolean(partner) && wasPrivate !== null && table !== null
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
+  const jointAccount = accounts.find((account) => account.id === draft.account)?.joint
+  /** Goes away once the amount, date or account is changed. */
+  const asked = twin !== null && twin.of === JSON.stringify(movesAtOnce(draft, todayIso()))
   const title = editing ? 'Edit entry' : plan ? 'Add to ledger' : 'Add entry'
   const rows = entryRows(fields.filter((field) => !OPTIONAL.has(field)))
 
@@ -170,6 +180,13 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           setBusy(true)
           onStart()
           try {
+            const moves = editing ? null : movesAtOnce(draft, todayIso())
+            const of = JSON.stringify(moves)
+            if (moves && twin?.of !== of && accounts.find((account) => account.id === moves.account)?.joint) {
+              // The entry can still be saved when this cannot be looked up.
+              const same = await sameJointEntry(moves.account, moves.amount, moves.on, moves.income).catch((err) => { console.warn('Looking for the same entry failed:', err); return null })
+              if (same) return setTwin({ of, text: `${same.by} already added ${money(same.amount)} on ${formatDate(same.on)}. Add it again?` })
+            }
             const personName = draft.person.trim()
             const personExists = peopleNames.some((name) => name.toLowerCase() === personName.toLowerCase())
             if (personName && !personExists) {
@@ -243,11 +260,12 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           </div>}
           {canBePrivate && <div>
             <label className="manual-opening-toggle"><input type="checkbox" checked={draft.keepPrivate ?? wasPrivate} onChange={(event) => setDraft({ ...draft, keepPrivate: event.target.checked })} />Keep private from {partner}</label>
-            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{partner} does not see this entry{repeat ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</p>}
+            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{jointAccount ? `This account is joint, so ${partner} still sees the amount, marked “Private”.` : <>{partner} does not see this entry{repeat ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</>}</p>}
           </div>}
           </div>}
           {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only{tags && !editedLine.positive ? ', except the tag, which its later entries get too' : ''}. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
-          <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : title}</Button></div>
+          {asked && <p ref={bringIntoView} className="limit-note is-near" role="alert">{twin.text}</p>}
+          <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : asked ? 'Add it again' : title}</Button></div>
         </form>
       </div>
     </div>

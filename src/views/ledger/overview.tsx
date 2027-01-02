@@ -12,23 +12,28 @@ import { PrivateButton, privateKey, type Privacy } from './privacy'
 import { Counting } from '../../components/counting'
 
 /** `outdated` is true when the latest figures could not be loaded, so the ones shown may miss a change. */
-export function BalanceCard({ report, manualOpening, lines, month, outdated, shows, money, onEditOpening }: {
+export function BalanceCard({ report, manualOpening, lines, month, partner, outdated, shows, money, onEditOpening }: {
   report: Report
   manualOpening: string | null
   lines: Line[]
   month: string
+  /** The other person on the joint accounts, if there are any. */
+  partner?: string
   outdated: boolean
   shows: (widget: string) => boolean
   money: (value: string) => string
   onEditOpening: () => void
 }) {
   const toConfirm = report.projection.cardToConfirm
+  const { joint, jointLeft } = report.projection
   const amount = (value: string) => <Counting paise={parsePaise(value)} show={(paise) => money(formatPaise(paise))} />
   return (
     <article className="balance">
       <span className="balance-label">Projected closing</span>
       <div className="balance-figure" role="status"><strong>{amount(report.projection.closing)}</strong></div>
       <p>{outdated && <b>This may be out of date, because your latest figures could not be loaded. </b>}{`Expected at the end of ${monthLabel(month)}, once expected income arrives and this month’s dues are paid.${toConfirm && Number(toConfirm) > 0 ? ` It plans for ${money(toConfirm)} of card purchases that you have not confirmed, which are not in the card bills yet.` : ''}`}</p>
+      {joint && (partner || Number(joint) !== 0) && <p className="balance-joint">{partner ?? 'The other person'}, from joint accounts: <b>{amount(joint)}</b></p>}
+      {jointLeft && Number(jointLeft) !== 0 && <p className="balance-joint">Added back from a joint account you stopped using: <b>{amount(jointLeft)}</b></p>}
       <dl className="balance-parts">
         <div>
           <dt>Opening{manualOpening !== null ? ' · Manual' : ''} <button type="button" aria-label={manualOpening !== null ? 'Edit opening balance' : 'Set opening balance'} onClick={onEditOpening}>{manualOpening !== null ? 'Edit' : 'Set'}</button></dt>

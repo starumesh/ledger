@@ -278,7 +278,7 @@ export function fieldHint(field: FieldKey, { draft, cards, loans, accounts, usua
   if (field === 'loan' && !loans.length) return 'Add a loan in Settings first.'
   if (field === 'category' && usualFor) return `The category is filled in because you last chose it for ${usualFor}.`
   if (field === 'account' && !accounts.some((account) => account.enabled)) return 'Add or enable an account in Settings first.'
-  if (field === 'toAccount') return 'Moves money between your own accounts. It is not counted as spending or income.'
+  if (field === 'toAccount') return 'Moves money between your accounts. It is not counted as spending or income.'
   if (field === 'status' && draft.status === 'paid') return 'Paid records a cash movement from the selected account.'
   return ''
 }
@@ -358,7 +358,7 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
     <Field label={field === 'toAccount' ? 'To' : canonicalType(draft.type) === 'Transfer' && !draft.flow ? 'From' : 'Account'}>
       <select value={draft[field]} onChange={(event) => set({ [field]: event.target.value })}>
         <option value="">{accounts.some((account) => account.enabled) ? 'Choose an account' : 'No active accounts'}</option>
-        {accounts.filter((account) => account.enabled || account.id === draft[field]).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.enabled ? '' : ' (disabled)'}</option>)}
+        {accounts.filter((account) => account.enabled || account.id === draft[field]).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.joint ? ' (joint)' : ''}{account.enabled ? '' : ' (disabled)'}</option>)}
       </select>
     </Field>
   )

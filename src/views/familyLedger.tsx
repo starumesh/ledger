@@ -44,6 +44,7 @@ export function FamilyRules({ name }: { name: string }) {
       <li>With it off, {name} sees only what is switched on in Settings, such as an account, or your bills from the month you linked. A bill is an expense that repeats, or one you add before it is paid.</li>
       <li>You can mark anything as private. {name} then does not see it.</li>
       <li>Either of you can pay or confirm what the other has waiting, but only from your own accounts and cards. It then moves to the ledger of whoever paid.</li>
+      <li>A joint account always shows to both of you, with its balance, and what either of you spends from it counts under “Spent together”.</li>
       <li>What you owe on a loan is never shown. The balance of an account or card shows only if you turn that on.</li>
     </ul>
   )
@@ -244,7 +245,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
     const bills = lines.filter((line) => line.type !== 'Card bill due' && (line.recurring !== 'waiting' || (line.by !== 'You' && !about.has(line.family?.id ?? ''))) && stillToPay(line) > 0).sort((left, right) => (left.due || '9999').localeCompare(right.due || '9999'))
 
     const owner = (item: SharedAccount | SharedCard | SharedLoan) => <><i className={`tone-dot tone-${toneOf(item.mine, first)}`} aria-hidden="true" />{item.mine ? 'Yours' : `${partner.name}’s`}</>
-    /** Only for one's own. Nobody adds to an account or card of the other person. */
+    /** Only for one's own and joint ones. Nobody adds to any other account or card of the other person. */
     const add = (item: SharedAccount | SharedCard, isAccount: boolean) => {
       const same = (own: { id: string; name: string }) => item.own ? own.id === item.own : own.name === item.name
       if (isAccount) return openEntry({ draft: { ...emptyDraft('Expense', todayIso()), account: accounts.find(same)?.id ?? '' }, editing: null })
@@ -278,11 +279,11 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
       ...ledger.accounts.map((account): DeckCard => {
         const type = accountType(account.kind)
         return { key: account.share, name: ownedName(account, partner.name), tone: 'account', body: <>
-          <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{owner(account)} · {type.label}</span></div><button type="button" onClick={() => showEntries(ownedName(account, partner.name))}>Entries</button></header>
+          <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{account.joint ? <i className="joint-tag">Joint</i> : <>{owner(account)} ·</>} {type.label}</span></div><button type="button" onClick={() => showEntries(ownedName(account, partner.name))}>Entries</button></header>
           <div className="deck-main">
             <span>{account.balance === null ? 'Balance' : ledger.balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(ledger.balanceOn)}`}</span>
             <b>{account.balance === null ? 'Not shown' : <Counting paise={parsePaise(account.balance)} show={paise} />}</b>
-            {account.open && account.mine && <button type="button" className="deck-bill" aria-label={`Add entry to ${account.name}`} onClick={() => add(account, true)}>Add entry</button>}
+            {account.open && (account.mine || account.joint) && <button type="button" className="deck-bill" aria-label={`Add entry to ${account.name}`} onClick={() => add(account, true)}>Add entry</button>}
           </div>
           <dl><div><dt>Spent</dt><dd>{money(account.spent)}</dd></div><div><dt>Received</dt><dd>{money(account.received)}</dd></div></dl>
         </> }
@@ -342,7 +343,7 @@ export function Family({ planning, onPlanning, partner, month, onMonth, currency
       {error && <Banner tone="error">{error} <button type="button" className="text-btn" onClick={() => void load()}>Retry</button></Banner>}
       {both && oneWay && (
         <section className="panel family-share-back" aria-label="Share back">
-          <div><strong>Share back with {partner.name}?</strong><p>You see what {partner.name} shares. They see nothing of yours. “Everything” includes savings pots and what they hold, but not account balances or anything you mark private.</p></div>
+          <div><strong>Share back with {partner.name}?</strong><p>You see what {partner.name} shares. They see nothing of yours{accounts.some((account) => account.joint) ? ' apart from your joint accounts' : ''}. “Everything” includes savings pots and what they hold, but not account balances or anything you mark private.</p></div>
           <div className="row">
             <Button disabled={agreeing} onClick={() => void shareBack()}>Share everything</Button>
             <a className="btn ghost" href="#/settings/family">Choose items</a>

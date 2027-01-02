@@ -133,7 +133,8 @@ describe('recording them', () => {
   })
 
   it('keeps terms that were changed after the payment', async () => {
-    const id = await add()
+    // Its first EMI is due today, because new terms leave one that is already late as it was.
+    const id = await add({ from: today })
     const { payment } = await extra(id, '20000', 'months')
     await db.exec(`select change_loan('${id}', 'Car', 'Bank', 6000, 0, null, '${today}')`)
     await takeBack(payment)

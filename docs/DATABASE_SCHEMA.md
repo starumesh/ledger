@@ -30,6 +30,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `savings_pots` / `pot_moves` | Goals, and the money tagged for them. |
 | `planned_expenses` | The Coming up list. |
 | `dashboard_preferences` | Which parts of the screens show, the launch screen, and everyday spending. |
+| `account_members` / `joint_invites` / `joint_notes` / `joint_past` | Who uses each account, invites to a joint one, what the bell says about it, and monthly amounts left by someone who stopped. |
 | `family_links` / `family_shares` / `family_payments` | Two linked people, what each shares, and notes of what they paid towards it. |
 | `account_approvals` | Whether each account may be used. |
 | `account_admins` | The accounts that have the People screen. Only `make_admin`, in the SQL editor, adds one. |
@@ -242,7 +243,19 @@ A tag says who an expense was for. `person_name` says who was paid. An expense h
 
 - `financial_accounts.kind` is `bank` (shown as Savings), `overdraft`, `pocket`, `wallet`, `cash` or `upi`. `upi` is only kept for accounts that already have it.
 - An overdraft can have a negative `opening_balance`. `overdraft_limit` is only shown. It never counts as money.
-- `account_transfers` holds money moved between two accounts of one person. It changes what each account holds, and is neither spending nor income. `cash_position_base`, `account_statement_gaps`, `account_activity` and `family_account_balance` all count it, as `accountMovements` does in the app.
+- `account_transfers` holds money moved between two accounts that one person uses. It changes what each account holds, and is neither spending nor income. `cash_position_base`, `account_statement_gaps`, `account_activity` and `family_account_balance` all count it, as `accountMovements` does in the app.
+
+## Joint accounts
+
+Two people can use one account (`20270122090000_joint_accounts.sql`). The account is a row of whoever made it. Each entry is a row of whoever added it, so spending, limits and Insights need no change.
+
+- `account_members` has a row for each person on an account. `from_month` is null for the owner. Anyone else counts from the first day of the month they joined, and everything before it is their opening balance (`my_accounts`).
+- `joint_moves()` gives what the other person moved. `cash_position_base`, `account_activity`, `account_statement_gaps` and `item_insights` add it to the balance. `joint_outlook()` adds it to the projected closing, with their bills and expected income on the account, as `projection.joint`.
+- Net worth counts half (`joint_half`). Family lists the account once, with `joint`.
+- `note_joint_entry` is a trigger on each table of entries. It writes what the bell shows the other person. Changes to an entry that has not been seen yet are folded into one note. A repeating entry is only told about once it is confirmed.
+- When it ends, the owner keeps the other person's entries as one amount in and one out for each month in `joint_past`. The other person gets a closed account of the same name (`joint_from`) that holds their own entries.
+- In a backup, a joint account of someone else comes back as a closed account of the same name, and `joint_history` holds what the other person had moved on one's own.
+- Until the file has run, nothing about joint accounts shows in the app.
 
 ## Backups
 

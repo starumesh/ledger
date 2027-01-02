@@ -997,6 +997,30 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .tone-one { --tone: var(--series-income); }
 .tone-two { --tone: var(--series-expense); }
 .tone-dot { display: inline-block; width: 10px; height: 10px; margin-right: 7px; background: var(--tone); border-radius: 50%; }
+.joint-tag { padding: 1px 8px; color: #fff; background: rgba(255, 255, 255, .2); border-radius: 6px; font-size: 12.5px; font-style: normal; font-weight: 600; }
+.balance .balance-joint { margin: 10px 0 26px; }
+.balance > p:has(+ .balance-joint) { margin-bottom: 0; }
+.balance-joint b { color: #fff; font-variant-numeric: tabular-nums; }
+.joint-fields { grid-column: 1 / -1; display: grid; gap: 8px; padding: 12px 14px; background: var(--tint); border-radius: var(--radius-control); }
+.joint-fields p { margin: 0; color: var(--muted); font-size: 14px; }
+.settings-record .joint-fields .row { display: flex; }
+.settings-account-editor h3 { grid-column: 1 / -1; margin: 0; }
+.joint-notes { margin: 4px 0 8px; padding: 0; list-style: none; }
+.joint-notes li + li { border-top: 1px solid var(--line); }
+.joint-notes button { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 11px 0; color: var(--ink); background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.joint-notes button > span:last-child { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.joint-notes small { color: var(--muted); font-size: 13px; }
+.joint-notes small b { color: var(--accent); }
+.joint-body { overflow-y: auto; padding: 16px 24px 20px; }
+.joint-month { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.joint-body ul { margin: 0 0 12px; padding: 0; list-style: none; }
+.joint-body li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.joint-body li > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.joint-body li strong { font-weight: 600; }
+.joint-body li span { color: var(--muted); font-size: 13.5px; }
+.joint-body li i { font-style: normal; }
+.joint-body li i.is-late { color: var(--negative); }
+.joint-body li b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .deck-card .tone-dot { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .75); }
 .entered-by { display: inline-block; padding: 1px 9px; color: var(--ink); background: color-mix(in srgb, var(--tone) 20%, transparent); border-radius: 7px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .activity tr[class*="tone-"] td:first-child { box-shadow: inset 4px 0 var(--tone); }

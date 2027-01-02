@@ -50,7 +50,8 @@ export function PotsPanel({ data, holdings, rules, money, onGuide, onOptions, on
   if (!data) return <section className="invest-section pots" aria-label="Savings pots"><h2>Savings pots</h2><Banner tone="error">Your pots could not be loaded. Reload the page to try again.</Banner></section>
 
   const { accounts } = data
-  const active = accounts.filter((account) => account.enabled)
+  // Joint money is not one person's to put in a pot.
+  const active = accounts.filter((account) => account.enabled && !account.joint)
   const accountName = (id: string) => withDigits(accounts.find((account) => account.id === id) ?? { name: 'an account' })
   const figuresOf = (pot: Pot) => potFigures(pot, data.book, holdings)
   const open = data.book.pots.filter((pot) => pot.status !== 'closed')
