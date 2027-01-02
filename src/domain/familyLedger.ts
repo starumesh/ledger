@@ -36,7 +36,7 @@ export type SharedEntry = {
 export type Helped = { id: string; byMe: boolean; expense: string | null; loan: string | null; type: string; note: string; amount: string; on: string }
 
 type Shared = { share: string; mine: boolean; /** The id of the caller's own. Missing until the database gives it. */ own?: string | null; name: string }
-export type SharedAccount = Shared & { kind: AccountKind; open: boolean; /** Null when it is not shared. */ balance: string | null; spent: string; received: string }
+export type SharedAccount = Shared & { /** Both people use it, so it is listed once and is nobody's alone. */ joint?: boolean; kind: AccountKind; open: boolean; /** Null when it is not shared. */ balance: string | null; spent: string; received: string }
 export type SharedCard = Shared & {
   bank: string
   open: boolean
@@ -85,8 +85,8 @@ export function helpedWith(entry: Pick<SharedEntry, 'id' | 'kind' | 'item'>, hel
   return helped.reduce((sum, note) => (entry.kind === 'emi' ? note.loan !== null && note.loan === entry.item : note.expense === entry.id) ? sum + parsePaise(note.amount) : sum, 0n)
 }
 
-/** What something is called, with whose it is when that is the other person. */
-export const ownedName = (item: Shared, partner: string): string => item.mine ? item.name : `${partner}’s ${item.name}`
+/** What something is called, with whose it is when that is the other person alone. */
+export const ownedName = (item: Shared & { joint?: boolean }, partner: string): string => item.mine || item.joint ? item.name : `${partner}’s ${item.name}`
 
 function cardParts(card: SharedCard): { purchases: CardPurchase[]; payments: CardPayment[] } {
   const purchases = card.purchases.map((purchase): CardPurchase => ({ ...purchase, cardId: card.share, paymentMethod: 'credit_card', status: '' }))

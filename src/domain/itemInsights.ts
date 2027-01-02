@@ -42,7 +42,7 @@ export type ItemData = {
   asOf: string
   entries: ItemEntry[]
   /** The balance is null before the account opened. */
-  accounts: (Saved & { openingOn: string; balance: bigint | null })[]
+  accounts: (Saved & { openingOn: string; /** The other person, for a joint account. */ joint?: string | null; balance: bigint | null })[]
   cards: (Saved & { owed: bigint })[]
   loans: (Saved & { owed: bigint; emisLeft: number })[]
   /** Everyone money was lent to by then, and what they still owe. */

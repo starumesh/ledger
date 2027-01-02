@@ -77,7 +77,7 @@ type Row = Record<string, any>
 const toPurchase = (row: Row): CardPurchase => ({ id: row.id, cardId: row.card_id, amount: String(row.amount), paymentMethod: 'credit_card', purchaseDate: row.purchase_date, billingDate: row.billing_date, dueDate: row.due_date, status: '' })
 const toPurchases = (activity: Row) => api.newestFirst(activity.purchases as Row[], (row) => row.due_date).map(toPurchase)
 const toCardPayments = (activity: Row): CardPayment[] => activity.payments.map((row: Row) => ({ cardId: row.card_id, amount: String(row.amount), paymentDate: row.payment_date }))
-const toMovements = (rows: Row[]): AccountMovement[] => rows.map((row) => ({ accountId: row.account_id, kind: row.kind, amount: String(row.amount), date: row.day }))
+const toMovements = (rows: Row[]): AccountMovement[] => rows.map((row) => ({ accountId: row.account_id, kind: row.kind, amount: String(row.amount), date: row.day, ...(row.partner ? { partner: true } : {}) }))
 const toExpenses = (rows: Row[]) => api.newestFirst([...rows], (row) => row.due_date).map(api.toExpense)
 const toIncomes = (rows: Row[]) => api.newestFirst([...rows], (row) => row.expected_date).map(api.toIncome)
 
@@ -281,7 +281,7 @@ export async function loadItemInsights(start: string, end: string): Promise<Item
       accountId: row.account_id, toAccountId: row.to_account_id, cardId: row.card_id, loanId: row.loan_id, person: row.person,
       principal: paise(row.principal), interest: paise(row.interest), waiting: row.waiting,
     })),
-    accounts: data.accounts.map((row: Row) => ({ ...numbered(row), openingOn: row.opening_on, balance: row.balance === null ? null : paise(row.balance) })),
+    accounts: data.accounts.map((row: Row) => ({ ...numbered(row), openingOn: row.opening_on, joint: (row.joint ?? null) as string | null, balance: row.balance === null ? null : paise(row.balance) })),
     cards: data.cards.map((row: Row) => ({ ...numbered(row), owed: paise(row.owed) })),
     loans: data.loans.map((row: Row) => ({ ...numbered(row), owed: paise(row.owed), emisLeft: row.emis_left })),
     people: data.people.map((row: Row) => ({ name: row.name, owed: paise(row.owed) })),

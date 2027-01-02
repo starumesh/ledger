@@ -20,7 +20,10 @@ function names(list: string[]): string {
   return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]
 }
 
-export function NetWorth({ points, shown, calculating, amountsHidden, money, onCalculate }: { points: NetWorthPoint[] | null; shown: boolean; calculating: boolean; amountsHidden: boolean; money: (value: string) => string; onCalculate: () => void }) {
+/** What someone counts of the money in joint accounts. The other half is the other person's. */
+const halfOf = (whole: bigint): bigint => whole < 0n ? -((1n - whole) / 2n) : (whole + 1n) / 2n
+
+export function NetWorth({ points, joint, shown, calculating, amountsHidden, money, onCalculate }: { points: NetWorthPoint[] | null; /** What the joint accounts hold, in paise. Null without one. */ joint?: { names: string[]; balance: bigint } | null; shown: boolean; calculating: boolean; amountsHidden: boolean; money: (value: string) => string; onCalculate: () => void }) {
   const [range, setRange] = useState('12')
   const paise = (value: bigint) => money(formatPaise(value))
   const now = points?.at(-1)
@@ -47,6 +50,7 @@ export function NetWorth({ points, shown, calculating, amountsHidden, money, onC
             <div><dt>Card dues</dt><dd>− <Counting paise={now.cards} show={paise} /></dd></div>
             <div><dt>Loans</dt><dd>− <Counting paise={now.loans} show={paise} /></dd></div>
           </dl>
+          {joint && <p className="net-worth-joint">{names(joint.names)} {joint.names.length === 1 ? 'is' : 'are'} joint, so half counts as yours: {paise(halfOf(joint.balance))} of {paise(joint.balance)}.</p>}
           {visible.length > 1 && <Trend points={visible} paise={paise} amountsHidden={amountsHidden} />}
           <p className="net-worth-note">{points.length === 1 ? 'Your trend line starts here and adds a point at the end of each month.' : `The line starts on ${formatDate(points[0].day)}, the earliest month end there are figures for.`} Money that people owe you is not included.</p>
           {visible.length > 1 && <details>

@@ -258,7 +258,7 @@ describe('using it', () => {
       expect(family.spent.map((row: any) => [row.type, row.amount]).sort()).toEqual([['Groceries', '1200.00'], ['Petrol', '800.00'], ['Private', '300.00']])
       expect(family.entries.map((row: any) => row.type).sort()).toEqual(['Groceries', 'Petrol', 'Private', 'Transfer'])
       expect(family.accounts).toHaveLength(1)
-      expect(family.accounts[0]).toMatchObject({ own: own.joint, spent: '2000.00' })
+      expect(family.accounts[0]).toMatchObject({ own: own.joint, spent: '2300.00' })
       expect(JSON.stringify(family)).not.toMatch(/SECRET|Surprise/)
     }
     // Sharing everything as well lists it only once.

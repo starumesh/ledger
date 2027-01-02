@@ -1,4 +1,5 @@
 import type { IconName } from '../components/icons'
+import type { Joint } from './joint'
 
 /** 'bank' is what is shown as Savings. 'upi' is only for accounts that already have it, because UPI holds no money of its own. */
 export type AccountKind = 'bank' | 'overdraft' | 'pocket' | 'wallet' | 'cash' | 'upi'
@@ -22,9 +23,14 @@ export function accountTypesFor(current: AccountKind, newer: boolean) {
 /** Only these have a number that tells them apart. */
 export const hasDigits = (kind: AccountKind): boolean => kind === 'bank' || kind === 'overdraft' || kind === 'upi'
 
-/** The account a payment comes from until one is chosen. One kept for a purpose of its own is only used when there is no other. */
-export function usualAccount<T extends { kind: AccountKind; enabled: boolean }>(accounts: T[]): T | undefined {
-  const open = accounts.filter((account) => account.enabled)
+/**
+ * The account a payment comes from until one is chosen. One kept for a purpose of its own, or a joint one, is only used when
+ * there is no other, so that nobody spends from a joint account without meaning to.
+ */
+export function usualAccount<T extends { kind: AccountKind; enabled: boolean; joint?: Joint | null }>(accounts: T[]): T | undefined {
+  const all = accounts.filter((account) => account.enabled)
+  const own = all.filter((account) => !account.joint)
+  const open = own.length ? own : all
   return open.find((account) => account.kind === 'bank' || account.kind === 'cash' || account.kind === 'upi') ?? open[0]
 }
 

@@ -15,7 +15,7 @@ export type CardMonth = {
 /** Money moved from one account to another, by their ids. */
 export type Transfer = { id: string; from: string; to: string; amount: string; movedOn: string; notes: string; updatedAt: string }
 
-export type AccountMovement = { accountId: string; kind: 'received' | 'spent' | 'lent' | 'moved-in' | 'moved-out'; amount: string; date: string }
+export type AccountMovement = { accountId: string; kind: 'received' | 'spent' | 'lent' | 'moved-in' | 'moved-out'; amount: string; date: string; /** By the other person of a joint account. */ partner?: true }
 
 type AccountPayment = { accountId: string; amount: string; paymentDate: string }
 
@@ -48,6 +48,8 @@ export function accountMovements(saved: {
 
 export type AccountMonth = {
   spent: bigint
+  /** What the other person spent from a joint account. */
+  partnerSpent: bigint
   received: bigint
   lent: bigint
   /** Moved to and from other accounts of the person. */
@@ -101,12 +103,12 @@ export function cardMonth(card: { id: string; billingDay: number; dueDay: number
 /** One account in one month. The balance follows the same rules as cash_position_base in the database. */
 export function accountMonth(account: { id: string; openingBalance: string; openingOn: string }, movements: AccountMovement[], monthKey: string, today: string): AccountMonth {
   const asOf = balanceDate(monthKey, today)
-  const totals = { spent: 0n, received: 0n, lent: 0n, movedIn: 0n, movedOut: 0n }
+  const totals = { spent: 0n, partnerSpent: 0n, received: 0n, lent: 0n, movedIn: 0n, movedOut: 0n }
   let balance = parsePaise(account.openingBalance)
   for (const movement of movements) {
     if (movement.accountId !== account.id || movement.date < account.openingOn) continue
     const amount = parsePaise(movement.amount)
-    if (movement.date.startsWith(monthKey)) totals[movement.kind === 'moved-in' ? 'movedIn' : movement.kind === 'moved-out' ? 'movedOut' : movement.kind] += amount
+    if (movement.date.startsWith(monthKey)) totals[movement.kind === 'spent' && movement.partner ? 'partnerSpent' : movement.kind === 'moved-in' ? 'movedIn' : movement.kind === 'moved-out' ? 'movedOut' : movement.kind] += amount
     if (movement.date <= asOf) balance += cameIn(movement) ? amount : -amount
   }
   const dayBeforeOpening = new Date(Date.parse(`${account.openingOn}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)

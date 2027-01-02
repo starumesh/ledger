@@ -58,20 +58,22 @@ export function LoanFace({ loan, lender, figures, money, onEntries, onExtra }: {
   )
 }
 
-export function AccountFace({ account, figures, balanceOn, money, onEntries }: { account: Account; figures: AccountMonth; balanceOn: string; money: (value: bigint) => string; onEntries: () => void }) {
+export function AccountFace({ account, figures, balanceOn, money, onEntries, onAdd }: { account: Account; figures: AccountMonth; balanceOn: string; money: (value: bigint) => string; onEntries: () => void; /** Only for a joint account. */ onAdd?: () => void }) {
   const type = accountType(account.kind)
   const overdraft = account.kind === 'overdraft' && figures.balance !== null ? overdraftUse(figures.balance, account.overdraftLimit ? parsePaise(account.overdraftLimit) : null) : null
   return (
     <>
-      <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{type.label}<Digits of={account} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
+      <header><Icon name={type.icon} /><div><strong>{account.name}</strong><span>{account.joint && <><i className="joint-tag">Joint</i> </>}{type.label}<Digits of={account} /></span></div><button type="button" onClick={onEntries}>Entries</button></header>
       <div className="deck-main">
         <span>{balanceOn === todayIso() ? 'Balance today' : `Balance on ${formatDate(balanceOn)}`}</span>
         <b>{figures.balance === null ? '—' : <Counting paise={figures.balance} show={money} />}</b>
         {figures.balance === null && <em>Opened on {formatDate(account.openingOn)}</em>}
         {overdraft && <em>You owe {money(overdraft.owed)}{overdraft.left !== null && `. Available: ${money(overdraft.left)}`}</em>}
+        {onAdd && <button type="button" className="deck-bill" aria-label={`Add entry to ${account.name}`} onClick={onAdd}>Add entry</button>}
       </div>
       <dl>
-        <div><dt>Spent</dt><dd>{money(figures.spent)}</dd></div>
+        <div><dt>{account.joint || figures.partnerSpent > 0n ? 'You spent' : 'Spent'}</dt><dd>{money(figures.spent)}</dd></div>
+        {(account.joint || figures.partnerSpent > 0n) && <div><dt>{account.joint ? `${account.joint.name} spent` : 'Spent by others'}</dt><dd>{money(figures.partnerSpent)}</dd></div>}
         <div><dt>Received</dt><dd>{money(figures.received)}</dd></div>
         {figures.movedIn > 0n && <div><dt>Moved in</dt><dd>{money(figures.movedIn)}</dd></div>}
         {figures.movedOut > 0n && <div><dt>Moved out</dt><dd>{money(figures.movedOut)}</dd></div>}

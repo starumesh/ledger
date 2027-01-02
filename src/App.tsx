@@ -12,6 +12,8 @@ import { FamilyGoals } from './views/family'
 import { Family } from './views/familyLedger'
 import { FamilyInsights } from './views/familyInsights'
 import { getFamilyStatus } from './services/family'
+import type { JointNote, JointStatus } from './domain/joint'
+import { getJointStatus, jointNotesSeen } from './services/joint'
 import { People } from './views/people'
 import { AddEmail } from './views/accountHelp'
 import { Settings } from './views/settings'
@@ -102,6 +104,13 @@ function SignedApp() {
   const [planning, setPlanning] = useState(false)
   /** Null until it is known, and while sharing cannot be stored yet. */
   const [family, setFamily] = useState<FamilyStatus | null>(null)
+  /** Null until it is known, and while joint accounts cannot be stored yet. */
+  const [joint, setJoint] = useState<JointStatus | null>(null)
+  /** Goes up when the other person changed something on a joint account, so that the Ledger is read again. */
+  const [jointChanges, setJointChanges] = useState(0)
+  const latestNote = useRef<string | null>(null)
+  /** The joint account that a note under the bell was about. The Ledger opens it. */
+  const [jointOpen, setJointOpen] = useState<string | null>(null)
   const [people, setPeople] = useState<PeopleWaiting | null>(null)
   const [deleted, setDeleted] = useState(false)
   const [shown, setShown] = useState<'mine' | 'family'>('mine')
@@ -143,6 +152,9 @@ function SignedApp() {
       setCanPlan(false)
       setPlanning(false)
       setFamily(null)
+      setJoint(null)
+      latestNote.current = null
+      setJointOpen(null)
       setPeople(null)
       setShown('mine')
       return
@@ -221,6 +233,35 @@ function SignedApp() {
     // Someone else may have signed in while this was on its way.
     if (asked === userId.current) setFamily(next)
   }
+  const checkJoint = async () => {
+    const asked = userId.current
+    if (!asked) return
+    const next = await getJointStatus()
+    if (asked !== userId.current) return
+    setJoint(next)
+    const newest = next?.notes.map((note) => note.at).sort().at(-1) ?? ''
+    if (latestNote.current !== null && latestNote.current !== newest) setJointChanges((count) => count + 1)
+    latestNote.current = newest
+  }
+  /** Accepting a joint account shows it in one's own Ledger. */
+  const jointAnswered = async (accepted: boolean) => {
+    await Promise.all([checkJoint(), checkFamily()])
+    if (!accepted) return
+    setShown('mine')
+    setJointChanges((count) => count + 1)
+    go('ledger')
+  }
+  const checkJointQuietly = () => { checkJoint().catch((error) => console.error('Checking joint accounts failed', error)) }
+  const jointSeen = (ids: string[]) => {
+    setJoint((current) => current && { ...current, notes: current.notes.map((note) => ids.includes(note.id) ? { ...note, seen: true } : note) })
+    jointNotesSeen(ids).catch((error) => console.error('Marking notes as seen failed', error))
+  }
+  const openJoint = (note: JointNote) => {
+    setShown('mine')
+    setMonth(note.on ? `${note.on.slice(0, 7)}-01` : currentMonthStart())
+    setJointOpen(note.account)
+    go('ledger')
+  }
   /** Accepting an invite under the bell opens the ledger of both. */
   const answered = async (accepted: boolean) => {
     await checkFamily()
@@ -241,11 +282,20 @@ function SignedApp() {
       if (document.visibilityState !== 'visible') return
       checkFamily().catch((error) => console.error('Checking sharing failed', error))
       checkPeople().catch((error) => console.error('Checking who is waiting failed', error))
+      checkJointQuietly()
     }
     check()
     document.addEventListener('visibilitychange', check)
     return () => document.removeEventListener('visibilitychange', check)
   }, [profile?.id, view])
+
+  // What the other person adds to a joint account shows under the bell within a minute while the app is open.
+  const linked = Boolean(family?.partner) && joint !== null
+  useEffect(() => {
+    if (!profile || !linked) return
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') checkJointQuietly() }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [profile?.id, linked])
 
   // Choosing a new password on another device signs this one out. That is noticed at the same moments.
   useEffect(() => {
@@ -304,7 +354,7 @@ function SignedApp() {
             })}
           </nav>
           <div className="topbar-tools">
-            <ReminderBell reminders={reminders} limits={limits} onLimit={(id) => { setShown('mine'); setOpenCategory(id); go('insights') }} invites={family?.partner ? [] : family?.received ?? []} onAnswered={answered} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
+            <ReminderBell reminders={reminders} limits={limits} joint={joint} onJointAnswered={jointAnswered} onJointSeen={jointSeen} onJointOpen={openJoint} onLimit={(id) => { setShown('mine'); setOpenCategory(id); go('insights') }} invites={family?.partner ? [] : family?.received ?? []} onAnswered={answered} people={people} money={money} onPay={(reminder) => { setShown('mine'); setPaying(reminder); go('ledger') }} />
             <TopSwitch icon={amountsHidden ? 'eyeOff' : 'eye'} label="Hide amounts" title={amountsHidden ? 'Show amounts' : 'Hide amounts'} on={amountsHidden} onChange={toggleAmounts} />
             {family?.partner && view !== 'settings' && view !== 'people' && <TopSwitch icon="family" label="Family" title={shown === 'family' ? 'Show only mine' : 'Show Family'} on={shown === 'family'} onChange={(on) => changeScreen(() => setShown(on ? 'family' : 'mine'), on)} />}
             {/* On phones Settings is a tab in the bar at the bottom instead. */}
@@ -319,12 +369,12 @@ function SignedApp() {
           {view === 'investments' && <FamilyGoals key={partner.username} partner={partner} currency={profile.preferredCurrency} money={money} onEnded={endFamily} />}
           {view === 'insights' && <FamilyInsights key={partner.username} partner={partner} period={launchPeriod(launch) ?? 'financial'} money={money} onEnded={endFamily} />}
         </> : <>
-          {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} name={name} partner={family?.partner?.name} currency={profile.preferredCurrency} money={money} />}
+          {view === 'ledger' && <Ledger planning={planning} onPlanning={() => setPlanning(false)} paying={paying} onPaying={() => setPaying(null)} onReminders={setReminders} month={month} onMonth={setMonth} name={name} partner={family?.partner?.name} jointChanges={jointChanges} jointOpen={jointOpen} onJointOpened={() => setJointOpen(null)} currency={profile.preferredCurrency} money={money} />}
           {view === 'investments' && <Investments money={money} amountsHidden={amountsHidden} wealth={wealth} onWealth={setWealth} netWorth={netWorth} onNetWorth={setNetWorth} />}
           {view === 'insights' && <Analytics name={name} category={openCategory} onCategory={() => setOpenCategory(null)} onLimits={() => void checkLimits()} period={launchPeriod(launch) ?? 'financial'} money={money} amountsHidden={amountsHidden} />}
         </>}
         {/* The key starts it afresh for another person, so that nobody sees what was read for someone else. */}
-        {view === 'settings' && <Settings key={profile.id} profile={profile} launch={launch} family={family} people={people} onDeleted={() => { setDeleted(true); void api.forgetSession() }} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
+        {view === 'settings' && <Settings key={profile.id} profile={profile} launch={launch} family={family} joint={joint} onJoint={checkJoint} people={people} onDeleted={() => { setDeleted(true); void api.forgetSession() }} onFamily={checkFamily} money={money} onProfile={() => api.getProfile().then(setProfile)} onLaunch={setLaunch} />}
         {view === 'people' && (people ? <People username={profile.username} onChanged={checkPeople} /> : <p role="status">This screen is only for the person who runs this ledger.</p>)}
       </main>
     </div>
