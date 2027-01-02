@@ -19,6 +19,8 @@ export type CategoryEntry = {
   person: string | null
   accountId: string | null
   cardId: string | null
+  /** Who it was for, if anyone is chosen. */
+  tagId: string | null
 }
 
 /** From a month on, until a later one. A null amount means none. */

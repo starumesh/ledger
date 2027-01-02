@@ -5,7 +5,7 @@ import { monthEnd, type AccountMovement, type Transfer } from './monthCards'
 import { billedInMonth, paidPurchases, statementMovements, withCardStatements, type StatementUpload } from './statements'
 
 export const EXPORT_COLUMNS = [
-  'Date', 'Type', 'Money', 'Amount', 'Amount settled', 'Settled on', 'Status', 'Category', 'Person / Vendor', 'Account', 'Card / Loan', 'Bill date', 'Due / expected date', 'Notes',
+  'Date', 'Type', 'Money', 'Amount', 'Amount settled', 'Settled on', 'Status', 'Category', 'Person / Vendor', 'Account', 'Card / Loan', 'Bill date', 'Due / expected date', 'Notes', 'Tag',
 ] as const
 
 export type ExportRow = Record<(typeof EXPORT_COLUMNS)[number], string>
@@ -14,6 +14,8 @@ export type ExportSource = {
   expenses: ExpenseRow[]
   /** The ids of those that wait to be confirmed. They are on no card bill yet. */
   waiting?: Set<string>
+  /** The tag of each expense that has one, by its id. */
+  tags?: Map<string, string>
   income: IncomeRow[]
   installments: InstallmentRow[]
   receivables: ReceivableRow[]
@@ -80,6 +82,7 @@ export function exportRows(source: ExportSource, range: { start: string; end: st
       'Bill date': card ? expense.billingDate : '',
       'Due / expected date': expense.dueDate ?? '',
       Notes: expense.notes ?? '',
+      Tag: source.tags?.get(expense.id) ?? '',
     }))
   }
   // What an uploaded statement shows beyond the entries, so that the file adds up to the same totals as the ledger.

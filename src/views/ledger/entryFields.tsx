@@ -11,7 +11,7 @@ import { holdingsFor, holdingDay, alreadyIncluded } from './holdings'
 import type { EditTarget } from './lines'
 
 export const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'paymentMethod', 'tenure', 'rate', 'loanType'])
-export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'category', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
+export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'category', 'tag', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
 
 export function KindField({ value, flow, options, onChange }: { value: string; flow: Flow; options: EntryOption[]; onChange: (type: string, flow?: Flow) => void }) {
   const [openList, setOpenList] = useState(false)
@@ -57,7 +57,11 @@ export function KindField({ value, flow, options, onChange }: { value: string; f
   )
 }
 
-function PersonField({ label, value, names, onChange }: { label: string; value: string; names: string[]; onChange: (name: string) => void }) {
+const PERSON_WORDS = { first: 'No saved names yet. Type one to save it with this entry.', added: 'name', hint: 'Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.' }
+const TAG_WORDS = { first: 'No tags yet. Type one, such as Child or Parents.', added: 'tag', hint: 'Who this was for. You can filter by it in Insights, and add or change it later.' }
+
+/** A name to choose from a list or to type. `id` keeps the lists of two such fields apart. */
+function NameField({ id, label, value, names, words, onChange }: { id: string; label: string; value: string; names: string[]; words: typeof PERSON_WORDS; onChange: (name: string) => void }) {
   const [openList, setOpenList] = useState(false)
   // Every name shows until something is typed, even when the field already holds one.
   const [typed, setTyped] = useState(false)
@@ -71,12 +75,12 @@ function PersonField({ label, value, names, onChange }: { label: string; value: 
       <input
         role="combobox"
         aria-expanded={openList}
-        aria-controls="person-options"
+        aria-controls={`${id}-options`}
         aria-autocomplete="list"
-        aria-activedescendant={openList && shown[active] ? `person-option-${active}` : undefined}
+        aria-activedescendant={openList && shown[active] ? `${id}-option-${active}` : undefined}
         autoComplete="off"
         value={value}
-        placeholder={names.length ? 'Choose or type a name' : 'Type a name'}
+        placeholder={names.length ? `Choose or type a ${words.added}` : `Type a ${words.added}`}
         onFocus={begin}
         onClick={begin}
         onChange={(event) => { onChange(event.target.value); setTyped(true); setActive(-1); setOpenList(true) }}
@@ -93,14 +97,14 @@ function PersonField({ label, value, names, onChange }: { label: string; value: 
         }}
       />
       {openList && (
-        <ul className="kind-menu" role="listbox" id="person-options" onMouseDown={(event) => event.preventDefault()}>
+        <ul className="kind-menu" role="listbox" id={`${id}-options`} onMouseDown={(event) => event.preventDefault()}>
           {shown.map((name, index) => (
-            <li key={name}><button type="button" role="option" id={`person-option-${index}`} aria-selected={index === active} tabIndex={-1} ref={(node) => { if (index === active) node?.scrollIntoView({ block: 'nearest' }) }} onClick={() => choose(name)}><Icon name="person" size={18} />{name}</button></li>
+            <li key={name}><button type="button" role="option" id={`${id}-option-${index}`} aria-selected={index === active} tabIndex={-1} ref={(node) => { if (index === active) node?.scrollIntoView({ block: 'nearest' }) }} onClick={() => choose(name)}><Icon name="person" size={18} />{name}</button></li>
           ))}
-          {shown.length === 0 && <li className="hint">{names.length === 0 && !value.trim() ? 'No saved names yet. Type one to save it with this entry.' : `“${value.trim()}” will be saved as a new name.`}</li>}
+          {shown.length === 0 && <li className="hint">{names.length === 0 && !value.trim() ? words.first : `“${value.trim()}” will be saved as a new ${words.added}.`}</li>}
         </ul>
       )}
-      <p className="hint">Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.</p>
+      <p className="hint">{words.hint}</p>
     </Field>
   )
 }
@@ -169,13 +173,14 @@ function CardField({ draft, cards, onChange }: {
   )
 }
 
-export function DraftField({ field, draft, cards, loans, people, peopleNames, accounts, investments, categories, usualFor, currency, editing, onChange }: {
+export function DraftField({ field, draft, cards, loans, people, peopleNames, tagNames, accounts, investments, categories, usualFor, currency, editing, onChange }: {
   field: FieldKey
   draft: EntryDraft
   cards: CardRow[]
   loans: LoanRow[]
   people: ReceivableRow[]
   peopleNames: string[]
+  tagNames: string[]
   accounts: Account[]
   investments: Investment[]
   /** The names a card purchase can be sorted under. */
@@ -213,8 +218,9 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   if (field === 'person') {
     const names = [...new Set(peopleNames)]
     const required = canonicalType(draft.type) === 'Receivable'
-    return <PersonField label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'} value={draft.person} names={names} onChange={(person) => set({ person })} />
+    return <NameField id="person" words={PERSON_WORDS} label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'} value={draft.person} names={names} onChange={(person) => set({ person })} />
   }
+  if (field === 'tag') return <NameField id="tag" words={TAG_WORDS} label="Tag (optional)" value={draft.tag ?? ''} names={tagNames} onChange={(tag) => set({ tag })} />
   if (field === 'receivable') return (
     <Field label="Receivable">
       <select value={draft.receivable} onChange={(event) => set({ receivable: event.target.value })}>

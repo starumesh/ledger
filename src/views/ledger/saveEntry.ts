@@ -19,7 +19,7 @@ export function leftToPay(draft: EntryDraft, editing: EditTarget | null): bigint
 }
 
 /** Saves the entry. Gives back where it went, or for an EMI what to tell the person, or null for one that cannot repeat. */
-export async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null, newId: string, plan?: Pick<Planned, 'id' | 'theirs'>): Promise<{ table: 'expense' | 'income'; id: string } | { text: string; undo: () => Promise<void> } | null> {
+export async function saveDraft(draft: EntryDraft, categories: Category[], accounts: Account[], cards: CardRow[], loans: LoanRow[], people: ReceivableRow[], editing: EditTarget | null, investments: Investment[] | null, newId: string, plan?: Pick<Planned, 'id' | 'theirs'>, tagId?: string | null): Promise<{ table: 'expense' | 'income'; id: string } | { text: string; undo: () => Promise<void> } | null> {
   const investmentId = investments ? draft.investment || null : undefined
   const investmentIncluded = alreadyIncluded(draft, investments?.find((investment) => investment.id === draft.investment))
   const amount = Number(draft.amount).toFixed(2)
@@ -111,6 +111,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
       billingDate: draft.billDate || date,
       dueDate: draft.dueDate,
       notes: draft.notes,
+      tagId,
       keepPrivate: draft.keepPrivate,
     })
     return { table: 'expense', id }
@@ -136,6 +137,7 @@ export async function saveDraft(draft: EntryDraft, categories: Category[], accou
     notes: draft.notes,
     investmentId,
     investmentIncluded,
+    tagId,
     keepPrivate: draft.keepPrivate,
     paid,
   })

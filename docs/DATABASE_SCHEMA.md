@@ -9,6 +9,7 @@ All user-owned rows carry `user_id` (or `profiles.id`) equal to `auth.users.id`.
 | `profiles` | Username, email copy, display name, currency (INR), timezone (`Asia/Kolkata`). No password column. |
 | `categories` | Income and expense categories. System rows can be disabled, not deleted. `merged_into` is set on one that was merged into another, and on the earlier name of a renamed one. Entries saved under it go to the category it points to. |
 | `category_limits` | The monthly limit of a category from a month on, until a later row. A null amount means none. Never shared with Family. |
+| `tags` | Who expenses were for, such as Child. `expenses.tag_id` and `recurring_rules.tag_id` point to it. Deleting one clears both. Never shared with Family. |
 | `financial_accounts` | Savings, overdraft, pocket, wallet, cash and older UPI accounts, with an opening balance on an opening date. |
 | `account_transfers` | Money moved between two accounts of one person. |
 | `month_opening_balances` | An opening balance typed in for a month, used in place of the one worked out. |
@@ -224,6 +225,14 @@ By category, `category_expenses` decides what counts as spending, for the page a
 - What a statement shows beyond the entries has no category. It is shown apart, outside the total.
 - A limit is for one calendar month. It warns from 80% and never stops an entry.
 - Until `20270120090000_category_spending.sql` has run, the page says that it is not available yet, and no category can be renamed or merged.
+
+A tag says who an expense was for. `person_name` says who was paid. An expense has one tag at most, so tags add up to the total.
+
+- Only what counts as spending takes one (`canHaveTag`). It shows in the entry form, the Categories page, Settings and the export, and not on the Ledger.
+- An entry that a repeat adds starts with the tag of that repeat. Changing the tag of an entry also changes its repeat and the later entries still to be confirmed, if they had the same tag until then (`pass_tag_on`).
+- An entry saved with a tag that is gone is saved without one (`start_with_tag`).
+- Limits are hidden while a tag is picked, because a limit is for the whole category.
+- Until `20270121090000_expense_tags.sql` has run, the field, the filter and the list in Settings are left out.
 
 ## Accounts and transfers
 

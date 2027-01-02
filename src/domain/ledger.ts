@@ -73,6 +73,7 @@ export type FieldKey =
   | 'tenure'
   | 'rate'
   | 'person'
+  | 'tag'
   | 'receivable'
   | 'source'
   | 'actualDate'
@@ -107,6 +108,8 @@ export type EntryDraft = {
   tenure: string
   rate: string
   person: string
+  /** Who it was for. Undefined leaves it as it is. */
+  tag?: string
   receivable: string
   source: string
   actualDate: string
@@ -266,6 +269,7 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
     default:
       fields = ['amount', 'date', 'status', 'account', 'paymentMethod', 'dueDate', 'notes']
   }
+  if (canHaveTag(type, flow)) fields = [...fields, 'tag']
   const invests = investmentEntry(type, flow)
   // The holding says where the money goes or comes from, so a person or a typed source is not asked for as well.
   const named = INVESTMENT_RETURN_ENTRIES.some((name) => name.toLowerCase() === type.trim().toLowerCase())
@@ -278,6 +282,11 @@ export function visibleFields(type: string, status: string, flow: Flow = ''): Fi
 /** Whether an entry is a bill that Family shares unless it is kept private. A card shares its purchases when it is selected. */
 export function isSharedBill(type: string, flow: Flow = ''): boolean {
   return ['Expense', 'Other Payment', 'custom'].includes(resolveType(type, flow)) && investmentEntry(type, flow) === null
+}
+
+/** Whether an entry can say who it was for: everything that Insights counts as spending. */
+export function canHaveTag(type: string, flow: Flow = ''): boolean {
+  return isSharedBill(type, flow) || resolveType(type, flow) === 'Card Expense'
 }
 
 /** Where an entry of this type is kept, for those that can be private. EMIs and card bills belong to a loan or card. */

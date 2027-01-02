@@ -19,6 +19,8 @@ import { CardEmiForm, CardEmiTable } from './cardEmis'
 import { RecurringPanel, SourceSelect, readSource } from './recurringPanel'
 import type { FamilyStatus } from '../domain/family'
 import { CategorySettings } from './categorySettings'
+import { TagSettings } from './tagSettings'
+import type { Tag } from '../domain/tags'
 import { FamilyPanel } from './familyPanel'
 import type { PeopleWaiting } from '../services/repository'
 import { DeleteAccount, EmailPanel } from './accountHelp'
@@ -32,6 +34,8 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
   const [people, setPeople] = useState<Person[]>([])
   /** Null while loading, or while recurring entries cannot be stored yet. */
   const [rules, setRules] = useState<RecurringRule[] | null>(null)
+  /** Null while loading, or while tags cannot be stored yet. */
+  const [tags, setTags] = useState<Tag[] | null>(null)
   const [confirm, setConfirm] = useState('')
   const [widgets, setWidgets] = useState<Widgets | null>(null)
   const latestWidgets = useRef<Widgets>({})
@@ -122,6 +126,7 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
   const [storesSource, setStoresSource] = useState(false)
   useEffect(() => { void api.canStoreLastFour().then(setStoresDigits); void api.canStoreAccountTypes().then(setStoresTypes); void api.canStoreLoanSource().then(setStoresSource) }, [])
   useEffect(() => { api.listRecurring().then(setRules).catch((err) => setError(plainError(err))) }, [profile.id])
+  useEffect(() => { api.listTags().then(setTags).catch((err) => setError(plainError(err))) }, [profile.id])
   useEffect(() => { if (rules && window.location.hash.endsWith('/recurring')) goToSection('settings-recurring') }, [rules !== null])
   useEffect(() => { if (family && window.location.hash.endsWith('/family')) goToSection('settings-family') }, [family !== null, rules !== null])
 
@@ -281,6 +286,12 @@ export function Settings({ profile, launch, family, people: toAnswer, onFamily, 
       />
         </div>
       </details>
+      {tags && <details className="panel settings-card settings-disclosure" id="settings-tags">
+        <summary><SectionIcon name="person" /><span><strong>Tags</strong><small>{tags.length === 0 ? 'Who an expense was for' : count(tags.length, 'tag', 'tags')}</small></span></summary>
+        <div className="settings-disclosure-content">
+          <TagSettings tags={tags} confirm={confirm} onConfirm={setConfirm} onTags={setTags} onError={setError} onInfo={setInfo} />
+        </div>
+      </details>}
       <details className="panel settings-card settings-disclosure" id="settings-export">
         <summary><SectionIcon name="download" /><span><strong>Export data</strong><small>Download your entries for Excel or Google Sheets</small></span></summary>
         <div className="settings-disclosure-content">
