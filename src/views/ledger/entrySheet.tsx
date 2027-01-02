@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { AppError, plainError } from '../../services/errors'
-import { NEW_INVESTMENT, PRIVATE_TABLES, canHaveTag, defaultStatus, entryOptions, investmentEntry, privateTable, resolveType, validateEntry, visibleFields, type EntryDraft, type Flow } from '../../domain/ledger'
+import { NEW_INVESTMENT, PRIVATE_TABLES, canHaveTag, defaultStatus, entryOptions, investmentEntry, privateTable, resolveType, validateEntry, visibleFields, type EntryDraft, type FieldKey, type Flow } from '../../domain/ledger'
+import { entryRows } from '../../domain/entryLayout'
 import { Button, Field, FormError } from '../../components/ui'
 import { Icon } from '../../components/icons'
 import { investmentKindOf, sameHolding, type Investment } from '../../domain/investments'
@@ -15,7 +16,7 @@ import type { LedgerData } from '../../services/screens'
 import type { EditTarget, Line } from './lines'
 import { createHolding, holdingsFor } from './holdings'
 import { leftToPay, saveDraft } from './saveEntry'
-import { DraftField, ENTRY_FIELD_ORDER, KindField, OPTIONAL } from './entryFields'
+import { DraftField, KindField, OPTIONAL, fieldHint } from './entryFields'
 import { LimitNote } from './limitNote'
 import { leaveRef } from '../../components/leaving'
 import { isPrivateEntry } from '../../services/family'
@@ -104,7 +105,10 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
     setTags([...tags, added])
     return added.id
   }
+  /** Whether the person chose the date. Until then it follows the type. */
+  const [dated, setDated] = useState(editing !== null || plan !== undefined)
   const change = (next: EntryDraft) => {
+    if (next.date !== draft.date) setDated(true)
     // A category the person chose themselves stays.
     if (next.person === draft.person || resolveType(next.type, next.flow) !== 'Card Expense' || (draft.category && draft.category !== filledIn)) return setDraft(next)
     const category = usual[next.person.trim().toLowerCase()] ?? ''
@@ -126,7 +130,9 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
     const keepsHolding = type === draft.type || (investmentEntry(type, flow) !== null && investmentEntry(type, flow) === investmentEntry(draft.type, draft.flow) && investmentKindOf(type) === investmentKindOf(draft.type))
     const own = holdingsFor(investments ?? [], type).own
     const holding = keepsHolding ? draft.investment : !editing && investmentEntry(type, flow) === 'paid-in' && own.length === 1 ? own[0].id : ''
-    setDraft({ ...draft, type, flow, category, investment: holding, investmentName: keepsHolding ? draft.investmentName : '', investmentIncluded: keepsHolding ? draft.investmentIncluded : '', status: sameKind ? draft.status : defaultStatus(type, flow) })
+    // A purchase is often added days later, and its date decides the bill it is on, so today is not filled in for it.
+    const dates = dated || onCard === wasOnCard ? {} : onCard ? { date: '', billDate: '', dueDate: '' } : { date: start.draft.date || todayIso(), billDate: '', dueDate: '' }
+    setDraft({ ...draft, ...dates, type, flow, category, investment: holding, investmentName: keepsHolding ? draft.investmentName : '', investmentIncluded: keepsHolding ? draft.investmentIncluded : '', status: sameKind ? draft.status : defaultStatus(type, flow) })
   }
 
   const fields = visibleFields(draft.type, draft.status, draft.flow).filter((field) => (field !== 'investment' || investments !== null) && (field !== 'actualDate' || draft.status !== 'paid' || leftToPay(draft, editing) > 0n))
@@ -152,17 +158,19 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   /** Goes away once the amount, date or account is changed. */
   const asked = twin !== null && twin.of === JSON.stringify(movesAtOnce(draft, todayIso()))
   const title = editing ? 'Edit entry' : plan ? 'Add to ledger' : 'Add entry'
-  const primaryFields = fields.filter((field) => !OPTIONAL.has(field)).sort((left, right) => ENTRY_FIELD_ORDER.indexOf(left) - ENTRY_FIELD_ORDER.indexOf(right))
+  const rows = entryRows(fields.filter((field) => !OPTIONAL.has(field)))
+
+  const fieldOf = (field: FieldKey) => <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} categories={choices} currency={currency} editing={editing} onChange={change} />
 
   return (
     <div className="sheet-back" ref={leaveRef} onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
+      <div className="sheet entry-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <header className="entry-sheet-heading"><div><h2>{title}</h2><p>{editing ? 'Update the linked record, amount, or dates.' : plan ? 'Fill in what is left. It then moves out of Coming up.' : 'Choose a type to see the relevant fields.'}</p></div><button type="button" className="edit-icon" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
         <form className="entry-form" onSubmit={async (event) => {
           event.preventDefault()
           const errors = validateEntry(draft)
           if (tags && draft.tag?.trim() && canHaveTag(draft.type, draft.flow) && tagProblem(draft.tag)) errors.push(tagProblem(draft.tag))
-          if (plan && !draft.date) errors.push('Choose the date.')
+          if (!draft.date && (plan || (!editing && resolveType(draft.type, draft.flow) === 'Card Expense'))) errors.push('Choose the date.')
           if (draft.status === 'paid' && fields.includes('actualDate') && draft.actualDate > todayIso()) errors.push('The paid date cannot be in the future.')
           if (editing?.table === 'expense' && start.draft.status !== 'paid' && Number(draft.amount) < Number(editing.amountPaid)) errors.push(`You have already paid ${money(editing.amountPaid)} of this, so the amount cannot be less.`)
           const repeats = repeat && repeatable
@@ -221,40 +229,41 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
         }}>
           <FormError errors={formErrors} />
           <div className="entry-field entry-field-type"><KindField value={draft.type} flow={draft.flow} options={options} tag={tags && canHaveTag(draft.type, draft.flow) ? { value: draft.tag ?? savedTag, names: tags.map((tag) => tag.name), onChange: (tag) => setDraft({ ...draft, tag }) } : undefined} onChange={chooseType} /></div>
-          <div className="entry-primary-grid">
-            {primaryFields.map((field) => (
-              <div key={field} className={`entry-field entry-field-${field}`}>
-                <DraftField field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
-              </div>
-            ))}
+          <div className="entry-rows">
+            {rows.map((row) => {
+              const hints = [...new Set(row.map((field) => fieldHint(field, { draft, cards, loans, accounts, usualFor })).filter(Boolean))]
+              return (
+                <Fragment key={row[0]}>
+                  {row.map((field) => <div key={field} className={`entry-field entry-field-${field}${row.length === 1 ? ' is-wide' : ''}`}>{fieldOf(field)}</div>)}
+                  {hints.map((hint) => <p key={hint} className="hint">{hint}</p>)}
+                </Fragment>
+              )
+            })}
           </div>
           {editing && extraFields.length > 0 && (
             <details className="entry-details">
               <summary>Additional details</summary>
-              <div className="entry-secondary-grid">
-                {extraFields.map((field) => (
-                  <DraftField key={field} field={field} draft={draft} cards={cards} loans={loans} people={people} peopleNames={peopleNames} accounts={accounts} investments={investments ?? []} categories={choices} usualFor={usualFor} currency={currency} editing={editing} onChange={change} />
-                ))}
-              </div>
+              <div className="entry-rows">{extraFields.map((field) => <div key={field} className="entry-field">{fieldOf(field)}</div>)}</div>
             </details>
           )}
           <LimitNote draft={draft} editing={editing} money={money} />
-          {repeatable && <div className="entry-repeat">
+          {(repeatable || canBePrivate) && <div className="entry-options">
+          {repeatable && <div>
             <label className="manual-opening-toggle"><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} />Repeat this entry</label>
-            {repeat && <div className="form-grid">
-              {canChoose && <RepeatsField value={repeatEvery} onChange={setRepeatEvery} />}
-              <Field label="End date (optional)"><input type="date" value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></Field>
+            {repeat && <div className="entry-rows">
+              {canChoose && <div className="entry-field"><RepeatsField value={repeatEvery} onChange={setRepeatEvery} /></div>}
+              <div className="entry-field"><Field label="End date (optional)"><input type="date" value={repeatUntil} onChange={(event) => setRepeatUntil(event.target.value)} /></Field></div>
             </div>}
             {repeat && <p className="hint">{repeatingLoan
               ? `${repeatingLoan.name} already shows its EMI of ${money(repeatingLoan.emiAmount)} every month. If this is the same payment, do not repeat it, or it will count twice.`
               : `A new entry is added ${everyLabel(repeatEvery).toLowerCase()} from its date for you to confirm, up to the end date if you set one.${fields.includes('account') && !draft.account ? ' You choose the account each time, because none is chosen here.' : ''}`}</p>}
           </div>}
-          {canBePrivate && <div className="entry-repeat">
+          {canBePrivate && <div>
             <label className="manual-opening-toggle"><input type="checkbox" checked={draft.keepPrivate ?? wasPrivate} onChange={(event) => setDraft({ ...draft, keepPrivate: event.target.checked })} />Keep private from {partner}</label>
             {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{jointAccount ? `This account is joint, so ${partner} still sees the amount, marked “Private”.` : <>{partner} does not see this entry{repeat ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</>}</p>}
           </div>}
+          </div>}
           {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only{tags && !editedLine.positive ? ', except the tag, which its later entries get too' : ''}. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}
-          {draft.status === 'paid' && <p className="hint">Paid records a cash movement from the selected account.</p>}
           {asked && <p ref={bringIntoView} className="limit-note is-near" role="alert">{twin.text}</p>}
           <div className="entry-sheet-actions"><Button type="button" tone="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : asked ? 'Add it again' : title}</Button></div>
         </form>
