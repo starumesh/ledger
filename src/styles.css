@@ -33,6 +33,7 @@
   --series-invested: #2f8f6a;
   --shadow: 0 1px 2px rgba(21, 39, 63, 0.05);
   --shadow-pop: 0 12px 32px rgba(21, 39, 63, 0.16);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356657b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 9 7 7 7-7'/%3E%3C/svg%3E");
   --radius: 14px;
   --radius-control: 10px;
   --control: 42px;
@@ -73,6 +74,7 @@
   --series-income: #4d95d6;
   --series-expense: #c9794f;
   --series-invested: #4fae86;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239dabbe' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 9 7 7 7-7'/%3E%3C/svg%3E");
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
@@ -388,8 +390,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .part-paid ul { margin: 4px 0 0; padding: 0; list-style: none; }
 .part-paid li { display: flex; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); font-size: 14px; }
 .part-paid li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.entry-repeat { margin-top: 14px; }
-.entry-repeat .hint { margin: 6px 0 0; }
 
 /* Activity */
 .activity { margin-top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; scroll-margin-top: 80px; }
@@ -427,16 +427,27 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .kind-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; color: var(--ink); padding: 8px 10px; border-radius: 7px; cursor: pointer; transition: color .15s ease, background .15s ease, border-color .15s ease; }
 .kind-menu button .icon { color: var(--muted); }
 .kind-menu button:hover, .kind-menu button:focus-visible, .kind-menu button[aria-selected=true] { background: var(--tint); }
-.kind-flow { margin-left: auto; color: var(--muted); font-size: 12.5px; }
 .kind-menu .hint { padding: 8px 10px; }
-.kind-input { position: relative; display: block; }
-.field .kind-input.can-tag input { padding-right: 48px; }
-.field .kind-input.tagged input { padding-right: 148px; }
-.kind-tag { position: absolute; top: 50%; right: 4px; display: inline-flex; align-items: center; gap: 6px; max-width: 136px; min-width: 36px; height: 34px; padding: 0 9px; color: var(--muted); background: none; border: 0; border-radius: 8px; font-size: 13px; font-weight: 500; transform: translateY(-50%); cursor: pointer; transition: color .15s ease, background .15s ease; }
+.picker { position: relative; }
+.picker > .kind-menu { position: absolute; top: 100%; right: 0; left: 0; z-index: 5; max-height: min(280px, 46dvh); box-shadow: var(--shadow-pop); }
+.picker > .kind-groups { max-height: min(380px, 50dvh); padding: 4px 8px 8px; overscroll-behavior: contain; }
+.kind-groups > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 6px; }
+.kind-groups p { grid-column: 1 / -1; margin: 10px 10px 4px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.kind-groups button { min-height: 40px; font-size: 14.5px; line-height: 1.25; }
+.kind-groups button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kind-groups button .icon { flex: none; }
+.kind-menu button.is-active { background: var(--tint); box-shadow: inset 0 0 0 1px var(--accent); }
+.kind-groups button[aria-selected=true], .kind-groups button[aria-selected=true] .icon { color: var(--accent); font-weight: 600; }
+.kind-box { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 34px 0 8px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--chevron) no-repeat right 12px center / 14px, var(--surface); cursor: text; }
+.kind-box:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
+.kind-box:focus-within { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 22%, transparent); }
+.field .kind-box input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
+.kind-box input::placeholder { font-weight: 400; }
+.kind-tag { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 136px; min-width: 36px; height: 36px; padding: 0 9px; color: var(--muted); background: none; border: 0; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; transition: color .15s ease, background .15s ease; }
 .kind-tag .icon { flex: none; }
 .kind-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind-tag:hover, .kind-tag[aria-expanded=true] { color: var(--ink); background: var(--tint); }
-.kind-input.tagged .kind-tag { color: var(--accent); background: var(--tint); }
+.kind-tag.is-set { color: var(--accent); background: var(--tint); }
 .kind-tag-field { margin-top: 10px; }
 .mobile-list { display: none; }
 
@@ -465,6 +476,31 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .amount-input i { color: var(--muted); font-size: 22px; font-style: normal; }
 .field .amount-input input { min-height: 54px; padding: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; border: 0; outline: 0; background: transparent; }
 .amount-input input::placeholder { color: color-mix(in srgb, var(--muted) 55%, transparent); }
+.entry-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
+.entry-rows > .entry-field { grid-column: auto; }
+.entry-rows > .is-wide, .entry-rows > .hint, .entry-rows > .entry-field:only-child { grid-column: 1 / -1; }
+.entry-form .entry-rows > .hint { margin: -8px 0 0; }
+.entry-rows .entry-field-notes input { min-height: 56px; }
+/* One look for every box, so that a list and a date side by side are the same size on every phone. */
+.entry-form .field select, .entry-form .field input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; height: 44px; }
+.entry-form .field select { padding-right: 34px; background: var(--chevron) no-repeat right 12px center / 14px, var(--surface); text-overflow: ellipsis; }
+.entry-form .field input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+.entry-rows .field > input:not([type]) { height: 44px; }
+.entry-rows .entry-field-notes .field > input { height: 56px; }
+.entry-rows .field > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-rows .entry-field-investment .field > span:first-child { white-space: normal; }
+.entry-rows .picker > .kind-menu { left: auto; width: max(100%, 260px); }
+.entry-rows .is-wide .picker > .kind-menu { width: 100%; }
+.entry-options { border: 1px solid var(--line); border-radius: var(--radius-control); }
+.entry-options > div { padding: 2px 14px; }
+.entry-options > div + div { border-top: 1px solid var(--line); }
+.entry-options .manual-opening-toggle { min-height: 42px; font-weight: 500; cursor: pointer; }
+.entry-options .manual-opening-toggle input { width: 18px; height: 18px; margin: 0; }
+.entry-options .entry-rows { padding: 6px 0 2px; }
+.entry-form .entry-options .hint { margin: 6px 0 12px; }
+.entry-sheet { min-height: min(640px, calc(100dvh - 40px)); }
+.entry-sheet .entry-form { flex: 1; }
+.entry-sheet .entry-sheet-actions { margin-top: auto; z-index: 1; }
 .entry-form .hint { margin: 5px 0 0; }
 .entry-details { border-top: 1px solid var(--line); padding-top: 12px; }
 .entry-details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
@@ -1118,6 +1154,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .entry-field-notes input { min-height: var(--control); }
   .entry-sheet-actions { margin: 4px -18px 0; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); }
   .entry-sheet-actions .btn { flex: 1; }
+  /* One height for every type, so that the form does not jump when the type changes. */
+  .entry-sheet { height: 92dvh; }
+  .entry-rows { gap: 12px; }
+  .entry-rows .entry-field-notes .field > input, .entry-rows .entry-field-notes input { height: 44px; min-height: 44px; }
+  .entry-rows > .entry-field-amount, .entry-rows > .entry-field-notes { grid-column: 1 / -1; }
   .field input, .field select, .control { font-size: 16px; }
   .stat-row { padding: 16px 0; }
   .stat-row > div { padding: 0 16px; }
@@ -1167,6 +1208,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .settings-message { bottom: calc(74px + env(safe-area-inset-bottom)); }
   .settings-directory .ledger-table { display: block; }
 }
+@media (max-width: 350px) { .kind-groups > div { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 345px) { .topbar-brand > span:last-child { display: none; } }
 @media (max-width: 420px) {
   .settings-preferences { align-items: flex-start; flex-direction: column; gap: 8px; }

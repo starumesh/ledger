@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NEW_INVESTMENT, canonicalType, investmentEntry, paidOn, type EntryDraft, type EntryOption, type FieldKey, type Flow } from '../../domain/ledger'
+import { optionGroups } from '../../domain/entryLayout'
 import { withDigits } from '../../domain/lastFour'
 import { cardCycle } from '../../domain/cardPurchase'
 import { Field } from '../../components/ui'
@@ -11,73 +12,145 @@ import { holdingsFor, holdingDay, alreadyIncluded } from './holdings'
 import type { EditTarget } from './lines'
 
 export const OPTIONAL = new Set<FieldKey>(['bank', 'statementRef', 'paymentMethod', 'tenure', 'rate', 'loanType'])
-export const ENTRY_FIELD_ORDER: FieldKey[] = ['amount', 'notes', 'investment', 'card', 'loan', 'account', 'toAccount', 'person', 'category', 'receivable', 'date', 'billDate', 'dueDate', 'status', 'source', 'actualDate', 'description']
-
 export type TagChoice = { value: string; names: string[]; onChange: (tag: string) => void }
 
+/** The option above or below another one on screen, which can be in the next group. */
+function optionBeside(current: HTMLElement, down: boolean): HTMLElement | undefined {
+  const from = current.getBoundingClientRect()
+  const away = (node: HTMLElement) => {
+    const box = node.getBoundingClientRect()
+    return { node, rows: down ? box.top - from.top : from.top - box.top, across: Math.abs(box.left - from.left) }
+  }
+  const all = [...current.closest('[role=listbox]')!.querySelectorAll<HTMLElement>('[role=option]')]
+  return all.map(away).filter((item) => item.rows > 1).sort((left, right) => left.rows - right.rows || left.across - right.across)[0]?.node
+}
+
+/**
+ * The entry type, to choose from a list or to type. What is typed takes effect once it names a type on the list, and
+ * otherwise on leaving the field, so the form below does not change with every letter.
+ */
 export function KindField({ value, flow, options, tag, onChange }: { value: string; flow: Flow; options: EntryOption[]; /** Left out for an entry that can't have a tag. */ tag?: TagChoice; onChange: (type: string, flow?: Flow) => void }) {
   const [openList, setOpenList] = useState(false)
   const [tagging, setTagging] = useState(false)
   const tagName = tag?.value.trim() ?? ''
   // What is being typed. Null while the field shows the chosen type.
   const [text, setText] = useState<string | null>(null)
-  const chosen = useRef({ name: value, flow })
-  const query = (text ?? '').trim().toLowerCase()
-  const closing = useRef(0)
+  const [active, setActive] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (openList) list.current?.scrollIntoView({ block: 'nearest' }) }, [openList])
+  useEffect(() => { if (active) document.getElementById(active)?.scrollIntoView({ block: 'nearest' }) }, [active])
+  const typed = (text ?? '').trim()
+  // True once a choice has replaced what was typed, which leaving the field must then not bring back.
+  const settled = useRef(false)
+  const named = (name: string) => options.find((option) => option.name.toLowerCase() === name.toLowerCase())
+  const groups = optionGroups(options.filter((option) => option.name.toLowerCase().includes(typed.toLowerCase())))
+  const idOf = (option: EntryOption) => `kind-${option.flow}-${option.name}`.replace(/\s+/g, '-')
+  const isChosen = (option: EntryOption) => option.name === value && (option.flow === flow || !flow)
+  /** A moment later, because a click puts the cursor somewhere after this. */
+  const selectAll = () => requestAnimationFrame(() => input.current?.select())
   const begin = () => {
-    window.clearTimeout(closing.current)
+    if (openList) return
+    setTagging(false)
+    setActive('')
     setOpenList(true)
-    if (text !== null) return
-    chosen.current = { name: value, flow }
-    setText('')
+    // Typing then replaces the chosen type.
+    selectAll()
   }
-  const shown = options.filter((option) => !query || option.name.toLowerCase().includes(query))
+  const close = () => { setOpenList(false); setText(null); setActive('') }
+  const choose = (name: string, picked: Flow | undefined, tapped: boolean) => {
+    settled.current = true
+    onChange(name, picked)
+    close()
+    // A tap is done with the field, so a phone can put its keyboard away. From the keyboard, typing goes on and replaces the choice.
+    if (tapped) input.current?.blur()
+    else selectAll()
+  }
+  const keepTyped = () => { if (!settled.current && typed && typed !== value) onChange(named(typed)?.name ?? typed) }
+  const type = (next: string) => {
+    settled.current = false
+    setText(next)
+    setOpenList(true)
+    const match = named(next.trim())
+    const word = next.trim().toLowerCase()
+    const found = optionGroups(options.filter((option) => option.name.toLowerCase().includes(word))).flatMap((group) => group.options)
+    const first = found.find((option) => option.name.toLowerCase().startsWith(word)) ?? found[0]
+    setActive(word ? match ? idOf(match) : first ? idOf(first) : 'kind-own' : '')
+    if (match && match.name !== value) onChange(match.name)
+  }
   return (
-    <>
+    <div className="picker">
       <Field label="Entry type">
-        <span className={`kind-input${tag ? ' can-tag' : ''}${tagName ? ' tagged' : ''}`}>
+        <span className="kind-box">
+          <span className="kind-icon"><Icon name={flow === 'income' ? 'income' : kindIcon(value)} size={18} /></span>
           <input
+            ref={input}
             role="combobox"
             aria-label="Entry type"
             aria-expanded={openList}
+            aria-controls="kind-options"
             aria-autocomplete="list"
-            placeholder="Rent, Electricity, Salary…"
+            aria-activedescendant={openList && active ? active : undefined}
+            autoComplete="off"
+            placeholder="Search or type your own"
             value={text ?? value}
             onFocus={begin}
             onClick={begin}
-            onChange={(event) => { setText(event.target.value); setOpenList(true); if (event.target.value.trim()) onChange(event.target.value); else onChange(chosen.current.name, chosen.current.flow) }}
-            onBlur={() => { setText(null); closing.current = window.setTimeout(() => setOpenList(false), 150) }}
+            onChange={(event) => type(event.target.value)}
+            onBlur={() => { keepTyped(); close() }}
+            onKeyDown={(event) => {
+              const current = openList && active ? document.getElementById(active) : null
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault()
+                if (!openList) return begin()
+                const next = current ? optionBeside(current, event.key === 'ArrowDown') : list.current?.querySelector<HTMLElement>('[aria-selected=true]') ?? list.current?.querySelector<HTMLElement>('[role=option]')
+                if (next) setActive(next.id)
+              } else if (event.key === 'Enter' && openList) {
+                // Chooses, and does not save the form.
+                event.preventDefault()
+                if (current) current.click()
+                else close()
+              } else if (event.key === 'Escape' && openList) {
+                event.stopPropagation()
+                close()
+              }
+            }}
           />
           {tag && (
-            <button type="button" className="kind-tag" aria-expanded={tagging} aria-label={tagName ? `Tag: ${tagName}` : 'Add a tag'} title={tagName ? `Tag: ${tagName}` : 'Add a tag'} onMouseDown={(event) => event.preventDefault()} onClick={() => { setOpenList(false); setTagging(!tagging) }}>
+            <button type="button" className={`kind-tag${tagName ? ' is-set' : ''}`} aria-expanded={tagging} aria-label={tagName ? `Tag: ${tagName}` : 'Add a tag'} title={tagName ? `Tag: ${tagName}` : 'Add a tag'} onMouseDown={(event) => event.preventDefault()} onClick={() => { keepTyped(); close(); setTagging(!tagging) }}>
               <Icon name="tag" size={18} />{tagName && <span>{tagName}</span>}
             </button>
           )}
         </span>
-        {openList && (
-          <ul className="kind-menu" role="listbox">
-            {shown.map((option) => (
-              <li key={`${option.flow}-${option.name}`}>
-                <button type="button" role="option" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(option.name, option.flow); setText(null); setOpenList(false) }}><Icon name={option.flow === 'income' ? 'income' : kindIcon(option.name)} size={18} />{option.name}{option.flow === 'income' && <span className="kind-flow">Income</span>}</button>
-              </li>
-            ))}
-            {shown.length === 0 && <li className="hint">Use “{(text ?? value).trim()}” as its own kind.</li>}
-          </ul>
-        )}
       </Field>
+      {openList && (
+        <div className="kind-menu kind-groups" role="listbox" id="kind-options" aria-label="Entry types" ref={list} onMouseDown={(event) => event.preventDefault()}>
+          {groups.map((group) => (
+            <div key={group.name} role="group" aria-label={group.name}>
+              <p aria-hidden="true">{group.name}</p>
+              {group.options.map((option) => (
+                <button key={idOf(option)} id={idOf(option)} type="button" role="option" tabIndex={-1} aria-selected={isChosen(option)} className={idOf(option) === active ? 'is-active' : undefined} onClick={(event) => choose(option.name, option.flow, event.detail > 0)}>
+                  <Icon name={option.flow === 'income' ? 'income' : kindIcon(option.name)} size={18} /><span>{option.name}</span>{isChosen(option) && <Icon name="check" size={16} />}
+                </button>
+              ))}
+            </div>
+          ))}
+          {typed && !named(typed) && <button id="kind-own" type="button" role="option" tabIndex={-1} aria-selected={false} className={active === 'kind-own' ? 'is-active' : undefined} onClick={(event) => choose(typed, undefined, event.detail > 0)}><Icon name="plus" size={18} /><span>Use “{typed}” as its own type</span></button>}
+        </div>
+      )}
       {tag && tagging && <div className="kind-tag-field"><NameField id="tag" words={TAG_WORDS} label="Tag" icon="tag" value={tag.value} names={tag.names} onChange={tag.onChange} onDone={() => setTagging(false)} /></div>}
-    </>
+    </div>
   )
 }
 
-const PERSON_WORDS = { first: 'No saved names yet. Type one to save it with this entry.', added: 'name', hint: 'Choose an existing person or vendor, or type a new name; new names are saved when you add the entry.' }
-const TAG_WORDS = { first: 'Any text, such as Child. You can filter by it in Insights.', added: 'tag', hint: '' }
+const PERSON_WORDS = { first: 'No saved names yet. Type one to save it with this entry.', added: 'name' }
+const TAG_WORDS = { first: 'Any text, such as Child. You can filter by it in Insights.', added: 'tag' }
 
 /**
  * A name to choose from a list or to type. `id` keeps the lists of two such fields apart.
  * One with `onDone` is opened for a single choice: it takes the cursor at once, and calls that when it can close.
  */
-function NameField({ id, label, value, names, words, icon = 'person', onChange, onDone }: { id: string; label: string; value: string; names: string[]; words: typeof PERSON_WORDS; icon?: IconName; onChange: (name: string) => void; onDone?: () => void }) {
+function NameField({ id, label, value, names, words, placeholder, icon = 'person', onChange, onDone }: { id: string; label: string; value: string; names: string[]; words: typeof PERSON_WORDS; placeholder?: string; icon?: IconName; onChange: (name: string) => void; onDone?: () => void }) {
   const [openList, setOpenList] = useState(onDone !== undefined)
   // Every name shows until something is typed, even when the field already holds one.
   const [typed, setTyped] = useState(false)
@@ -87,7 +160,6 @@ function NameField({ id, label, value, names, words, icon = 'person', onChange, 
   const begin = () => { if (!openList) { setTyped(false); setActive(-1); setOpenList(true) } }
   const choose = (name: string) => { onChange(name); setOpenList(false); onDone?.() }
   const field = (
-    <>
       <input
         role="combobox"
         aria-label={onDone && label}
@@ -98,7 +170,7 @@ function NameField({ id, label, value, names, words, icon = 'person', onChange, 
         autoComplete="off"
         autoFocus={onDone !== undefined}
         value={value}
-        placeholder={names.length ? `Choose or type a ${words.added}` : `Type a ${words.added}`}
+        placeholder={placeholder ?? (names.length ? `Choose or type a ${words.added}` : `Type a ${words.added}`)}
         onFocus={begin}
         onClick={begin}
         onChange={(event) => { onChange(event.target.value); setTyped(true); setActive(-1); setOpenList(true) }}
@@ -119,6 +191,11 @@ function NameField({ id, label, value, names, words, icon = 'person', onChange, 
           }
         }}
       />
+  )
+  // The icon that opens it already says what it is, so it shows no label of its own.
+  return (
+    <div className="picker">
+      {onDone ? <div className="field">{field}</div> : <Field label={label}>{field}</Field>}
       {openList && (
         <ul className="kind-menu" role="listbox" id={`${id}-options`} onMouseDown={(event) => event.preventDefault()}>
           {shown.map((name, index) => (
@@ -128,11 +205,8 @@ function NameField({ id, label, value, names, words, icon = 'person', onChange, 
           {shown.length === 0 && <li className="hint">{names.length === 0 && !value.trim() ? words.first : `“${value.trim()}” will be saved as a new ${words.added}.`}</li>}
         </ul>
       )}
-      {words.hint && <p className="hint">{words.hint}</p>}
-    </>
+    </div>
   )
-  // The icon that opens it already says what it is, so it shows no label of its own.
-  return onDone ? <div className="field">{field}</div> : <Field label={label}>{field}</Field>
 }
 
 function HoldingField({ draft, investments, editing, onChange }: { draft: EntryDraft; investments: Investment[]; editing: boolean; onChange: (next: EntryDraft) => void }) {
@@ -182,24 +256,34 @@ function CardField({ draft, cards, onChange }: {
   cards: CardRow[]
   onChange: (next: EntryDraft) => void
 }) {
-  const selected = cards.find((card) => card.id === draft.card)
   return (
     <Field label="Card">
       <select value={draft.card} onChange={(event) => {
         const card = cards.find((item) => item.id === event.target.value)
-        const cycle = card ? cardCycle(draft.date || todayIso(), card.billingDay, card.dueDay) : { billDate: '', dueDate: '' }
+        // The dates of the bill follow from the day of the purchase, so they wait for it.
+        const cycle = card && draft.date ? cardCycle(draft.date, card.billingDay, card.dueDay) : { billDate: '', dueDate: '' }
         onChange({ ...draft, card: event.target.value, bank: card?.bank ?? draft.bank, ...cycle })
       }}>
         <option value="">{cards.length ? 'Choose a card' : 'No cards yet'}</option>
         {cards.map((card) => <option key={card.id} value={card.id}>{withDigits(card)}</option>)}
       </select>
-      {!cards.length && <p className="hint">Add a credit card in Settings before recording a card entry.</p>}
-      {selected && <p className="hint">Bill and due dates use this card’s saved cycle.</p>}
     </Field>
   )
 }
 
-export function DraftField({ field, draft, cards, loans, people, peopleNames, accounts, investments, categories, usualFor, currency, editing, onChange }: {
+/** What to say under the row that a field is in. It gets the full width there, so that two fields side by side stay level. */
+export function fieldHint(field: FieldKey, { draft, cards, loans, accounts, usualFor }: { draft: EntryDraft; cards: CardRow[]; loans: LoanRow[]; accounts: Account[]; /** The person or vendor that the category was filled in for, if it was. */ usualFor: string }): string {
+  if (field === 'card' && !cards.length) return 'Add a credit card in Settings before recording a card entry.'
+  if (field === 'billDate' && cards.some((card) => card.id === draft.card)) return draft.date ? 'Bill and due dates use this card’s saved cycle.' : 'Enter the date, and the bill and due dates are filled in from this card’s saved cycle.'
+  if (field === 'loan' && !loans.length) return 'Add a loan in Settings first.'
+  if (field === 'category' && usualFor) return `The category is filled in because you last chose it for ${usualFor}.`
+  if (field === 'account' && !accounts.some((account) => account.enabled)) return 'Add or enable an account in Settings first.'
+  if (field === 'toAccount') return 'Moves money between your own accounts. It is not counted as spending or income.'
+  if (field === 'status' && draft.status === 'paid') return 'Paid records a cash movement from the selected account.'
+  return ''
+}
+
+export function DraftField({ field, draft, cards, loans, people, peopleNames, accounts, investments, categories, currency, editing, onChange }: {
   field: FieldKey
   draft: EntryDraft
   cards: CardRow[]
@@ -210,8 +294,6 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   investments: Investment[]
   /** The names a card purchase can be sorted under. */
   categories: string[]
-  /** The person or vendor that the category was filled in for, if it was. */
-  usualFor: string
   currency: string
   editing: EditTarget | null
   onChange: (next: EntryDraft) => void
@@ -222,7 +304,7 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
   if (field === 'date') return <Field label="Date"><input type="date" value={draft.date} onChange={(event) => {
     const date = event.target.value
     const card = canonicalType(draft.type) === 'Card Expense' ? cards.find((item) => item.id === draft.card) : undefined
-    set({ date, ...(card ? cardCycle(date, card.billingDay, card.dueDay) : {}) })
+    set({ date, ...(!card ? {} : date ? cardCycle(date, card.billingDay, card.dueDay) : { billDate: '', dueDate: '' }) })
   }} /></Field>
   if (field === 'dueDate') return <Field label="Due date"><input type="date" value={draft.dueDate} onChange={(event) => set({ dueDate: event.target.value })} /></Field>
   if (field === 'billDate') return <Field label="Bill date"><input type="date" value={draft.billDate} onChange={(event) => set({ billDate: event.target.value })} /></Field>
@@ -239,11 +321,11 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
     const loan = loans.find((item) => item.id === event.target.value)
     const from = accounts.find((account) => account.enabled && account.id === loan?.accountId)
     set({ loan: event.target.value, amount: draft.amount || (loan?.emiAmount ?? ''), account: from?.id ?? draft.account })
-  }}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.id}>{withDigits(loan)}</option>)}</select>{!loans.length && <p className="hint">Add a loan in Settings first.</p>}</Field>
+  }}><option value="">{loans.length ? 'Choose a loan' : 'No loans yet'}</option>{loans.map((loan) => <option key={loan.id} value={loan.id}>{withDigits(loan)}</option>)}</select></Field>
   if (field === 'person') {
     const names = [...new Set(peopleNames)]
     const required = canonicalType(draft.type) === 'Receivable'
-    return <NameField id="person" words={PERSON_WORDS} label={required ? 'Person / Vendor' : 'Person / Vendor (optional)'} value={draft.person} names={names} onChange={(person) => set({ person })} />
+    return <NameField id="person" words={PERSON_WORDS} label="Person / Vendor" placeholder={required ? undefined : 'Optional'} value={draft.person} names={names} onChange={(person) => set({ person })} />
   }
   if (field === 'receivable') return (
     <Field label="Receivable">
@@ -269,7 +351,6 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
         {draft.category && !categories.includes(draft.category) && <option value={draft.category}>{draft.category}</option>}
         {categories.map((name) => <option key={name} value={name}>{name}</option>)}
       </select>
-      {usualFor && <p className="hint">Filled in because you last chose it for {usualFor}.</p>}
     </Field>
   )
   if (field === 'paymentMethod') return <Field label="Payment method"><input value={draft.paymentMethod} onChange={(event) => set({ paymentMethod: event.target.value })} /></Field>
@@ -279,8 +360,6 @@ export function DraftField({ field, draft, cards, loans, people, peopleNames, ac
         <option value="">{accounts.some((account) => account.enabled) ? 'Choose an account' : 'No active accounts'}</option>
         {accounts.filter((account) => account.enabled || account.id === draft[field]).map((account) => <option key={account.id} value={account.id}>{withDigits(account)}{account.enabled ? '' : ' (disabled)'}</option>)}
       </select>
-      {field === 'toAccount' && <p className="hint">Moves money between your own accounts. It is not counted as spending or income.</p>}
-      {!accounts.some((account) => account.enabled) && <p className="hint">Add or enable an account in Settings first.</p>}
     </Field>
   )
   if (field === 'tenure') return <Field label="Tenure left"><input value={draft.tenure} onChange={(event) => set({ tenure: event.target.value })} /></Field>
