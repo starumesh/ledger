@@ -1,4 +1,5 @@
 import { helpedWith, ownedName, sharedCardBills, toneOf, type FamilyLedger, type SharedEntry } from '../../domain/familyLedger'
+import { paysBill, type JointCard } from '../../domain/joint'
 import { emptyDraft } from '../../domain/ledger'
 import { formatPaise, parsePaise } from '../../domain/money'
 import { formatDate, todayIso } from '../../lib/format'
@@ -19,7 +20,7 @@ function statusOf(entry: SharedEntry, paid: bigint, today: string): string {
  * The entries of both as lines of the Ledger. Something the caller entered in their own ledger keeps what can be done with it
  * there. `own` are the lines of that ledger. Everything else can only be looked at, apart from what the caller added.
  */
-export function familyLines(ledger: FamilyLedger, own: Line[], { partner, first, monthKey }: { partner: string; first: boolean; monthKey: string }): Line[] {
+export function familyLines(ledger: FamilyLedger, own: Line[], { partner, first, monthKey, cards = [] }: { partner: string; first: boolean; monthKey: string; /** The caller's cards, which say who pays the bill of a shared one. */ cards?: { id: string; joint?: JointCard | null }[] }): Line[] {
   const today = todayIso()
   const byKey = new Map(own.map((line) => [line.key, line]))
   const items = new Map([...ledger.accounts, ...ledger.cards, ...ledger.loans].map((item) => [item.share, ownedName(item, partner)]))
@@ -60,11 +61,13 @@ export function familyLines(ledger: FamilyLedger, own: Line[], { partner, first,
     }
   })
   for (const card of ledger.cards) {
+    const joint = cards.find((item) => item.id === card.own)?.joint
+    const payer = (due: string) => !joint ? who(card.mine) : joint.pays === 'account' && due >= joint.since ? { by: 'Both of you' } : who(paysBill(joint, due))
     for (const bill of sharedCardBills(card, monthKey)) {
       lines.push({
         key: `family-bill-${card.share}-${bill.dueDate}`, type: 'Card bill due', description: `Bill dated ${formatDate(bill.billDate)}`, person: '', who: ownedName(card, partner), amount: bill.amount,
         bill: bill.billDate, due: bill.dueDate, status: bill.dueDate < today ? 'overdue' : bill.partial ? 'partial' : 'pending', sortAt: bill.dueDate, positive: false, edit: null, locked: null,
-        draft: emptyDraft('Card bill payment', bill.dueDate), ...who(card.mine),
+        draft: emptyDraft('Card bill payment', bill.dueDate), ...payer(bill.dueDate),
       })
     }
   }

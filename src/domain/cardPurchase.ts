@@ -21,7 +21,7 @@ export function expenseInMonth(expense: DatedExpense, monthKey: string): boolean
 }
 
 export type CardPurchase = DatedExpense & { id: string; cardId: string | null }
-export type CardPayment = { cardId: string; amount: string; paymentDate: string }
+export type CardPayment = { cardId: string; amount: string; paymentDate: string; /** By the other person of a shared card. */ partner?: true }
 export type CardBillDue = { cardId: string; billDate: string; dueDate: string; amount: string; partial: boolean }
 
 /** Card payments with the card each one was for. */

@@ -111,7 +111,7 @@ beforeAll(async () => {
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid; $$;`)
   for (const file of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // Pasted in by hand, so it can be run again.
-  for (const file of ['20270118090000_backup.sql', '20270122090000_joint_accounts.sql', '20270123090000_shared_cards.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+  for (const file of ['20270118090000_backup.sql', '20270122090000_joint_accounts.sql', '20270124090000_shared_cards.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   await db.exec(`alter table account_approvals alter approved set default true;
     insert into auth.users values ('${me}', 'a@example.com', '{"username":"usera"}'), ('${fresh}', 'b@example.com', '{"username":"userb"}'), ('${busy}', 'c@example.com', '{"username":"userc"}');
     grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated; set role authenticated;`)

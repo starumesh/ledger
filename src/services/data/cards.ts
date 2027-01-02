@@ -1,3 +1,4 @@
+import type { JointCard } from '../../domain/joint'
 import { parsePaise } from '../../domain/money'
 import { AppError, mapSupabaseError } from '../errors'
 import { call, db, everyRow } from './client'
@@ -17,6 +18,12 @@ export type CardRow = {
   outstanding: string
   availableLimit: string
   statementDues: string
+  /** Set while two people share it. */
+  joint?: JointCard | null
+  /** True for what is left of a shared card that someone stopped using. */
+  wasJoint?: boolean
+  /** True when it has amounts of someone it was shared with before. */
+  hasPast?: boolean
 }
 
 export async function listCards(): Promise<CardRow[]> {

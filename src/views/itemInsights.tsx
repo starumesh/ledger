@@ -66,6 +66,7 @@ function Page({ kind, data, start, end, picked, onPicked, chart, money, amountsH
   const months = monthsOf(kind, data, picked, start, end)
   const entries = entriesOf(kind, data, picked)
   const together = data.accounts.filter((account) => account.joint && (picked.length ? picked.includes(account.id) : account.enabled))
+  const sharedCards = data.cards.filter((card) => card.joint && (picked.length ? picked.includes(card.id) : card.enabled))
   const chosen = items.filter((item) => picked.includes(item.id)).map((item) => item.name)
 
   return (
@@ -82,6 +83,7 @@ function Page({ kind, data, start, end, picked, onPicked, chart, money, amountsH
       <p className="item-picked" role="status">{chosen.length === 0 ? `${words.all} together. Pick one or more to see only those.` : chosen.length === 1 ? `Only ${chosen[0]}.` : `${chosen.slice(0, -1).join(', ')} and ${chosen[chosen.length - 1]} together.`}</p>
       <Figures label="Figures" figures={main} show={show} />
       {kind === 'accounts' && together.length > 0 && <p className="hint">{together.map((account) => account.name).join(', ')} {together.length === 1 ? 'is' : 'are'} joint with {together[0].joint}. The balance is what the account holds, and everything else here counts only your own entries.</p>}
+      {kind === 'cards' && sharedCards.length > 0 && <p className="hint">{sharedCards.map((card) => card.name).join(', ')} {sharedCards.length === 1 ? 'is' : 'are'} shared with {sharedCards[0].joint}. What is owed is the whole card, and everything else here counts only your own entries.</p>}
       {minor.length > 0 && <Figures label={kind === 'people' ? 'Money lent' : 'More figures'} figures={minor} show={show} minor />}
       {chart && months.length > 1 && <MonthChart title={words.chart} bars={words.bars} months={months.map((month) => ({ start: month.start, amounts: month.amounts.map(formatPaise) }))} money={money} amountsHidden={amountsHidden} />}
       {(kind === 'cards' || kind === 'people') && <BreakdownPanel title="Top categories" empty={kind === 'cards' ? 'No card purchases in this range.' : 'Nothing spent in this range.'} rows={categoriesOf(kind, data, picked).slice(0, FIRST_CATEGORIES).map((row) => ({ name: row.name, amount: formatPaise(row.amount) }))} money={money} />}

@@ -265,7 +265,7 @@ function CardField({ draft, cards, onChange }: {
         onChange({ ...draft, card: event.target.value, bank: card?.bank ?? draft.bank, ...cycle })
       }}>
         <option value="">{cards.length ? 'Choose a card' : 'No cards yet'}</option>
-        {cards.map((card) => <option key={card.id} value={card.id}>{withDigits(card)}</option>)}
+        {cards.filter((card) => card.enabled || card.id === draft.card).map((card) => <option key={card.id} value={card.id}>{withDigits(card)}{card.joint ? ' (shared)' : ''}</option>)}
       </select>
     </Field>
   )

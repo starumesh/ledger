@@ -297,7 +297,7 @@ as $fn$
 $fn$;
 
 create or replace function public.shared_card_payments()
-returns table (card_id uuid, amount numeric, payment_date date)
+returns table (card_id uuid, amount numeric, payment_date date, partner boolean)
 language sql
 stable
 security definer
@@ -306,9 +306,9 @@ as $fn$
   with mine as (
     select c.id, c.user_id = auth.uid() as owns, c.joint_since - 1 as before from public.my_cards() c where c.special and c.joint_from is null
   )
-  select m.id, p.amount, p.day from mine m cross join lateral public.card_paid(m.id) p where m.owns or p.day > m.before
+  select m.id, p.amount, p.day, coalesce(p.user_id <> auth.uid(), false) from mine m cross join lateral public.card_paid(m.id) p where m.owns or p.day > m.before
   union all
-  select m.id, sum(w.counted - w.owed), m.before from mine m cross join lateral public.card_walk(m.id, m.before, null) w
+  select m.id, sum(w.counted - w.owed), m.before, false from mine m cross join lateral public.card_walk(m.id, m.before, null) w
   where not m.owns and w.due_on > m.before group by m.id, m.before having sum(w.counted - w.owed) > 0;
 $fn$;
 
@@ -945,17 +945,17 @@ begin
       select coalesce(jsonb_agg(to_jsonb(g) order by g.id), '[]'::jsonb) from grouped g
     ),
     'payments', (
-      select coalesce(jsonb_agg(jsonb_build_object('card_id', p.card_id, 'amount', p.amount, 'payment_date', p.payment_date) order by p.payment_date, p.card_id), '[]'::jsonb)
+      select coalesce(jsonb_agg(jsonb_build_object('card_id', p.card_id, 'amount', p.amount, 'payment_date', p.payment_date) || case when p.partner then jsonb_build_object('partner', true) else '{}' end order by p.payment_date, p.card_id, p.partner), '[]'::jsonb)
       from (
-        select a.card_id, a.payment_date, sum(a.amount) as amount
+        select a.card_id, a.payment_date, a.partner, sum(a.amount) as amount
         from (
-          select s.card_id, p.payment_date, p.amount
+          select s.card_id, p.payment_date, p.amount, false as partner
           from public.card_statement_payments p join public.card_statements s on s.id = p.statement_id
           where p.user_id = auth.uid() and s.card_id not in (select c.id from public.my_cards() c where c.special)
           union all
-          select card_id, payment_date, amount from public.shared_card_payments()
+          select card_id, payment_date, amount, partner from public.shared_card_payments()
         ) a
-        group by a.card_id, a.payment_date
+        group by a.card_id, a.payment_date, a.partner
       ) p
     )
   );
@@ -989,7 +989,8 @@ begin
     'availableLimit', public.money_text(greatest(c.credit_limit - left_on.amount, 0)),
     'statementDues', public.money_text(coalesce(due.total, 0))
   ) || case when c.partner is not null then jsonb_build_object('joint', jsonb_build_object('name', c.partner_name, 'mine', c.user_id = auth.uid(), 'since', c.joint_since, 'pays', c.pays, 'account', c.pay_account)) else '{}' end
-    || case when c.joint_from is not null then jsonb_build_object('wasJoint', true) else '{}' end order by c.name), '[]'::jsonb) into v_result
+    || case when c.joint_from is not null then jsonb_build_object('wasJoint', true) else '{}' end
+    || case when exists (select 1 from public.card_past h where h.card_id = c.id and h.user_id = auth.uid()) then jsonb_build_object('hasPast', true) else '{}' end order by c.name), '[]'::jsonb) into v_result
   from public.my_cards() c
   left join lateral (
     select sum(e.amount) as total from public.expenses e

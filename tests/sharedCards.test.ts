@@ -11,7 +11,7 @@ import { withCardStatements, type StatementUpload } from '../src/domain/statemen
 
 const [asha, ravi, stranger, newcomer] = ['1', '2', '3', '4'].map((digit) => `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`)
 const db = new PGlite()
-const FILE = 'supabase/migrations/20270123090000_shared_cards.sql'
+const FILE = 'supabase/migrations/20270124090000_shared_cards.sql'
 
 async function as<T = Record<string, any>>(user: string, sql: string, params: unknown[] = []): Promise<T[]> {
   await db.exec(`select set_config('request.jwt.claim.sub', '${user}', false); set role authenticated;`)
@@ -31,7 +31,6 @@ const before = shift(month, -1)
 const lastMonth = `${before.slice(0, 7)}-01`
 const nextMonth = `${shift(month, 32).slice(0, 7)}-01`
 const monthEnd = shift(nextMonth, -1)
-const nextEnd = shift(`${shift(nextMonth, 32).slice(0, 7)}-01`, -1)
 const BILLING = 5
 const DUE = 20
 

@@ -1,3 +1,4 @@
+import type { JointCard } from '../domain/joint'
 import { paymentsByCard, purchaseDateOf, type CardPayment, type CardPurchase } from '../domain/cardPurchase'
 import { INVESTED_NAMES, RETURN_NAMES, investedPayments, investmentEntries, type EntryLinks, type InvestedPayment, type Investment, type InvestmentEntry, type InvestmentMovement } from '../domain/investments'
 import type { EntryKind, ItemData } from '../domain/itemInsights'
@@ -76,7 +77,7 @@ type Row = Record<string, any>
 
 const toPurchase = (row: Row): CardPurchase => ({ id: row.id, cardId: row.card_id, amount: String(row.amount), paymentMethod: 'credit_card', purchaseDate: row.purchase_date, billingDate: row.billing_date, dueDate: row.due_date, status: '' })
 const toPurchases = (activity: Row) => api.newestFirst(activity.purchases as Row[], (row) => row.due_date).map(toPurchase)
-const toCardPayments = (activity: Row): CardPayment[] => activity.payments.map((row: Row) => ({ cardId: row.card_id, amount: String(row.amount), paymentDate: row.payment_date }))
+const toCardPayments = (activity: Row): CardPayment[] => activity.payments.map((row: Row) => ({ cardId: row.card_id, amount: String(row.amount), paymentDate: row.payment_date, ...(row.partner ? { partner: true } : {}) }))
 const toMovements = (rows: Row[]): AccountMovement[] => rows.map((row) => ({ accountId: row.account_id, kind: row.kind, amount: String(row.amount), date: row.day, ...(row.partner ? { partner: true } : {}) }))
 const toExpenses = (rows: Row[]) => api.newestFirst([...rows], (row) => row.due_date).map(api.toExpense)
 const toIncomes = (rows: Row[]) => api.newestFirst([...rows], (row) => row.expected_date).map(api.toIncome)
@@ -188,7 +189,7 @@ async function loadWholeLedger(month: string, through: string): Promise<LedgerDa
   }
 }
 
-export type ReminderData = Pick<LedgerData, 'widgets' | 'purchases' | 'cardPayments' | 'uploads' | 'unpaidEmis'> & { cards: ({ id: string } & Numbered)[] }
+export type ReminderData = Pick<LedgerData, 'widgets' | 'purchases' | 'cardPayments' | 'uploads' | 'unpaidEmis'> & { cards: ({ id: string; joint?: JointCard | null } & Numbered)[] }
 
 export async function loadReminderData(): Promise<ReminderData> {
   const today = todayIso()
@@ -282,7 +283,7 @@ export async function loadItemInsights(start: string, end: string): Promise<Item
       principal: paise(row.principal), interest: paise(row.interest), waiting: row.waiting,
     })),
     accounts: data.accounts.map((row: Row) => ({ ...numbered(row), openingOn: row.opening_on, joint: (row.joint ?? null) as string | null, balance: row.balance === null ? null : paise(row.balance) })),
-    cards: data.cards.map((row: Row) => ({ ...numbered(row), owed: paise(row.owed) })),
+    cards: data.cards.map((row: Row) => ({ ...numbered(row), joint: (row.joint ?? null) as string | null, owed: paise(row.owed) })),
     loans: data.loans.map((row: Row) => ({ ...numbered(row), owed: paise(row.owed), emisLeft: row.emis_left })),
     people: data.people.map((row: Row) => ({ name: row.name, owed: paise(row.owed) })),
   }

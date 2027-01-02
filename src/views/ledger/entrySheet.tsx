@@ -20,8 +20,8 @@ import { DraftField, KindField, OPTIONAL, fieldHint } from './entryFields'
 import { LimitNote } from './limitNote'
 import { leaveRef } from '../../components/leaving'
 import { isPrivateEntry } from '../../services/family'
-import { movesAtOnce } from '../../domain/joint'
-import { sameJointEntry } from '../../services/joint'
+import { cardMove, movesAtOnce } from '../../domain/joint'
+import { sameCardEntry, sameJointEntry } from '../../services/joint'
 
 export type Notice = { text: string; undo?: () => Promise<void> }
 
@@ -51,7 +51,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const [draft, setDraft] = useState(start.draft)
   const [formErrors, setFormErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  /** The other person's entry on a joint account that looks the same. Saving once more adds this one too. */
+  /** The other person's entry on a joint account or a shared card that looks the same. Saving once more adds this one too. */
   const [twin, setTwin] = useState<{ of: string; text: string } | null>(null)
   const [repeat, setRepeat] = useState(false)
   const [repeatUntil, setRepeatUntil] = useState('')
@@ -155,8 +155,11 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
   const canBePrivate = Boolean(partner) && wasPrivate !== null && table !== null
   const extraFields = fields.filter((field) => OPTIONAL.has(field))
   const jointAccount = accounts.find((account) => account.id === draft.account)?.joint
-  /** Goes away once the amount, date or account is changed. */
-  const asked = twin !== null && twin.of === JSON.stringify(movesAtOnce(draft, todayIso()))
+  const jointCard = draft.card !== '' && fields.includes('card') ? cards.find((card) => card.id === draft.card)?.joint : undefined
+  /** What the other person may have added too. */
+  const movesOf = (entry: EntryDraft) => ({ account: movesAtOnce(entry, todayIso()), card: cardMove(entry, todayIso()) })
+  /** Goes away once the amount, date, account or card is changed. */
+  const asked = twin !== null && twin.of === JSON.stringify(movesOf(draft))
   const title = editing ? 'Edit entry' : plan ? 'Add to ledger' : 'Add entry'
   const rows = entryRows(fields.filter((field) => !OPTIONAL.has(field)))
 
@@ -180,11 +183,14 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           setBusy(true)
           onStart()
           try {
-            const moves = editing ? null : movesAtOnce(draft, todayIso())
+            const moves = movesOf(draft)
             const of = JSON.stringify(moves)
-            if (moves && twin?.of !== of && accounts.find((account) => account.id === moves.account)?.joint) {
+            const onCard = moves.card && cards.find((card) => card.id === moves.card!.card)?.joint ? moves.card : null
+            const onAccount = moves.account && accounts.find((account) => account.id === moves.account!.account)?.joint ? moves.account : null
+            if (!editing && twin?.of !== of && (onCard || onAccount)) {
               // The entry can still be saved when this cannot be looked up.
-              const same = await sameJointEntry(moves.account, moves.amount, moves.on, moves.income).catch((err) => { console.warn('Looking for the same entry failed:', err); return null })
+              const same = await (async () => (onCard && await sameCardEntry(onCard.card, onCard.amount, onCard.on, onCard.payment)) || (onAccount && await sameJointEntry(onAccount.account, onAccount.amount, onAccount.on, onAccount.income)))()
+                .catch((err) => { console.warn('Looking for the same entry failed:', err); return null })
               if (same) return setTwin({ of, text: `${same.by} already added ${money(same.amount)} on ${formatDate(same.on)}. Add it again?` })
             }
             const personName = draft.person.trim()
@@ -260,7 +266,7 @@ export function EntrySheet({ start, data, editedLine, canChoose, currency, money
           </div>}
           {canBePrivate && <div>
             <label className="manual-opening-toggle"><input type="checkbox" checked={draft.keepPrivate ?? wasPrivate} onChange={(event) => setDraft({ ...draft, keepPrivate: event.target.checked })} />Keep private from {partner}</label>
-            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{jointAccount ? `This account is joint, so ${partner} still sees the amount, marked “Private”.` : <>{partner} does not see this entry{repeat ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</>}</p>}
+            {(draft.keepPrivate ?? wasPrivate) && <p className="hint">{jointAccount || jointCard ? `This ${jointCard ? 'card is shared' : 'account is joint'}, so ${partner} still sees the amount, marked “Private”.` : <>{partner} does not see this entry{repeat ? ' or its repeats' : ''} in Family. A balance or card bill that you share still counts it.</>}</p>}
           </div>}
           </div>}
           {editedLine?.recurring && <p className="hint">This entry repeats by itself. Changes here are for this one only{tags && !editedLine.positive ? ', except the tag, which its later entries get too' : ''}. To change all of them, go to {editedLine.cardEmi ? 'Card EMIs in Settings' : whereToManage({ kind: editedLine.positive ? 'income' : 'expense', name: editedLine.type, investmentId: draft.investment || null })}.</p>}

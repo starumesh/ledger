@@ -38,6 +38,8 @@ export type Helped = { id: string; byMe: boolean; expense: string | null; loan: 
 type Shared = { share: string; mine: boolean; /** The id of the caller's own. Missing until the database gives it. */ own?: string | null; name: string }
 export type SharedAccount = Shared & { /** Both people use it, so it is listed once and is nobody's alone. */ joint?: boolean; kind: AccountKind; open: boolean; /** Null when it is not shared. */ balance: string | null; spent: string; received: string }
 export type SharedCard = Shared & {
+  /** Both people use it, and it has one bill. */
+  joint?: boolean
   bank: string
   open: boolean
   billingDay: number

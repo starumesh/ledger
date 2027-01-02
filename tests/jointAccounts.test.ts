@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 const [asha, ravi, stranger, newcomer] = ['1', '2', '3', '4'].map((digit) => `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`)
 const db = new PGlite()
 /** The later one changes functions of the first, so both run again, in order. */
-const FILES = ['20270122090000_joint_accounts.sql', '20270123090000_shared_cards.sql']
+const FILES = ['20270122090000_joint_accounts.sql', '20270124090000_shared_cards.sql']
 
 async function as<T = Record<string, any>>(user: string, sql: string, params: unknown[] = []): Promise<T[]> {
   await db.exec(`select set_config('request.jwt.claim.sub', '${user}', false); set role authenticated;`)

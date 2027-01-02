@@ -79,7 +79,7 @@ export function ReminderBell({ reminders: listed, invites, people, limits, joint
   const jointInvites = joint?.received ?? []
   const invited = invites.length + jointInvites.length
   const count = due + shownLimits.length + invited + unseen.length + (people ? people.accounts + people.help : 0)
-  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, shownLimits.length > 0 && `${shownLimits.length} ${shownLimits.length === 1 ? 'category' : 'categories'} near or over the limit`, invited > 0 && `${invited} ${invited === 1 ? 'invite' : 'invites'}`, unseen.length > 0 && `${unseen.length} new on joint accounts`, waiting].filter(Boolean).join(', ')
+  const label = ['Reminders', due > 0 && `${due} ${due === 1 ? 'payment' : 'payments'} due`, shownLimits.length > 0 && `${shownLimits.length} ${shownLimits.length === 1 ? 'category' : 'categories'} near or over the limit`, invited > 0 && `${invited} ${invited === 1 ? 'invite' : 'invites'}`, unseen.length > 0 && `${unseen.length} new on joint accounts${joint?.cardsSent ? ' and shared cards' : ''}`, waiting].filter(Boolean).join(', ')
   if (off && invited === 0 && notes.length === 0 && !waiting) return null
   return (
     <div className="reminder-bell" ref={area}>
@@ -92,7 +92,7 @@ export function ReminderBell({ reminders: listed, invites, people, limits, joint
           {invited > 0 && <h2>{invited === 1 ? 'Invite' : 'Invites'}</h2>}
           {invites.length > 0 && <InviteList invites={invites} onAnswered={onAnswered} />}
           {jointInvites.length > 0 && <JointInvites invites={jointInvites} onAnswered={async (accepted) => { await onJointAnswered(accepted); if (accepted) setOpen(false) }} />}
-          {notes.length > 0 && <><h2>Joint accounts</h2><JointNotes notes={notes} fresh={fresh} money={money} onOpen={(note) => { setOpen(false); onJointOpen(note) }} /></>}
+          {notes.length > 0 && <><h2>{joint?.cardsSent ? 'Joint accounts and shared cards' : 'Joint accounts'}</h2><JointNotes notes={notes} fresh={fresh} money={money} onOpen={(note) => { setOpen(false); onJointOpen(note) }} /></>}
           {waiting && <><h2>People</h2><p>{waiting}. <a className="text-btn" href="#/people" onClick={() => setOpen(false)}>Open People</a></p></>}
           {!off && <h2>Reminders</h2>}
           {off ? null : !reminders ? <p>Checking what is due…</p> : due === 0 ? <p>No card bills or EMIs are due in the next {REMINDER_DAYS} days.</p> : (

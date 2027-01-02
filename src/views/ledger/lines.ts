@@ -1,6 +1,7 @@
 import { emptyDraft, type EntryDraft } from '../../domain/ledger'
 import { cardBillsDue, cardPurchaseBalances, expenseInMonth, purchaseDateOf, type CardPurchase } from '../../domain/cardPurchase'
 import { CARD_EMI } from '../../domain/cardEmi'
+import { paysBill } from '../../domain/joint'
 import { lenderOf } from '../../domain/loanMonths'
 import { withDigits, type Numbered } from '../../domain/lastFour'
 import { formatPaise, parsePaise } from '../../domain/money'
@@ -44,6 +45,8 @@ export type Line = {
   billCard?: string
   /** Set on an entry that repeats every month. 'waiting' until the person confirms it. */
   recurring?: 'waiting' | 'repeats'
+  /** Set on the bill of a shared card that the other person pays. It is not among one's own dues. */
+  theirBill?: boolean
   /** What deleting it does to a card bill: lowers it by the amount, leaves it at the amount, or goes back to it. */
   billAfter?: { change: 'lowers' | 'stays' | 'goes back'; amount: string }
   /** True on the month's part of a card EMI. */
@@ -81,7 +84,7 @@ export function deleteNote({ key, type, who, billAfter }: Line, money: (value: s
 
 /** Card purchases are left out here. They count through the card bill line in the month the bill is due. */
 export function stillToPay(line: Line): number {
-  if (line.positive || line.type === 'Receivable' || line.type === 'Card expense' || !UNPAID.has(line.status)) return 0
+  if (line.positive || line.type === 'Receivable' || line.type === 'Card expense' || line.theirBill || !UNPAID.has(line.status)) return 0
   const paid = line.settled !== undefined ? Number(line.settled) : line.edit && 'amountPaid' in line.edit ? Number(line.edit.amountPaid) : 0
   return Math.max(0, Number(line.amount) - paid)
 }
@@ -120,11 +123,14 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
     const upload = billUpload(bill.cardId)
     const billDate = upload?.kind === 'card' ? upload.statementDate : bill.billDate
     const raised = upload?.kind === 'card' && raisedByEntries(upload)
+    const joint = cards.find((card) => card.id === bill.cardId)?.joint
+    // Only the one who made a shared card enters its bill.
+    const enteredBy = joint && !joint.mine ? joint.name : 'you'
     const added = upload ? billedInMonth(data.purchases, bill.cardId, monthKey) : 0n
     lines.push({
       key: `card-due-${bill.cardId}-${bill.dueDate}`,
       type: 'Card bill due',
-      description: `${!upload ? 'Added up from your entries' : raised ? 'Added up from your outstanding amount and entries' : billStage(billDate, todayIso()) === 'bill' ? 'Entered by you' : 'Outstanding entered by you'}, bill dated ${formatDate(billDate)}`,
+      description: `${!upload ? 'Added up from your entries' : raised ? 'Added up from your outstanding amount and entries' : billStage(billDate, todayIso()) === 'bill' ? `Entered by ${enteredBy}` : `Outstanding entered by ${enteredBy}`}, bill dated ${formatDate(billDate)}${!paysBill(joint, bill.dueDate) && !bill.paid ? ` · ${joint!.name} pays it` : ''}`,
       person: '',
       who: called(cards, bill.cardId),
       amount: bill.amount,
@@ -137,9 +143,10 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       locked: upload ? 'This is the unpaid part of the amount entered for this bill.' : 'This is the unpaid total of the card purchases on this bill.',
       draft: emptyDraft('Card bill payment', bill.dueDate),
       billCard: bill.cardId,
-      upload: upload?.id,
+      theirBill: !paysBill(joint, bill.dueDate) || undefined,
+      upload: enteredBy === 'you' ? upload?.id : undefined,
       billAfter: upload && { change: 'goes back', amount: formatPaise(added) },
-      figures: upload?.kind !== 'card' ? undefined : raised ? [{ label: 'You entered', amount: upload.enteredAmount! }] : upload.outstanding ? [{ label: 'Outstanding', amount: upload.outstanding }] : undefined,
+      figures: upload?.kind !== 'card' ? undefined : raised ? [{ label: enteredBy === 'you' ? 'You entered' : `${enteredBy} entered`, amount: upload.enteredAmount! }] : upload.outstanding ? [{ label: 'Outstanding', amount: upload.outstanding }] : undefined,
     })
   }
   for (const upload of monthUploads) {
@@ -194,7 +201,8 @@ export function buildLines(month: string, { expenses, income, emis, receivables,
       due: expense.dueDate ?? '',
       // A card's due date is that of its bill, which says nothing about when a recurring payment went through.
       doneOn: card ? (marks?.expenses.has(expense.id) ? purchaseDateOf(expense) : undefined) : expense.status === 'paid' ? expense.paymentDate ?? undefined : undefined,
-      status: card && paid(expense) ? 'paid' : expense.status,
+      // The bill of a card that is no longer shared is for its owner.
+      status: card && (paid(expense) || cards.find((item) => item.id === expense.cardId)?.wasJoint) ? 'paid' : expense.status,
       sortAt: expense.updatedAt,
       positive: false,
       edit: { table: 'expense', id: expense.id, amountPaid: expense.amountPaid },
